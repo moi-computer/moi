@@ -7,6 +7,8 @@ import { join } from 'node:path'
 import { stringify, parse } from 'devalue'
 import { api } from './index'
 import * as events from '../events'
+import * as cloud from '../remote/client'
+import { saveAppletThumbnails } from '../applets/thumbnails'
 import {
   DEFAULT_REGISTRY_PATH,
   getWorkspace,
@@ -147,6 +149,100 @@ test('a reference lists its cached presentation until it changes owners', async 
   )
   expect((await save({ remote, name: 'Stale' })).status).toBe(409)
   expect((await listEntry()).name).toBeUndefined()
+})
+
+test('home reads visitor thumbnails while the owner wakes and refreshes only changed images', async () => {
+  const capture = (ids: string[], revision: string) =>
+    saveAppletThumbnails(
+      owner,
+      'widget',
+      ids.map(id => ({
+        id,
+        revision,
+        image: 'data:image/webp;base64,' + Buffer.from(id + revision).toString('base64')
+      }))
+    )
+  const arrange = (ids: string[]) =>
+    saveLayout(
+      { ...createDefaultWorkspaceLayout(), widgetGrid: ids.map((i, x) => ({ i, x, y: 0 })) },
+      owner
+    )
+  const cached = async (): Promise<string[]> =>
+    (await (await api.request('/api/workspaces/previews')).json())[visitorId].thumbnails
+  const refresh = () => api.request(local + '/remote-thumbnails')
+  const gate = Promise.withResolvers<void>()
+  const started = Promise.withResolvers<void>()
+  const downloaded: string[] = []
+  let failImage = false
+  const ownerBase = '/api/workspaces/alice:' + ownerId
+  const request = spyOn(cloud, 'remoteRequest').mockImplementation(async path => {
+    started.resolve()
+    await gate.promise
+    if (path.includes('/widget/')) {
+      downloaded.push(path.split('/widget/')[1]!.split(':')[0]!)
+      if (failImage) throw new Error('Owner disconnected')
+    }
+    const response = await api.request(path.replace(ownerBase, base))
+    if (!response.ok) throw new Error('Owner request failed')
+    return response
+  })
+  spies.push(request)
+  await arrange(['b', 'a', 'c', 'd'])
+  await capture(['a', 'b', 'c', 'd'], '1')
+  const pending = refresh()
+  await started.promise
+  try {
+    expect(await cached()).toEqual([])
+  } finally {
+    gate.resolve()
+  }
+  const first = await pending
+  expect(first.status).toBe(200)
+  const { thumbnails }: { thumbnails: string[] } = await first.json()
+  expect(thumbnails).toHaveLength(3)
+  expect(downloaded.sort()).toEqual(['a', 'b', 'c'])
+  expect(await cached()).toEqual(thumbnails)
+  for (const [i, id] of ['b', 'a', 'c'].entries()) {
+    const image = await api.request(thumbnails[i]!)
+    expect(image.headers.get('content-type')).toBe('image/webp')
+    expect(await image.text()).toBe(id + '1')
+  }
+
+  downloaded.length = 0
+  await refresh()
+  expect(downloaded).toEqual([])
+  await capture(['a'], '2')
+  await arrange(['c', 'a', 'd'])
+  failImage = true
+  expect((await refresh()).status).toBe(503)
+  expect(await cached()).toEqual(thumbnails)
+  expect(await (await api.request(thumbnails[1]!)).text()).toBe('a1')
+
+  downloaded.length = 0
+  failImage = false
+  const updated = await refresh()
+  expect(updated.status).toBe(200)
+  const next = await cached()
+  expect(downloaded.sort()).toEqual(['a', 'd'])
+  expect(next[0]).toBe(thumbnails[2])
+  expect(await (await api.request(next[1]!)).text()).toBe('a2')
+  expect((await api.request(thumbnails[0]!)).status).toBe(404)
+  expect((await api.request(thumbnails[1]!)).status).toBe(404)
+
+  request.mockResolvedValueOnce(Response.json({ thumbnails: [] })) // Older owner.
+  expect(await (await refresh()).json()).toEqual({ thumbnails: next })
+
+  request.mockClear()
+  await Bun.write(
+    join(visitor, '.moi/.workspace.json'),
+    JSON.stringify({
+      version: 2,
+      remote: { user_id: 'bob', workspace_id: ownerId }
+    })
+  )
+  expect(await cached()).toEqual([])
+  expect((await api.request(next[0]!)).status).toBe(404)
+  expect(request).not.toHaveBeenCalled()
 })
 
 test('local workspace info includes routing without persisting response metadata', async () => {

@@ -946,6 +946,7 @@ const remoteAnswers = {
     widgetGrid: []
   },
   [`${referenceBase}/skills`]: { skills: [], updateAvailable: false },
+  [`${referenceBase}/remote-thumbnails`]: { thumbnails: [] },
   [referenceBase]: {
     apiBase: ownerBase,
     isRemote: true,
@@ -1397,6 +1398,50 @@ test(
       ]
     }
   }
+)
+
+test(
+  'remote card shows its cached image while new thumbnails load',
+  async page => {
+    const refresh = Promise.withResolvers<void>()
+    const endpoint = referenceBase + '/remote-thumbnails'
+    const cached = endpoint + '/alice:owner-board/view/board:v1'
+    const fresh = endpoint + '/alice:owner-board/view/board:v2'
+    await page.route('**/api/workspaces/previews', route =>
+      route.fulfill({ json: { [REFERENCE_ID]: { thumbnails: [cached] } } })
+    )
+    await page.route('**' + cached, async route =>
+      route.fulfill({
+        contentType: 'image/webp',
+        body: await Bun.file(
+          import.meta.dir + '/../../assets/screenshots/moi-dashboard-2.webp'
+        ).bytes()
+      })
+    )
+    await page.route('**' + fresh, async route =>
+      route.fulfill({
+        contentType: 'image/webp',
+        body: await Bun.file(
+          import.meta.dir + '/../../assets/screenshots/moi-view-screen.webp'
+        ).bytes()
+      })
+    )
+    await page.route('**' + endpoint, async route => {
+      await refresh.promise
+      await route.fulfill({ json: { thumbnails: [fresh] } })
+    })
+    try {
+      await page.goto('/#/')
+      await expect(page.getByRole('link', { name: 'Open Shared board' })).toBeVisible()
+      await expect(page.locator(`img[src="${cached}"]`)).toBeVisible()
+      await takeSnapshot('remote card with cached thumbnail')
+    } finally {
+      refresh.resolve()
+    }
+    await expect(page.locator(`img[src="${fresh}"]`)).toBeVisible()
+    await expect(page.locator(`img[src="${cached}"]`)).toHaveCount(0)
+  },
+  remoteOptions
 )
 
 test(

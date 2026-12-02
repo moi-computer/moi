@@ -103,7 +103,7 @@ export function mergeLayoutForSave(
 
 // Thumbnails for the home screen's workspace card. Widgets take the front
 // slots in grid order, then recent views fill what remains.
-const PREVIEW_LIMIT = 3
+export const HOME_THUMBNAIL_LIMIT = 3
 const PREVIEW_MESSAGE_LIMIT = 240
 
 function normalizePreviewMessage(message: string | undefined): string | undefined {
@@ -125,30 +125,38 @@ export type WorkspacePreviewOptions = {
   thumbnailUrl: (kind: AppletKind, id: string, version: string) => string
 }
 
+// Both the local card and a visitor cache the same captures in the same order.
+export async function homeThumbnails(
+  workspacePath: string,
+  layout: WorkspaceLayout,
+  viewIds: readonly string[]
+) {
+  const captured = await getCapturedThumbnails(workspacePath)
+  const widgets = new Map(
+    captured.filter(item => item.kind === 'widget').map(item => [item.id, item])
+  )
+  const grid = [...layout.widgetGrid].sort((a, b) => a.y - b.y || a.x - b.x)
+  const visibleViews = new Set(viewIds)
+  const views = captured
+    .filter(item => item.kind === 'view' && visibleViews.has(item.id))
+    .sort((a, b) => Date.parse(b.viewedAt) - Date.parse(a.viewedAt))
+  const ordered = [...grid.flatMap(({ i }) => widgets.get(i) ?? []), ...views]
+  return [...new Set(ordered)].slice(0, HOME_THUMBNAIL_LIMIT)
+}
+
+export function thumbnailPath(kind: AppletKind, id: string, capturedAt: string) {
+  return `${kind}/${id}:${Date.parse(capturedAt).toString(36)}`
+}
+
 export async function getWorkspacePreview(
   workspacePath: string,
   { getHarnessPreview, viewIds = [], thumbnailUrl }: WorkspacePreviewOptions
 ): Promise<WorkspacePreview> {
   try {
     const layout = await loadLayout(workspacePath)
-    const captured = await getCapturedThumbnails(workspacePath)
-    const validViewIds = new Set(viewIds)
-    const capturedWidgets = new Map(
-      captured
-        .filter(record => record.kind === 'widget')
-        .map(record => [record.id, record.capturedAt])
+    const thumbnails = (await homeThumbnails(workspacePath, layout, viewIds)).map(
+      ({ kind, id, capturedAt }) => thumbnailUrl(kind, id, capturedAt)
     )
-    const widgetImages = [...layout.widgetGrid]
-      .sort((a, b) => a.y - b.y || a.x - b.x)
-      .flatMap(item => {
-        const version = capturedWidgets.get(item.i)
-        return version === undefined ? [] : [thumbnailUrl('widget', item.i, version)]
-      })
-    const viewImages = captured
-      .filter(record => record.kind === 'view' && validViewIds.has(record.id))
-      .sort((a, b) => Date.parse(b.viewedAt) - Date.parse(a.viewedAt))
-      .map(record => thumbnailUrl('view', record.id, record.capturedAt))
-    const thumbnails = [...widgetImages, ...viewImages].slice(0, PREVIEW_LIMIT)
     // The message bubble is the card's fallback for "nothing to show": gate on
     // captured thumbnails, not grid emptiness — a workspace with widgets that
     // were never captured (never opened in a browser) still renders an empty

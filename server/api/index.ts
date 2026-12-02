@@ -7,7 +7,6 @@ import {
   parseRemoteWorkspaceTarget,
   sameRemoteWorkspace
 } from '@/lib/workspace-config'
-import { loadWorkspaceFileConfig } from '../workspaces/layout'
 import { resolveWorkspaceEnv } from '../workspaces/env'
 import { changeWorkspaceHarness } from '../workspaces/change-harness'
 import { HarnessTransitionError, reserveWorkspaceOperation } from '../workspaces/harness-transition'
@@ -53,7 +52,20 @@ import { applyEnvChanged } from '../workspaces/env-apply'
 import { publishEvent } from '../events'
 import { callFunction, parseFunctionPath } from '../applets/functions'
 import { processIcon } from '../workspaces/icon'
-import { getWorkspacePreview, mergeLayoutForSave, updateLayout } from '../workspaces/layout'
+import {
+  readRemoteThumbnails,
+  refreshRemoteThumbnails,
+  serveRemoteThumbnail
+} from '../workspaces/remote-thumbnails'
+import {
+  getWorkspacePreview,
+  homeThumbnails,
+  loadLayout,
+  loadWorkspaceFileConfig,
+  mergeLayoutForSave,
+  thumbnailPath,
+  updateLayout
+} from '../workspaces/layout'
 import {
   getAppletThumbnailRecords,
   isValidAppletId,
@@ -970,9 +982,41 @@ one.get('/', personalWorkspace, async c => {
 
 // Thumbnail freshness records, without image bytes — the capture hook compares
 // these against live bundle revisions. Images are served per-applet below.
-one.get('/applet-thumbnails', ownerWorkspace, async c =>
-  c.json({ thumbnails: await getAppletThumbnailRecords(c.get('ws').path) })
-)
+one.get('/applet-thumbnails', ownerWorkspace, async c => {
+  const { path } = c.get('ws')
+  if (c.req.query('preview') === 'home') {
+    const [layout, views] = await Promise.all([loadLayout(path), listCompiledViews(path)])
+    const selected = await homeThumbnails(
+      path,
+      layout,
+      views.map(view => view.id)
+    )
+    return c.json({
+      preview: selected.map(item => thumbnailPath(item.kind, item.id, item.capturedAt))
+    })
+  }
+  return c.json({ thumbnails: await getAppletThumbnailRecords(path) })
+})
+
+one.get('/remote-thumbnails', personalWorkspace, async c => {
+  const ws = c.get('ws')
+  if (!ws.remote) return c.notFound()
+  try {
+    return c.json(await refreshRemoteThumbnails({ ...ws, remote: ws.remote }))
+  } catch {
+    return c.text('Could not refresh remote thumbnails', 503)
+  }
+})
+
+one.get('/remote-thumbnails/:address/:kind/:name', personalWorkspace, c => {
+  const ws = c.get('ws')
+  if (!ws.remote) return c.notFound()
+  return serveRemoteThumbnail(
+    { ...ws, remote: ws.remote },
+    c.req.param('address'),
+    `${c.req.param('kind')}/${c.req.param('name')}`
+  )
+})
 
 one.get('/applet-thumbnails/:kind/:name', ownerWorkspace, c => {
   const kind = c.req.param('kind')
@@ -1237,11 +1281,10 @@ workspaces.post('/trash/:id/restore', async c => {
 // Home-card previews for every workspace in one request, keyed by id, so the
 // home page fetches them beside the list instead of one per card after it.
 workspaces.get('/previews', async c => {
-  const entries = await listWorkspaces()
+  const entries = visibleWorkspaces(await listWorkspaces())
   const previews = await Promise.all(
     entries.map(async ws => {
-      // A remote reference has no local content to preview.
-      if (ws.remote) return [ws.id, { thumbnails: [] }] as const
+      if (ws.remote) return [ws.id, readRemoteThumbnails({ ...ws, remote: ws.remote })] as const
       const views = await listCompiledViews(ws.path).catch(() => [])
       const preview = await getWorkspacePreview(ws.path, {
         getHarnessPreview: includeFirstUserMessage =>
@@ -1249,7 +1292,7 @@ workspaces.get('/previews', async c => {
         viewIds: views.map(view => view.id),
         // Capture time in base36 keeps the versioned segment short and URL-safe.
         thumbnailUrl: (kind, id, capturedAt) =>
-          `/api/workspaces/${ws.id}/applet-thumbnails/${kind}/${id}:${Date.parse(capturedAt).toString(36)}`
+          `/api/workspaces/${ws.id}/applet-thumbnails/${thumbnailPath(kind, id, capturedAt)}`
       })
       return [ws.id, preview] as const
     })

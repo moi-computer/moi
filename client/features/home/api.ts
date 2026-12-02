@@ -71,8 +71,17 @@ export function useWorkspacePreviews() {
   return useQuery(workspacePreviewsOptions)
 }
 
-export function useWorkspacePreview(workspaceId: string) {
-  return useQuery({ ...workspacePreviewsOptions, select: previews => previews[workspaceId] })
+export function useWorkspacePreview(entry: WorkspaceEntry) {
+  const cached = useQuery({ ...workspacePreviewsOptions, select: previews => previews[entry.id] })
+  const remote = useQuery({
+    queryKey: [...workspaceKeys.previews, entry.id, entry.remote],
+    queryFn: ({ signal }) =>
+      requestJson<WorkspacePreview>(`/api/workspaces/${entry.id}/remote-thumbnails`, { signal }),
+    enabled: !!entry.remote,
+    staleTime: 60_000,
+    retry: false
+  })
+  return remote.data ?? cached.data
 }
 
 export function useWorkspaceSuggestions() {

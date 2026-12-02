@@ -110,13 +110,12 @@ type WorkspaceCardProps = {
 function WorkspaceCard({ workspace: entry }: WorkspaceCardProps) {
   const { workspace, loading } = useWorkspacePresentation(entry)
   const name = workspaceDisplayName(workspace)
-  const previewQuery = useWorkspacePreview(workspace.id)
-  const theme = workspace.theme ?? previewQuery.data?.theme
+  const preview = useWorkspacePreview(entry)
+  const theme = workspace.theme ?? preview?.theme
   const agent = resolveWorkspaceTheme(theme).agent
   const running = useLive(state => hasRunningWorkspaceActivity(state.activity, workspace.id))
   const updatedAt =
-    previewQuery.data?.updatedAt ??
-    (workspace.addedAt ? new Date(workspace.addedAt).getTime() : undefined)
+    preview?.updatedAt ?? (workspace.addedAt ? new Date(workspace.addedAt).getTime() : undefined)
 
   if (loading)
     return (
@@ -137,13 +136,13 @@ function WorkspaceCard({ workspace: entry }: WorkspaceCardProps) {
   return (
     <div className="group flex min-w-0 flex-col gap-3">
       <div className="relative">
-        <WorkspacePreview workspaceId={workspace.id} preview={previewQuery.data} theme={theme} />
+        <WorkspacePreview workspaceId={workspace.id} preview={preview} theme={theme} />
         <Link
           href={workspaceHref}
           aria-label={`Open ${name}`}
           className="absolute inset-0 rounded-2xl outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
         />
-        {previewQuery.data && !workspace.remote && (
+        {preview && !workspace.remote && (
           <Tooltip>
             <TooltipTrigger
               render={

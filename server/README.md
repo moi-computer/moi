@@ -89,7 +89,9 @@ state and navigation always use the visitor's machine.
 
 A remote reference caches its owner's last known name, icon, and theme in
 `.moi/.cache/remote-presentation.json`. The list uses the cache only while the
-reference points to the same owner and workspace.
+reference points to the same owner and workspace. Home also reads up to three
+versioned thumbnail images from `.moi/.cache/remote-thumbnails.sqlite` on the
+visitor’s machine. Refreshing them runs independently of loading the card.
 
 The active tab and floating-chat visibility live per workspace in sessionStorage (`moi:workspace-session`). Split/fullscreen mode and panel widths live in localStorage (`moi:ui`).
 

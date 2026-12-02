@@ -82,6 +82,19 @@ export const cloudRoutes = {
     `${OWNER}/views?includePending=true`,
     (w: Workspace) => `${owner(w)}/views?includePending=true`
   ),
+  homeThumbnails: route(
+    'GET',
+    `${OWNER}/applet-thumbnails?preview=home`,
+    (w: Workspace) => `${owner(w)}/applet-thumbnails?preview=home`
+  ),
+  thumbnail: route(
+    'GET',
+    `${OWNER}/applet-thumbnails/:kind/:name`,
+    (w: Workspace, source: string) => {
+      if (!/^(widget|view)\/[a-zA-Z0-9_-]+:[a-z0-9]+$/.test(source)) throw refused()
+      return `${owner(w)}/applet-thumbnails/${source}`
+    }
+  ),
   compiledViews: route('GET', `${OWNER}/views`, (w: Workspace) => `${owner(w)}/views`),
   config: route('GET PUT', `${OWNER}/config`, (w: Workspace) => `${owner(w)}/config`),
   icon: route('PUT DELETE', `${OWNER}/icon`, (w: Workspace) => `${owner(w)}/icon`),
