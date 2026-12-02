@@ -87,11 +87,11 @@ state and navigation always use the visitor's machine.
 | Workspace environment preferences and secrets                         | `workspaces/env.ts`; metadata in `DATA_DIR`, secrets in the OS keychain or file fallback                               |
 | Provider credentials and conversation history                         | Owned by each provider; see `harness/README.md`                                                                        |
 
-A remote reference caches its owner's last known name, icon, and theme in
-`.moi/.cache/remote-presentation.json`. The list uses the cache only while the
-reference points to the same owner and workspace. Home also reads up to three
-versioned thumbnail images from `.moi/.cache/remote-thumbnails.sqlite` on the
-visitor’s machine. Refreshing them runs independently of loading the card.
+The visitor’s Moi stores the owner’s name, icon, theme, and up to three home
+thumbnails in one disposable cache per reference, `.moi/.cache/remote-workspace.sqlite`.
+[The workspace cache](workspaces/remote-workspace-cache.ts) owns storage and scopes
+reads to the current owner and workspace. The sidebar and home card can use the
+details while the images refresh. A successful write rebuilds a corrupt cache.
 
 The active tab and floating-chat visibility live per workspace in sessionStorage (`moi:workspace-session`). Split/fullscreen mode and panel widths live in localStorage (`moi:ui`).
 

@@ -151,6 +151,53 @@ test('a reference lists its cached presentation until it changes owners', async 
   expect((await listEntry()).name).toBeUndefined()
 })
 
+test.each(['thumbnails', 'details'] as const)(
+  'a damaged visitor cache recovers when %s refresh first',
+  async first => {
+    const remote = { user_id: 'alice', workspace_id: ownerId }
+    const source = 'view/board:v1'
+    const cachedImage = local + '/remote-thumbnails/alice:' + ownerId + '/' + source
+    const listEntry = async () => {
+      const entries = await (await api.request('/api/workspaces')).json()
+      return entries.find((entry: { id: string }) => entry.id === visitorId)
+    }
+    const cached = async () =>
+      (await (await api.request('/api/workspaces/previews')).json())[visitorId].thumbnails
+    const saveDetails = async () => {
+      expect(
+        (await api.request(local + '/remote-presentation', put({ remote, name: 'Design notes' })))
+          .status
+      ).toBe(204)
+    }
+    const refreshImages = async () => {
+      expect((await api.request(local + '/remote-thumbnails')).status).toBe(200)
+    }
+    spies.push(
+      spyOn(cloud, 'remoteRequest').mockImplementation(async path =>
+        path.endsWith('/' + source)
+          ? new Response('captured image', { headers: { 'content-type': 'image/webp' } })
+          : Response.json({ preview: [source] })
+      )
+    )
+
+    await saveDetails()
+    await Bun.write(join(visitor, '.moi/.cache/remote-workspace.sqlite'), 'not a database')
+    expect((await listEntry()).name).toBeUndefined()
+    expect(await cached()).toEqual([])
+    expect((await api.request(cachedImage)).status).toBe(404)
+    if (first === 'thumbnails') {
+      await refreshImages()
+      await saveDetails()
+    } else {
+      await saveDetails()
+      await refreshImages()
+    }
+    expect((await listEntry()).name).toBe('Design notes')
+    expect(await cached()).toEqual([cachedImage])
+    expect(await (await api.request(cachedImage)).text()).toBe('captured image')
+  }
+)
+
 test('home reads visitor thumbnails while the owner wakes and refreshes only changed images', async () => {
   const capture = (ids: string[], revision: string) =>
     saveAppletThumbnails(
@@ -193,6 +240,14 @@ test('home reads visitor thumbnails while the owner wakes and refreshes only cha
   await started.promise
   try {
     expect(await cached()).toEqual([])
+    const remote = { user_id: 'alice', workspace_id: ownerId }
+    const saved = await api.request(
+      local + '/remote-presentation',
+      put({ remote, name: 'Design notes' })
+    )
+    expect(saved.status).toBe(204)
+    const entries = await (await api.request('/api/workspaces')).json()
+    expect(entries).toContainEqual(expect.objectContaining({ id: visitorId, name: 'Design notes' }))
   } finally {
     gate.resolve()
   }

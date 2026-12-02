@@ -1,7 +1,3 @@
-import { Database } from 'bun:sqlite'
-import { existsSync } from 'node:fs'
-import { mkdir } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
 import { z } from 'zod'
 
 import {
@@ -14,6 +10,7 @@ import { remoteRequest } from '../remote/client'
 import { cloudRoutes } from '../remote/routes'
 import { HOME_THUMBNAIL_LIMIT } from './layout'
 import { getWorkspace } from './registry'
+import { remoteWorkspaceCache } from './remote-workspace-cache'
 
 type Reference = Pick<WorkspaceEntry, 'id' | 'path'> & { remote: RemoteWorkspaceTarget }
 
@@ -21,24 +18,8 @@ const manifest = z.object({ preview: z.array(z.string()).max(HOME_THUMBNAIL_LIMI
 const inFlight = new Map<string, Promise<WorkspacePreview>>()
 const imageTypes = new Set(['image/webp', 'image/png', 'image/jpeg'])
 
-function cachePath(ws: Reference) {
-  return join(ws.path, '.moi', '.cache', 'remote-thumbnails.sqlite')
-}
-
 function addressOf(ws: Reference) {
   return workspaceAddress(ws.remote.workspace_id, ws.remote.user_id)
-}
-
-function cachedSources(ws: Reference): string[] {
-  const path = cachePath(ws)
-  if (!existsSync(path)) return []
-  using db = new Database(path, { readonly: true })
-  return db
-    .query<{ source: string }, [string]>(
-      'SELECT source FROM thumbnails WHERE address = ? ORDER BY position'
-    )
-    .all(addressOf(ws))
-    .map(row => row.source)
 }
 
 function preview(ws: Reference, sources: string[]): WorkspacePreview {
@@ -49,28 +30,17 @@ function preview(ws: Reference, sources: string[]): WorkspacePreview {
   }
 }
 
-export function readRemoteThumbnails(ws: Reference): WorkspacePreview {
-  // A broken derived cache must not break the workspace list.
-  try {
-    return preview(ws, cachedSources(ws))
-  } catch {
-    return { thumbnails: [] }
-  }
+export async function readRemoteThumbnails(ws: Reference): Promise<WorkspacePreview> {
+  return preview(ws, await remoteWorkspaceCache(ws.path, ws.remote).thumbnailSources())
 }
 
-export function serveRemoteThumbnail(ws: Reference, address: string, source: string) {
-  const path = cachePath(ws)
-  if (address !== addressOf(ws) || !existsSync(path)) return new Response(null, { status: 404 })
-  using db = new Database(path, { readonly: true })
-  const row = db
-    .query<{ mime: string; image: Uint8Array<ArrayBuffer> }, [string, string]>(
-      'SELECT mime, image FROM thumbnails WHERE address = ? AND source = ?'
-    )
-    .get(address, source)
-  return row && imageTypes.has(row.mime)
-    ? new Response(row.image, {
+export async function serveRemoteThumbnail(ws: Reference, address: string, source: string) {
+  if (address !== addressOf(ws)) return new Response(null, { status: 404 })
+  const image = await remoteWorkspaceCache(ws.path, ws.remote).readThumbnail(source)
+  return image && imageTypes.has(image.mime)
+    ? new Response(image.bytes, {
         headers: {
-          'Content-Type': row.mime,
+          'Content-Type': image.mime,
           'Cache-Control': 'private, max-age=604800, immutable',
           'X-Content-Type-Options': 'nosniff'
         }
@@ -96,7 +66,8 @@ async function refresh(ws: Reference) {
   const response = await remoteRequest(cloudRoutes.homeThumbnails.path(ws.remote), opts)
   const result = manifest.parse(JSON.parse((await readBytes(response, 16 * 1024)).toString()))
   const sources = [...new Set(result.preview)]
-  const previous = cachedSources(ws)
+  const cache = remoteWorkspaceCache(ws.path, ws.remote)
+  const previous = await cache.thumbnailSources()
   if (sources.length === previous.length && sources.every((src, i) => src === previous[i])) {
     return preview(ws, previous)
   }
@@ -111,7 +82,7 @@ async function refresh(ws: Reference) {
           await image.body?.cancel()
           throw new Error('Unexpected thumbnail format')
         }
-        return { source, mime, bytes: await readBytes(image, 4 * 1024 * 1024) }
+        return [source, { mime, bytes: await readBytes(image, 4 * 1024 * 1024) }] as const
       })
   )
 
@@ -120,33 +91,7 @@ async function refresh(ws: Reference) {
   if (current?.path !== ws.path || !sameRemoteWorkspace(current.remote, ws.remote)) {
     throw new Error('Workspace reference changed')
   }
-  const path = cachePath(ws)
-  await mkdir(dirname(path)).catch(error => {
-    if (error.code !== 'EEXIST') throw error
-  })
-  using db = new Database(path, { create: true })
-  db.run(
-    'CREATE TABLE IF NOT EXISTS thumbnails (address TEXT, source TEXT, position INTEGER, mime TEXT, image BLOB, PRIMARY KEY(address, source))'
-  )
-  // Commit images and order together. A failed download leaves the last complete stack intact.
-  db.transaction(() => {
-    const address = addressOf(ws)
-    db.run('UPDATE thumbnails SET position = -1')
-    for (const { source, mime, bytes } of downloads) {
-      db.run(
-        'INSERT OR REPLACE INTO thumbnails(address, source, mime, image) VALUES (?, ?, ?, ?)',
-        [address, source, mime, bytes]
-      )
-    }
-    sources.forEach((src, i) =>
-      db.run('UPDATE thumbnails SET position = ? WHERE address = ? AND source = ?', [
-        i,
-        address,
-        src
-      ])
-    )
-    db.run('DELETE FROM thumbnails WHERE position = -1')
-  })()
+  await cache.saveThumbnails(sources, new Map(downloads))
   return preview(ws, sources)
 }
 

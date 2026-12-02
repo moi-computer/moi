@@ -16,12 +16,8 @@ import { isSpeedMode } from '@/lib/speed-mode'
 import { isMessageAttachments } from '@/lib/message-attachments'
 import { Hono } from 'hono'
 import { z } from 'zod'
-import {
-  readRemotePresentation,
-  remotePresentationSchema,
-  saveRemotePresentation,
-  workspaceThemeSchema
-} from '../workspaces/remote-presentation'
+import { remotePresentationSchema, workspaceThemeSchema } from '../workspaces/remote-presentation'
+import { remoteWorkspaceCache } from '../workspaces/remote-workspace-cache'
 import { serveStatic } from 'hono/bun'
 import { createMiddleware } from 'hono/factory'
 import { existsSync } from 'node:fs'
@@ -1063,9 +1059,9 @@ one.put('/remote-presentation', personalWorkspace, async c => {
   const ws = c.get('ws')
   const result = remotePresentationSchema.safeParse(await c.req.json().catch(() => undefined))
   if (!result.success) return c.text('Invalid workspace presentation', 400)
-  if (!sameRemoteWorkspace(ws.remote, result.data.remote))
-    return c.text('Workspace reference changed', 409)
-  await saveRemotePresentation(ws.path, result.data)
+  const { remote, ...details } = result.data
+  if (!sameRemoteWorkspace(ws.remote, remote)) return c.text('Workspace reference changed', 409)
+  await remoteWorkspaceCache(ws.path, remote).savePresentation(details)
   return c.body(null, 204)
 })
 
@@ -1142,7 +1138,7 @@ async function mergeWorkspaceList(entries: WorkspaceEntry[]) {
       const layout = e.remote ? e : await loadWorkspaceFileConfig(e.path).catch(() => null)
       if (!layout) return e
       if (layout.remote) {
-        const cached = await readRemotePresentation(e.path, layout.remote)
+        const cached = await remoteWorkspaceCache(e.path, layout.remote).readPresentation()
         return {
           ...e,
           remote: layout.remote,
@@ -1284,7 +1280,8 @@ workspaces.get('/previews', async c => {
   const entries = visibleWorkspaces(await listWorkspaces())
   const previews = await Promise.all(
     entries.map(async ws => {
-      if (ws.remote) return [ws.id, readRemoteThumbnails({ ...ws, remote: ws.remote })] as const
+      if (ws.remote)
+        return [ws.id, await readRemoteThumbnails({ ...ws, remote: ws.remote })] as const
       const views = await listCompiledViews(ws.path).catch(() => [])
       const preview = await getWorkspacePreview(ws.path, {
         getHarnessPreview: includeFirstUserMessage =>
