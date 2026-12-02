@@ -106,9 +106,9 @@ test('saving only Overview keeps an explicit empty list after a restart', async 
 test('visitor API returns the reference, folder and resolved routing', async () => {
   const list = await (await api.request('/api/workspaces')).json()
   expect(list.find((entry: { id: string }) => entry.id === visitorId)).toMatchObject({
-    remote: { user_id: 'alice', workspace_id: ownerId },
-    name: ownerId
+    remote: { user_id: 'alice', workspace_id: ownerId }
   })
+  expect(list.find((entry: { id: string }) => entry.id === visitorId)).not.toHaveProperty('name')
   const layout = await (await api.request(local)).json()
   expect(layout).toMatchObject({
     cwd: visitor,
@@ -119,6 +119,34 @@ test('visitor API returns the reference, folder and resolved routing', async () 
   expect(layout.widgetGrid).toBeUndefined()
   expect(layout.tabs).toBeUndefined()
   expect((await api.request(`${base}/widgets`)).status).toBe(200)
+})
+
+test('a reference lists its cached presentation until it changes owners', async () => {
+  const remote = { user_id: 'alice', workspace_id: ownerId }
+  const name = ownerId // A real display name may equal the workspace ID.
+  const icon = { type: 'emoji', value: '🎨', background: 'theme' }
+  const theme = { font: 'sans', color: 'rose', radius: 'soft', agent: 'boxy' }
+  const listEntry = async () => {
+    const list = await (await api.request('/api/workspaces')).json()
+    return list.find((e: { id: string }) => e.id === visitorId)
+  }
+  const save = (data: unknown) => api.request(local + '/remote-presentation', put(data))
+  expect((await save({ remote, name, icon, theme })).status).toBe(204)
+  expect(await listEntry()).toMatchObject({ name, icon, theme })
+  expect((await save({ remote, name: 'Renamed' })).status).toBe(204)
+  const renamed = await listEntry()
+  expect(renamed.name).toBe('Renamed')
+  expect(renamed.icon).toBeUndefined()
+  expect(renamed.theme).toBeUndefined()
+  await Bun.write(
+    join(visitor, '.moi/.workspace.json'),
+    JSON.stringify({
+      version: 2,
+      remote: { ...remote, user_id: 'bob' }
+    })
+  )
+  expect((await save({ remote, name: 'Stale' })).status).toBe(409)
+  expect((await listEntry()).name).toBeUndefined()
 })
 
 test('local workspace info includes routing without persisting response metadata', async () => {

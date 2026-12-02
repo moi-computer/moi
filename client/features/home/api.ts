@@ -1,10 +1,12 @@
+import { useEffect } from 'react'
 import { useLocation } from 'wouter'
 import { homePath } from '@/client/api/app-config'
 import { toast } from '@/client/components/ui/toast'
-import { workspaceApiBase, type RemoteWorkspaceTarget } from '@/lib/workspace-config'
+import { workspaceApiBase } from '@/lib/workspace-config'
 import { workspaceInfoOptions } from '../workspace/api'
 import {
   queryOptions,
+  replaceEqualDeep,
   useMutation,
   useQuery,
   useQueries,
@@ -24,32 +26,37 @@ export function useWorkspaces() {
   })
 }
 
-// Enrich a deduplicated list independently: local cards and healthy owners never
-// wait for a slow owner. Home and sidebar share the same metadata requests.
-export function useWorkspaceMetadata<T extends { remote?: RemoteWorkspaceTarget }>(
-  entries: T[]
-): T[] {
-  const addresses = [
-    ...new Set(
-      entries.flatMap(entry =>
-        entry.remote ? [workspaceApiBase(entry.remote.workspace_id, entry.remote.user_id)] : []
-      )
+function presentationOf({ name, icon, theme }: Pick<WorkspaceEntry, 'name' | 'icon' | 'theme'>) {
+  return { name, icon, theme }
+}
+
+// The card, sidebar and workspace loader share the owner's query.
+export function useWorkspacePresentation(entry: WorkspaceEntry) {
+  const client = useQueryClient()
+  const { remote } = entry
+  const queries = remote
+    ? [workspaceInfoOptions(workspaceApiBase(remote.workspace_id, remote.user_id))]
+    : []
+  const [query] = useQueries({ queries })
+  const owner = query?.data && !query.data.isRemote ? query.data : undefined
+
+  useEffect(() => {
+    if (!remote || !owner) return
+    const cached = presentationOf(entry)
+    const fresh = presentationOf(owner)
+    if (replaceEqualDeep(cached, fresh) === cached) return
+    void requestVoid(
+      `/api/workspaces/${entry.id}/remote-presentation`,
+      jsonRequest('PUT', { remote, ...fresh })
     )
-  ]
-  const queries = useQueries({ queries: addresses.map(workspaceInfoOptions) })
-  const byAddress = new Map(addresses.map((address, i) => [address, queries[i]?.data]))
-  return entries.map(entry => {
-    const info =
-      entry.remote &&
-      byAddress.get(workspaceApiBase(entry.remote.workspace_id, entry.remote.user_id))
-    if (!info || info.isRemote) return entry
-    return {
-      ...entry,
-      ...(info.name && { name: info.name }),
-      icon: info.icon,
-      theme: info.theme
-    }
-  })
+      .then(() => client.invalidateQueries({ queryKey: workspaceKeys.all, exact: true }))
+      .catch(error => console.warn('Could not cache remote workspace presentation', error))
+  }, [client, entry, owner, remote])
+
+  return {
+    workspace: owner ? { ...entry, ...presentationOf(owner) } : entry,
+    loading: !entry.name && !!query?.isLoading
+  }
 }
 
 const workspacePreviewsOptions = queryOptions({

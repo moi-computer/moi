@@ -6,7 +6,7 @@ import { Link, useLocation } from 'wouter'
 import { homePath, useAppConfig } from '@/client/api/app-config'
 import {
   useReorderWorkspaces,
-  useWorkspaceMetadata,
+  useWorkspacePresentation,
   useWorkspaces
 } from '@/client/features/home/api'
 import {
@@ -19,6 +19,7 @@ import { AccountMenu } from '@/client/features/account/account-menu'
 import { ReorderableList } from '@/client/components/shared/reorderable-list'
 import type { ReorderableRenderState } from '@/client/components/shared/reorderable-list'
 import { WorkspaceIcon } from '@/client/components/shared/workspace-icon'
+import { Skeleton } from '@/client/components/ui/skeleton'
 import { Button, buttonVariants } from '@/client/components/ui/button'
 import {
   Tooltip,
@@ -47,8 +48,7 @@ type SidebarLayoutProps = {
 // App shell: a slim icon rail beside the page content. The page owns the panel's
 // header and body.
 export function SidebarLayout({ children, showWorkspaces = true }: SidebarLayoutProps) {
-  const { data: entries } = useWorkspaces()
-  const workspaces = useWorkspaceMetadata(entries ?? [])
+  const { data: workspaces } = useWorkspaces()
 
   return (
     <div className="flex h-dvh bg-muted transition-colors duration-100 ease-out motion-reduce:transition-none">
@@ -147,8 +147,24 @@ type WorkspaceButtonProps = {
   dragState?: ReorderableRenderState
 }
 
-function WorkspaceButton({ workspace, dragOverlay = false, dragState }: WorkspaceButtonProps) {
+function WorkspaceButton({
+  workspace: entry,
+  dragOverlay = false,
+  dragState
+}: WorkspaceButtonProps) {
   const [location] = useLocation()
+  const { workspace, loading } = useWorkspacePresentation(entry)
+
+  if (loading)
+    return (
+      <div role="status" aria-label="Loading workspace" className="flex w-14 flex-col items-center">
+        <div className="grid size-12 place-items-center">
+          <Skeleton className="size-7 rounded-md" />
+        </div>
+        <Skeleton className="mt-0.5 h-3 w-10 rounded-xs" />
+      </div>
+    )
+
   const href = `/workspace/${workspace.id}`
   const label = workspaceDisplayName(workspace)
   // A workspace URL carries a destination (`/workspace/:id/views/orders`), so the

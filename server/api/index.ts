@@ -2,7 +2,11 @@ import { recordGatewayActivity } from '../collab/agent-activity'
 import { leaveRemoteWorkspace, syncRemoteWorkspaces } from '../workspaces/remote'
 import { executeScratchOp } from '../scratchpad/executor'
 import type { ScratchOp, WorkspaceInfoResponse } from '@/lib/types'
-import { workspaceApiBase, parseRemoteWorkspaceTarget } from '@/lib/workspace-config'
+import {
+  workspaceApiBase,
+  parseRemoteWorkspaceTarget,
+  sameRemoteWorkspace
+} from '@/lib/workspace-config'
 import { loadWorkspaceFileConfig } from '../workspaces/layout'
 import { resolveWorkspaceEnv } from '../workspaces/env'
 import { changeWorkspaceHarness } from '../workspaces/change-harness'
@@ -13,7 +17,12 @@ import { isSpeedMode } from '@/lib/speed-mode'
 import { isMessageAttachments } from '@/lib/message-attachments'
 import { Hono } from 'hono'
 import { z } from 'zod'
-import { AGENT_THEMES, COLOR_THEMES, FONT_THEMES, RADIUS_THEMES } from '@/lib/themes'
+import {
+  readRemotePresentation,
+  remotePresentationSchema,
+  saveRemotePresentation,
+  workspaceThemeSchema
+} from '../workspaces/remote-presentation'
 import { serveStatic } from 'hono/bun'
 import { createMiddleware } from 'hono/factory'
 import { existsSync } from 'node:fs'
@@ -1006,20 +1015,19 @@ one.put('/applet-thumbnails', ownerWorkspace, async c => {
   return c.body(null, 204)
 })
 
-function themePreset<T extends string>(presets: Record<T, unknown>) {
-  return z.custom<T>(value => typeof value === 'string' && Object.hasOwn(presets, value))
-}
+one.put('/remote-presentation', personalWorkspace, async c => {
+  const ws = c.get('ws')
+  const result = remotePresentationSchema.safeParse(await c.req.json().catch(() => undefined))
+  if (!result.success) return c.text('Invalid workspace presentation', 400)
+  if (!sameRemoteWorkspace(ws.remote, result.data.remote))
+    return c.text('Workspace reference changed', 409)
+  await saveRemotePresentation(ws.path, result.data)
+  return c.body(null, 204)
+})
 
 const layoutPatchSchema = z
   .strictObject({
-    theme: z
-      .strictObject({
-        font: themePreset(FONT_THEMES),
-        color: themePreset(COLOR_THEMES),
-        radius: themePreset(RADIUS_THEMES),
-        agent: themePreset(AGENT_THEMES)
-      })
-      .optional(),
+    theme: workspaceThemeSchema.optional(),
     widgetGrid: z
       .array(
         z.object({
@@ -1087,10 +1095,17 @@ function visibleWorkspaces(entries: WorkspaceEntry[]) {
 async function mergeWorkspaceList(entries: WorkspaceEntry[]) {
   return Promise.all(
     entries.map(async e => {
-      const layout = await loadWorkspaceFileConfig(e.path).catch(() => null)
+      const layout = e.remote ? e : await loadWorkspaceFileConfig(e.path).catch(() => null)
       if (!layout) return e
       if (layout.remote) {
-        return { ...e, remote: layout.remote, name: layout.remote.workspace_id }
+        const cached = await readRemotePresentation(e.path, layout.remote)
+        return {
+          ...e,
+          remote: layout.remote,
+          name: cached?.name,
+          icon: cached?.icon,
+          theme: cached?.theme
+        }
       }
 
       return {

@@ -1,4 +1,4 @@
-import { useWorkspaceMetadata } from '../home/api'
+import { useWorkspacePresentation } from '../home/api'
 import { seedWorkspaceInfo } from '@/client/features/workspace/workspace-test-utils'
 import { expect, spyOn, test } from 'bun:test'
 import { act, useEffect } from 'react'
@@ -48,6 +48,7 @@ test.each([false, true])(
       Object.assign(
         async (input: RequestInfo | URL, init?: RequestInit) => {
           const url = String(input)
+          if (url.endsWith('/remote-presentation')) return new Response(null, { status: 204 })
           if (init?.method === 'PUT') {
             if (failSave) return new Response('Save failed', { status: 500 })
             writes.push({ url, body: JSON.parse(String(init.body)) })
@@ -63,14 +64,19 @@ test.each([false, true])(
     let loaded: ReturnType<typeof useWorkspaceLayout>['data']
     let save: (value: WorkspaceLayoutPatch) => Promise<void> = async () => {}
     function Probe() {
-      const cards = useWorkspaceMetadata([{ remote, name: 'Fallback' }])
+      const { workspace } = useWorkspacePresentation({
+        id: 'visitor',
+        path: '/visitor',
+        addedAt: '',
+        remote
+      })
       const layout = useWorkspaceLayout('visitor')
       const mutation = useSaveLayout('visitor')
       useEffect(() => {
         loaded = layout.data
         save = mutation.mutateAsync
       }, [layout.data, mutation.mutateAsync])
-      return <span>{cards[0]?.name}</span>
+      return <span>{workspace.name}</span>
     }
     const root = createRoot(document.getElementById('root')!)
     try {

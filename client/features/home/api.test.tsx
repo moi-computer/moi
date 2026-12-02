@@ -1,11 +1,12 @@
 import { expect, spyOn, test } from 'bun:test'
+import type { WorkspaceEntry } from '@/lib/types'
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { parseHTML } from 'linkedom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { useWorkspaces, useWorkspaceMetadata } from './api'
+import { useWorkspaces, useWorkspacePresentation } from './api'
 
-test.each(['ready', 'failed', 'slow'] as const)(
+test.each(['ready', 'failed', 'slow', 'cached', 'unchanged'] as const)(
   'home deduplicates owner requests and keeps cards available (%s)',
   async state => {
     const { window, document } = parseHTML('<html><body><div id="root"></div></body></html>')
@@ -26,10 +27,18 @@ test.each(['ready', 'failed', 'slow'] as const)(
       wakeOwner = resolve
     })
     const calls: string[] = []
+    const saves: unknown[] = []
+    let savedName = state === 'cached' || state === 'unchanged' ? 'Remembered' : undefined
     const fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(
       Object.assign(
-        async (input: RequestInfo | URL) => {
+        async (input: RequestInfo | URL, init?: RequestInit) => {
           const path = String(input)
+          if (path.endsWith('/remote-presentation')) {
+            const saved = JSON.parse(String(init?.body))
+            saves.push(saved)
+            if (path === '/api/workspaces/visitor/remote-presentation') savedName = saved.name
+            return new Response(null, { status: 204 })
+          }
           calls.push(path)
           if (path === '/api/workspaces')
             return Response.json([
@@ -37,21 +46,25 @@ test.each(['ready', 'failed', 'slow'] as const)(
               {
                 id: 'visitor',
                 path: '/visitor',
-                name: 'board',
+                name: savedName,
                 addedAt: '',
                 remote: { user_id: 'alice', workspace_id: 'board' }
               },
               {
                 id: 'another',
+                name: 'Other owner',
                 path: '/another',
                 addedAt: '',
                 remote: { user_id: 'bob', workspace_id: 'other' }
               }
             ])
           if (path === '/api/workspaces/alice:board') {
-            if (state === 'slow') return sleepingOwner
+            if (state === 'slow' || state === 'cached') return sleepingOwner
             if (state === 'failed') return new Response('Owner unavailable', { status: 503 })
-            return Response.json({ name: 'Fresh owner name', isRemote: false })
+            return Response.json({
+              name: state === 'unchanged' ? 'Remembered' : 'Fresh owner name',
+              isRemote: false
+            })
           }
           if (path === '/api/workspaces/bob:other')
             return Response.json({ name: 'Other owner', isRemote: false })
@@ -60,12 +73,14 @@ test.each(['ready', 'failed', 'slow'] as const)(
         { preconnect: fetch.preconnect }
       )
     )
+    type CardProps = { entry: WorkspaceEntry }
+    function Card({ entry }: CardProps) {
+      const { workspace, loading } = useWorkspacePresentation(entry)
+      return <span>{loading ? 'Loading' : (workspace.name ?? 'Unavailable')},</span>
+    }
     function Probe() {
       const { data: entries = [] } = useWorkspaces()
-      const cards = useWorkspaceMetadata(entries)
-      // Sidebar and home observe the same owner without issuing duplicate requests.
-      useWorkspaceMetadata(entries)
-      return <p>{cards.map(card => card.name).join(',')}</p>
+      return entries.map(entry => <Card key={entry.id} entry={entry} />)
     }
     const root = createRoot(document.getElementById('root')!)
     try {
@@ -76,23 +91,35 @@ test.each(['ready', 'failed', 'slow'] as const)(
           </QueryClientProvider>
         )
       )
-      for (let i = 0; i < 20 && !document.body.textContent?.includes('Other owner'); i++)
+      const expectedLabel = {
+        ready: 'Fresh owner name',
+        failed: 'Unavailable',
+        slow: 'Loading',
+        cached: 'Remembered',
+        unchanged: 'Remembered'
+      }[state]
+      const expectedCards = `Local,${expectedLabel},Other owner`
+      for (let i = 0; i < 20 && !document.body.textContent?.includes(expectedCards); i++)
         await act(async () => {
           await Bun.sleep(10)
         })
-      expect(document.body.textContent).toContain(
-        state === 'ready' ? 'Local,Fresh owner name,Other owner' : 'Local,board,Other owner'
-      )
-      if (state === 'slow') {
+      expect(document.body.textContent).toContain(expectedCards)
+      if (state === 'slow' || state === 'cached') {
         wakeOwner(Response.json({ name: 'Awake owner', isRemote: false }))
         for (let i = 0; i < 20 && !document.body.textContent?.includes('Awake owner'); i++)
           await act(async () => {
             await Bun.sleep(10)
           })
         expect(document.body.textContent).toContain('Local,Awake owner,Other owner')
+        expect(saves).toContainEqual({
+          remote: { user_id: 'alice', workspace_id: 'board' },
+          name: 'Awake owner'
+        })
       }
-      expect(calls.sort()).toEqual([
-        '/api/workspaces',
+      const changed = state !== 'failed' && state !== 'unchanged'
+      expect(saves).toHaveLength(changed ? 1 : 0)
+      expect(calls.filter(path => path === '/api/workspaces')).toHaveLength(changed ? 2 : 1)
+      expect(calls.filter(path => path !== '/api/workspaces').sort()).toEqual([
         '/api/workspaces/alice:board',
         '/api/workspaces/bob:other'
       ])

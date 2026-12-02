@@ -1340,13 +1340,48 @@ test(
 test(
   'home shows local cards while an owner wakes',
   async page => {
-    await page.route(`**${ownerBase}`, () => new Promise(() => {}))
+    const owner = Promise.withResolvers<void>()
+    await page.route(`**${ownerBase}`, async route => {
+      await owner.promise
+      await route.fulfill({ status: 503, body: 'Owner unavailable' })
+    })
     await page.goto('/#/')
     await expect(
       page.getByRole('link', { name: 'Open Local workspace', exact: true })
     ).toBeVisible()
-    await expect(page.getByRole('link', { name: 'Open owner-board', exact: true })).toBeVisible()
+    const loading = page.getByRole('status', { name: 'Loading workspace', exact: true })
+    await expect(loading).toBeVisible()
+    await expect(page.getByText('owner-board', { exact: true })).toHaveCount(0)
     await takeSnapshot('home while owner wakes')
+    await page.getByRole('link', { name: 'Open Local workspace', exact: true }).click()
+    await expect(
+      page.locator('aside').getByRole('status', { name: 'Loading workspace' })
+    ).toBeVisible()
+    await expect(page.locator('aside').getByText('Local workspace', { exact: true })).toBeVisible()
+    await takeSnapshot('sidebar while owner wakes')
+    owner.resolve()
+    await expect(page.locator('aside').getByText('Workspace unavailable')).toBeVisible()
+    await expect(loading).toHaveCount(0)
+    await page.route('**/api/workspaces', route =>
+      route.fulfill({
+        json: [
+          {
+            id: REFERENCE_ID,
+            path: '/visitor',
+            addedAt: '',
+            name: 'Design notes',
+            icon: { type: 'emoji', value: '🎨', background: 'theme' },
+            theme: { color: 'rose', font: 'sans', radius: 'soft', agent: 'boxy' },
+            remote: { user_id: 'alice', workspace_id: 'owner-board' }
+          }
+        ] satisfies WorkspaceEntry[]
+      })
+    )
+    await page.goto('/?reload=1#/')
+    await expect(page.getByRole('link', { name: 'Open Design notes' })).toBeVisible()
+    await expect(page.getByText('🎨', { exact: true })).toBeVisible()
+    await expect(loading).toHaveCount(0)
+    await takeSnapshot('cached workspace with owner unavailable')
   },
   {
     api: {
@@ -1357,7 +1392,6 @@ test(
           id: REFERENCE_ID,
           path: '/visitor',
           addedAt: '',
-          name: 'owner-board',
           remote: { user_id: 'alice', workspace_id: 'owner-board' }
         }
       ]

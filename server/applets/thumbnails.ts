@@ -4,11 +4,12 @@
 // and the layout file is meant to be small and shareable. Everything here is
 // re-creatable by opening the workspace in a browser, so `.moi/.cache` is safe
 // to delete (and to gitignore) wholesale.
-import { mkdir, rename, rm } from 'node:fs/promises'
+import { mkdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import type { AppletKind, AppletThumbnail, AppletThumbnailBatch } from '@/lib/types'
 
+import { writeCacheFile } from '../workspaces/cache'
 import { ensureMoiGitignore } from '../workspaces/scaffold'
 
 // Index records carry the image file name (`widget-clock.webp`) so existence
@@ -52,16 +53,8 @@ async function loadIndex(dir: string): Promise<StoredAppletThumbnail[]> {
   return []
 }
 
-// Write through a temp sibling + atomic rename so a crash mid-write never
-// leaves a truncated index or image (same recipe as scratchpad assets).
-async function writeAtomic(dir: string, name: string, data: string | Uint8Array): Promise<void> {
-  const tmp = join(dir, `.tmp-${crypto.randomUUID()}`)
-  await Bun.write(tmp, data)
-  await rename(tmp, join(dir, name))
-}
-
 async function saveIndex(dir: string, records: StoredAppletThumbnail[]): Promise<void> {
-  await writeAtomic(dir, INDEX_FILE, JSON.stringify(records, null, 2))
+  await writeCacheFile(dir, INDEX_FILE, JSON.stringify(records, null, 2))
 }
 
 export async function getAppletThumbnailRecords(workspacePath: string): Promise<AppletThumbnail[]> {
@@ -111,7 +104,7 @@ export function saveAppletThumbnails(
         const parsed = DATA_URL_RE.exec(update.image)
         if (!parsed) continue
         const next = `${kind}-${update.id}.${EXT_BY_MIME[parsed[1]]}`
-        await writeAtomic(dir, next, Buffer.from(parsed[2], 'base64'))
+        await writeCacheFile(dir, next, Buffer.from(parsed[2], 'base64'))
         if (previous?.file && previous.file !== next) {
           await rm(join(dir, previous.file), { force: true }).catch(() => {})
         }
