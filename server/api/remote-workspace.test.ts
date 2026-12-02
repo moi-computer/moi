@@ -229,8 +229,9 @@ test('home reads visitor thumbnails while the owner wakes and refreshes only cha
   expect((await api.request(thumbnails[0]!)).status).toBe(404)
   expect((await api.request(thumbnails[1]!)).status).toBe(404)
 
-  request.mockResolvedValueOnce(Response.json({ thumbnails: [] })) // Older owner.
-  expect(await (await refresh()).json()).toEqual({ thumbnails: next })
+  request.mockResolvedValueOnce(Response.json({ thumbnails: [] }))
+  expect((await refresh()).status).toBe(503)
+  expect(await cached()).toEqual(next)
 
   request.mockClear()
   await Bun.write(

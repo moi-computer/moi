@@ -17,10 +17,7 @@ import { getWorkspace } from './registry'
 
 type Reference = Pick<WorkspaceEntry, 'id' | 'path'> & { remote: RemoteWorkspaceTarget }
 
-const manifest = z.union([
-  z.object({ preview: z.array(z.string()).max(HOME_THUMBNAIL_LIMIT) }),
-  z.object({ thumbnails: z.array(z.unknown()) })
-])
+const manifest = z.object({ preview: z.array(z.string()).max(HOME_THUMBNAIL_LIMIT) })
 const inFlight = new Map<string, Promise<WorkspacePreview>>()
 const imageTypes = new Set(['image/webp', 'image/png', 'image/jpeg'])
 
@@ -98,8 +95,6 @@ async function refresh(ws: Reference) {
   const opts = { signal: AbortSignal.timeout(60_000) }
   const response = await remoteRequest(cloudRoutes.homeThumbnails.path(ws.remote), opts)
   const result = manifest.parse(JSON.parse((await readBytes(response, 16 * 1024)).toString()))
-  // Older owners ignore the home query and return their capture records.
-  if (!('preview' in result)) return readRemoteThumbnails(ws)
   const sources = [...new Set(result.preview)]
   const previous = cachedSources(ws)
   if (sources.length === previous.length && sources.every((src, i) => src === previous[i])) {
