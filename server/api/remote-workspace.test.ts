@@ -156,7 +156,7 @@ test.each(['thumbnails', 'details'] as const)(
   async first => {
     const remote = { user_id: 'alice', workspace_id: ownerId }
     const source = 'view/board:v1'
-    const cachedImage = local + '/remote-thumbnails/alice:' + ownerId + '/' + source
+    const cachedImage = local + '/thumbnails/alice:' + ownerId + '/' + source
     const listEntry = async () => {
       const entries = await (await api.request('/api/workspaces')).json()
       return entries.find((entry: { id: string }) => entry.id === visitorId)
@@ -170,7 +170,7 @@ test.each(['thumbnails', 'details'] as const)(
       ).toBe(204)
     }
     const refreshImages = async () => {
-      expect((await api.request(local + '/remote-thumbnails')).status).toBe(200)
+      expect((await api.request(local + '/thumbnails')).status).toBe(200)
     }
     spies.push(
       spyOn(cloud, 'remoteRequest').mockImplementation(async path =>
@@ -216,7 +216,7 @@ test('home reads visitor thumbnails while the owner wakes and refreshes only cha
     )
   const cached = async (): Promise<string[]> =>
     (await (await api.request('/api/workspaces/previews')).json())[visitorId].thumbnails
-  const refresh = () => api.request(local + '/remote-thumbnails')
+  const refresh = () => api.request(local + '/thumbnails')
   const gate = Promise.withResolvers<void>()
   const started = Promise.withResolvers<void>()
   const downloaded: string[] = []

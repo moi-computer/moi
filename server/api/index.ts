@@ -994,7 +994,7 @@ one.get('/applet-thumbnails', ownerWorkspace, async c => {
   return c.json({ thumbnails: await getAppletThumbnailRecords(path) })
 })
 
-one.get('/remote-thumbnails', personalWorkspace, async c => {
+one.get('/thumbnails', personalWorkspace, async c => {
   const ws = c.get('ws')
   if (!ws.remote) return c.notFound()
   try {
@@ -1004,7 +1004,7 @@ one.get('/remote-thumbnails', personalWorkspace, async c => {
   }
 })
 
-one.get('/remote-thumbnails/:address/:kind/:name', personalWorkspace, c => {
+one.get('/thumbnails/:address/:kind/:name', personalWorkspace, c => {
   const ws = c.get('ws')
   if (!ws.remote) return c.notFound()
   return serveRemoteThumbnail(

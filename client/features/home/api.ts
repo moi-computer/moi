@@ -76,7 +76,7 @@ export function useWorkspacePreview(entry: WorkspaceEntry) {
   const remote = useQuery({
     queryKey: [...workspaceKeys.previews, entry.id, entry.remote],
     queryFn: ({ signal }) =>
-      requestJson<WorkspacePreview>(`/api/workspaces/${entry.id}/remote-thumbnails`, { signal }),
+      requestJson<WorkspacePreview>(`/api/workspaces/${entry.id}/thumbnails`, { signal }),
     enabled: !!entry.remote,
     staleTime: 60_000,
     retry: false

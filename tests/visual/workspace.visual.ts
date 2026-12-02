@@ -946,7 +946,7 @@ const remoteAnswers = {
     widgetGrid: []
   },
   [`${referenceBase}/skills`]: { skills: [], updateAvailable: false },
-  [`${referenceBase}/remote-thumbnails`]: { thumbnails: [] },
+  [`${referenceBase}/thumbnails`]: { thumbnails: [] },
   [referenceBase]: {
     apiBase: ownerBase,
     isRemote: true,
@@ -1404,7 +1404,7 @@ test(
   'remote card shows its cached image while new thumbnails load',
   async page => {
     const refresh = Promise.withResolvers<void>()
-    const endpoint = referenceBase + '/remote-thumbnails'
+    const endpoint = referenceBase + '/thumbnails'
     const cached = endpoint + '/alice:owner-board/view/board:v1'
     const fresh = endpoint + '/alice:owner-board/view/board:v2'
     await page.route('**/api/workspaces/previews', route =>

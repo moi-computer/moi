@@ -25,7 +25,7 @@ function addressOf(ws: Reference) {
 function preview(ws: Reference, sources: string[]): WorkspacePreview {
   return {
     thumbnails: sources.map(
-      source => `/api/workspaces/${ws.id}/remote-thumbnails/${addressOf(ws)}/${source}`
+      source => `/api/workspaces/${ws.id}/thumbnails/${addressOf(ws)}/${source}`
     )
   }
 }
