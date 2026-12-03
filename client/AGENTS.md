@@ -16,6 +16,7 @@ Before editing host-app UI, read `../DESIGN.md` and the relevant rules in `../.a
 
 - UI components in `components/ui/` are host facades over the shared Moi registry components built on Base UI React. Local compatibility copies explain why they cannot re-export yet.
 - `lib/cn.ts` is `clsx` + `tailwind-merge`.
+- For UI instrumentation, put a stable kebab-case `data-instrumentation-id` (e.g. `demo-set-up`) on the actual interactive element. Name the control, not the event. Keep IDs independent of copy, user data, and analytics vendors, and do not put them on wrappers that include unrelated controls.
 
 ## Vendored React
 
