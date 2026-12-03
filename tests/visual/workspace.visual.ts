@@ -15,6 +15,20 @@ import { API, HARNESSES, suite, WORKSPACE } from './fixtures'
 const { describe, test } = suite(import.meta.path)
 const WORKSPACE_PAGE = `/#/workspace/${WORKSPACE}`
 
+function installDemoClickProbe() {
+  const key = 'moi:test-demo-clicks'
+  const showClicks = () => {
+    document.documentElement.dataset.demoClicks = sessionStorage.getItem(key) ?? '[]'
+  }
+  document.addEventListener('DOMContentLoaded', showClicks, { once: true })
+  window.addEventListener('moi:demo-click', event => {
+    if (!(event instanceof CustomEvent) || typeof event.detail !== 'string') return
+    const clicks: string[] = JSON.parse(sessionStorage.getItem(key) ?? '[]')
+    sessionStorage.setItem(key, JSON.stringify([...clicks, event.detail]))
+    showClicks()
+  })
+}
+
 const cloudMachineFixture = {
   api: {
     '/api/config': { environment: 'cloud', demo: false },
@@ -618,6 +632,7 @@ describe('Workspace', () => {
   test(
     'demo banner in the workspace header',
     async page => {
+      await page.addInitScript(installDemoClickProbe)
       await page.goto(WORKSPACE_PAGE)
       const pane = page.locator('[data-slot="workspace-pane"]')
       const header = pane.locator('header')
@@ -637,8 +652,13 @@ describe('Workspace', () => {
       await page.getByRole('button', { name: 'Send message' }).click()
       await expect(collapse).toBeVisible()
       await collapse.click()
+      await expect(page.locator('html')).toHaveAttribute('data-demo-clicks', '[]')
       await banner.click()
       await expect(page.getByRole('dialog', { name: 'Set up your Moi' })).toBeVisible()
+      await expect(page.locator('html')).toHaveAttribute(
+        'data-demo-clicks',
+        '["demo_set_up_clicked"]'
+      )
     },
     {
       viewports: { wide: { width: 1440, height: 900 } },
@@ -649,21 +669,32 @@ describe('Workspace', () => {
   test(
     'expanded demo banner',
     async page => {
+      await page.addInitScript(installDemoClickProbe)
       await page.addInitScript(() => {
         const browser: Window = window
         const schedule = browser.setTimeout.bind(browser)
         browser.setTimeout = (handler, delay, ...args) =>
           schedule(handler, delay === 3 * 60_000 ? 0 : delay, ...args)
       })
+      await page.route('**/cloud/login', route =>
+        route.fulfill({ contentType: 'text/html', body: '<h1>Sign-in destination</h1>' })
+      )
       await page.goto(WORKSPACE_PAGE)
       await expect(page.getByRole('button', { name: 'Collapse demo banner' })).toBeVisible()
       await takeSnapshot('expanded workspace header banner')
-      await page.getByRole('button', { name: 'Set up Moi', exact: true }).click()
+      await page.getByText("You're playing with a demo workspace", { exact: false }).click()
       await expect(page.getByRole('button', { name: 'Collapse demo banner' })).toHaveCount(0)
       const dialog = page.getByRole('dialog', { name: 'Set up your Moi' })
       await expect(dialog).toBeVisible()
-      await expect(dialog.getByRole('link', { name: 'Sign in' })).toBeVisible()
+      const signIn = dialog.getByRole('link', { name: 'Sign in' })
+      await expect(signIn).toBeVisible()
       await takeSnapshot('demo dialog with vivid checker')
+      await signIn.click()
+      await expect(page.getByRole('heading', { name: 'Sign-in destination' })).toBeVisible()
+      await expect(page.locator('html')).toHaveAttribute(
+        'data-demo-clicks',
+        '["demo_set_up_clicked","demo_sign_in_clicked"]'
+      )
     },
     {
       api: {

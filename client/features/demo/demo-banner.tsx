@@ -4,6 +4,7 @@ import { IconArrowUpRight, IconX } from '@tabler/icons-react'
 import { Button, buttonVariants } from '@/client/components/ui/button'
 import { cn } from '@/client/lib/cn'
 import { useWorkspaceId } from '@/client/features/workspace/workspace-context'
+import { captureDemoClick } from './demo-analytics'
 import { DemoDialog } from './demo-dialog'
 
 type BannerState = 'waiting' | 'expanded' | 'dismissed'
@@ -63,6 +64,7 @@ export function DemoBanner() {
               type="button"
               ref={triggerRef}
               aria-label="Set up Moi"
+              onClick={() => captureDemoClick('demo_set_up_clicked')}
               className={cn(
                 'flex size-full cursor-pointer items-center justify-end rounded-[inherit] text-left transition-[padding] duration-200 ease-in-out outline-none focus-visible:ring-3 focus-visible:ring-ring/50 motion-reduce:transition-none',
                 expanded && 'pr-9 pl-4'

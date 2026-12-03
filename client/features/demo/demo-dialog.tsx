@@ -22,6 +22,7 @@ import {
   DialogTrigger
 } from '@/client/components/ui/dialog'
 import { useAppConfig } from '@/client/api/app-config'
+import { captureDemoClick } from './demo-analytics'
 
 type DemoDialogProps = {
   // Trigger-owned (uncontrolled) or controlled via open/onOpenChange — the
@@ -174,7 +175,11 @@ function DemoDialogContent() {
             </li>
           </ul>
 
-          <Button render={<a href="/cloud/login" />} className="mt-6">
+          <Button
+            render={<a href="/cloud/login" />}
+            className="mt-6"
+            onClick={() => captureDemoClick('demo_sign_in_clicked')}
+          >
             Sign in
             <IconArrowRight data-icon="inline-end" stroke={1.5} />
           </Button>
