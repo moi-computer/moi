@@ -406,7 +406,7 @@
     {
       "name": "map",
       "type": "registry:ui",
-      "dependencies": ["maplibre-gl@6.3.0", "@tabler/icons-react", "@types/geojson"],
+      "dependencies": ["maplibre-gl@6.4.1", "@tabler/icons-react", "@types/geojson"],
       "registryDependencies": ["moi-computer/moi/utils"],
       "files": [
         {
