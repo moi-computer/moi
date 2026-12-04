@@ -959,7 +959,7 @@ const remoteAnswers = {
   [`${referenceBase}/sessions`]: [],
   [`${ownerBase}/widgets`]: { widgets: [] },
   [`${ownerBase}/views`]: { views: [] },
-  [`${ownerBase}/applet-thumbnails`]: { thumbnails: [], preview: [] }
+  [`${ownerBase}/applet-thumbnails`]: { thumbnails: [] }
 }
 
 // The owner's list reaches a visitor under the owner's address.
@@ -1395,8 +1395,8 @@ test(
   async page => {
     const refresh = Promise.withResolvers<void>()
     const image = ownerBase + '/applet-thumbnails/view/board:v1'
-    await page.route('**/applet-thumbnails?preview=home', route =>
-      route.fulfill({ json: { preview: ['view/board:v1'] } })
+    await page.route('**' + ownerBase, route =>
+      route.fulfill({ json: { ...remoteAnswers[ownerBase], thumbnails: ['view/board:v1'] } })
     )
     await page.route('**' + image, async route => {
       await refresh.promise

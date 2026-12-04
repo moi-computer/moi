@@ -1,3 +1,4 @@
+import { rememberOwner, remoteDetails } from './remote-workspace-cache'
 import { useWorkspaces } from '../home/api'
 import { seedWorkspaceInfo } from '@/client/features/workspace/workspace-test-utils'
 import { expect, spyOn, test } from 'bun:test'
@@ -48,7 +49,6 @@ test.each([false, true])(
       Object.assign(
         async (input: RequestInfo | URL, init?: RequestInit) => {
           const url = String(input)
-          if (url.endsWith('?preview=home')) return Response.json({ preview: [] })
           if (url === '/api/workspaces')
             return Response.json([{ id: 'visitor', path: '/visitor', addedAt: '', remote }])
           if (init?.method === 'PUT') {
@@ -171,6 +171,31 @@ test('non-React consumers use the workspace info cache and follow its updates', 
     client.removeQueries({ queryKey: workspaceKeys.layout('visitor') })
     expect(() => getWorkspaceApiBase('visitor', client)).toThrow('Workspace identity is not loaded')
   } finally {
+    client.clear()
+  }
+})
+
+test('a late or failed image refresh keeps the latest complete preview', async () => {
+  const client = new QueryClient()
+  const base = '/api/workspaces/alice:image-race'
+  const slow = Promise.withResolvers<Response>()
+  const image = () => new Response('image', { headers: { 'content-type': 'image/webp' } })
+  const requests = spyOn(globalThis, 'fetch')
+    .mockReturnValueOnce(slow.promise)
+    .mockResolvedValueOnce(image())
+    .mockResolvedValueOnce(new Response(null, { status: 503 }))
+  try {
+    const first = rememberOwner(client, base, { name: 'Old' }, ['view/example:v1'])
+    await rememberOwner(client, base, { name: 'New' }, ['view/example:v2'])
+    slow.resolve(image())
+    await first
+    await rememberOwner(client, base, { name: 'Renamed' }, ['view/example:v3'])
+    expect(client.getQueryData(remoteDetails.queryKey)?.get(base)).toMatchObject({
+      name: 'Renamed',
+      thumbnails: ['view/example:v2']
+    })
+  } finally {
+    requests.mockRestore()
     client.clear()
   }
 })

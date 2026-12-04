@@ -51,20 +51,13 @@ describe('upsertWorkspaceEntry', () => {
 test('registers a remote workspace with the visitor’s chosen agent', async () => {
   const remote = { user_id: 'owner', workspace_id: 'board' }
   const entry: WorkspaceEntry = { ...existing, remote, harness: 'codex' }
-  const request = spyOn(globalThis, 'fetch').mockImplementation(
-    Object.assign(
-      async (url: RequestInfo | URL) => {
-        if (String(url).endsWith('?preview=home')) return Response.json({ preview: [] })
-        if (String(url) === '/api/workspaces') return Response.json(entry)
-        return Response.json({ name: 'Board', isRemote: false })
-      },
-      { preconnect: fetch.preconnect }
-    )
-  )
+  const request = spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(Response.json({ isRemote: false }))
+    .mockResolvedValueOnce(Response.json(entry))
   try {
     expect(await openRemoteWorkspace(new QueryClient(), remote, 'codex')).toEqual(entry)
     expect(request.mock.calls[0][0]).toBe('/api/workspaces/owner:board')
-    const [url, init] = request.mock.calls.find(([url]) => url === '/api/workspaces')!
+    const [url, init] = request.mock.calls[1]
     expect(url).toBe('/api/workspaces')
     expect(init?.method).toBe('POST')
     expect(JSON.parse(String(init?.body))).toEqual({ remote, harness: 'codex' })

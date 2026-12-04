@@ -125,11 +125,13 @@ test('visitor API returns the reference, folder and resolved routing', async () 
 })
 
 test('the list includes up to three local captures and only routing for a remote row', async () => {
+  const theme = { font: 'sans', color: 'rose', radius: 'soft', agent: 'boxy' } as const
   const ids = ['b', 'a', 'c', 'd']
   await saveLayout(
     {
       ...createDefaultWorkspaceLayout(),
       name: 'Board',
+      theme,
       widgetGrid: ids.map((i, x) => ({ i, x, y: 0 }))
     },
     owner
@@ -145,15 +147,15 @@ test('the list includes up to three local captures and only routing for a remote
   )
   const list: WorkspaceEntry[] = await (await api.request('/api/workspaces')).json()
   const local = list.find(row => row.id === ownerId)
-  expect(local?.name).toBe('Board')
+  expect(local).toMatchObject({ name: 'Board', theme })
   const urls = local?.preview?.thumbnails ?? []
   expect(urls).toHaveLength(3)
   for (const [i, url] of urls.entries()) {
     expect(url.startsWith(base + '/applet-thumbnails/widget/' + ids[i] + ':')).toBe(true)
     expect(await (await api.request(url)).text()).toBe(ids[i])
   }
-  const { preview } = await (await api.request(base + '/applet-thumbnails?preview=home')).json()
-  expect(preview.map((path: string) => base + '/applet-thumbnails/' + path)).toEqual(urls)
+  const { thumbnails } = await (await api.request(base)).json()
+  expect(thumbnails.map((path: string) => base + '/applet-thumbnails/' + path)).toEqual(urls)
   const remote = list.find(row => row.id === visitorId)
   expect(remote?.remote).toEqual({ user_id: 'alice', workspace_id: ownerId })
   expect(remote?.name).toBeUndefined()

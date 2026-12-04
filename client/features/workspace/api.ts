@@ -29,9 +29,11 @@ export function workspaceInfoOptions(apiBase: string) {
     queryKey: workspaceKeys.layout(address),
     queryFn: async ({ signal, client }: { signal: AbortSignal; client: QueryClient }) => {
       const info = await requestJson<WorkspaceInfoResponse>(apiBase, { signal })
-      if (!info.isRemote && address.includes(':') && !signal.aborted)
-        rememberOwner(client, apiBase, info)
-      return info
+      if (info.isRemote) return info
+      const { thumbnails, ...layout } = info
+      if (address.includes(':') && !signal.aborted)
+        void rememberOwner(client, apiBase, layout, thumbnails)
+      return layout
     },
     staleTime: 60_000,
     retry: false

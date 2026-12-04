@@ -1,23 +1,31 @@
-import { type QueryClient, queryOptions } from '@tanstack/react-query'
+import { type QueryClient, queryOptions, skipToken } from '@tanstack/react-query'
 import { z } from 'zod'
-import { requestJson } from '@/client/api/http'
 import { isWorkspaceIcon } from '@/lib/workspace-icon'
 import { workspaceThemeSchema } from '@/lib/workspace-theme-schema'
-import type { WorkspaceIcon, WorkspaceLayoutResponse } from '@/lib/types'
+import type { WorkspaceIcon } from '@/lib/types'
 
-const source = z.string().regex(/^(widget|view)\/[a-zA-Z0-9_-]+:[a-z0-9]+$/)
+const thumbnailPaths = z.array(z.string().regex(/^(widget|view)\/[a-zA-Z0-9_-]+:[a-z0-9]+$/)).max(3)
 const workspaceDetailsSchema = z.object({
   name: z.string().min(1),
   icon: z.custom<WorkspaceIcon>(isWorkspaceIcon).optional(),
   theme: workspaceThemeSchema.optional(),
-  thumbnails: z.array(source).max(3)
+  thumbnails: thumbnailPaths
 })
 export type CachedWorkspaceDetails = z.infer<typeof workspaceDetailsSchema>
-export const workspaceDetailsKey = (base: string) => ['remote-workspace-details', base] as const
+export const remoteDetails = queryOptions({
+  queryKey: ['remote-workspace-details'],
+  queryFn: skipToken,
+  initialData: () => new Map<string, CachedWorkspaceDetails>()
+})
 // Keep the persisted key so existing browsers can reuse their saved workspace details.
 const storageKey = (base: string) => 'moi:workspace-card:' + base
 
-export function readCachedWorkspaceDetails(base: string): CachedWorkspaceDetails | undefined {
+export function readCachedWorkspaceDetails(
+  base: string,
+  known?: Map<string, CachedWorkspaceDetails>
+) {
+  const current = known?.get(base)
+  if (current) return current
   try {
     return workspaceDetailsSchema.safeParse(
       JSON.parse(localStorage.getItem(storageKey(base)) ?? 'null')
@@ -28,7 +36,7 @@ export function readCachedWorkspaceDetails(base: string): CachedWorkspaceDetails
 }
 
 function saveWorkspaceDetails(client: QueryClient, base: string, details: CachedWorkspaceDetails) {
-  client.setQueryData(workspaceDetailsKey(base), details)
+  client.setQueryData(remoteDetails.queryKey, current => new Map(current).set(base, details))
   try {
     localStorage.setItem(storageKey(base), JSON.stringify(details))
   } catch {
@@ -53,49 +61,36 @@ export const cachedImageOptions = (url: string) =>
     staleTime: Infinity
   })
 
-export async function refreshRemoteThumbnails(client: QueryClient, base: string) {
-  // Loading the workspace list reads the HTTP cache. Only an owner read or capture refreshes images.
-  const queryKey = ['remote-workspace-thumbnails', base]
-  await client.cancelQueries({ queryKey, exact: true })
-  await client
-    .fetchQuery({
-      queryKey,
-      staleTime: 0,
-      retry: false,
-      queryFn: async ({ signal }) => {
-        const result = await requestJson<{ preview: string[] }>(
-          base + '/applet-thumbnails?preview=home',
-          { signal }
-        )
-        const paths = z.array(source).max(3).parse(result.preview)
-        await Promise.all(
-          paths.map(async path => {
-            const url = thumbnailUrl(base, path)
-            const blob = await readImage(url, 'force-cache', signal)
-            client.setQueryData(cachedImageOptions(url).queryKey, blob)
-          })
-        )
-        signal.throwIfAborted()
-        const details = client.getQueryData<CachedWorkspaceDetails>(workspaceDetailsKey(base))
-        if (details) saveWorkspaceDetails(client, base, { ...details, thumbnails: paths })
-        return paths
-      }
-    })
-    .catch(() => {
-      /* Keep the last successful preview. */
-    })
-}
-
-export function rememberOwner(client: QueryClient, base: string, owner: WorkspaceLayoutResponse) {
-  const previous =
-    client.getQueryData<CachedWorkspaceDetails>(workspaceDetailsKey(base)) ??
-    readCachedWorkspaceDetails(base)
+export async function rememberOwner(
+  client: QueryClient,
+  base: string,
+  owner: Pick<CachedWorkspaceDetails, 'name' | 'icon' | 'theme'>,
+  paths: string[] | undefined
+) {
+  const previous = readCachedWorkspaceDetails(base, client.getQueryData(remoteDetails.queryKey))
+  const { name, icon, theme } = owner
+  const fresh = thumbnailPaths.safeParse(paths).data
   const details = {
-    name: owner.name,
-    icon: owner.icon,
-    theme: owner.theme,
-    thumbnails: previous?.thumbnails ?? []
+    name,
+    icon,
+    theme,
+    thumbnails: fresh?.length === 0 ? [] : (previous?.thumbnails ?? [])
   }
   saveWorkspaceDetails(client, base, details)
-  void refreshRemoteThumbnails(client, base)
+  if (!fresh?.length) return
+
+  try {
+    await Promise.all(
+      fresh.map(async path => {
+        const url = thumbnailUrl(base, path)
+        const blob = await readImage(url, 'force-cache')
+        client.setQueryData(cachedImageOptions(url).queryKey, blob)
+      })
+    )
+    // An older download can finish after the next owner read.
+    if (client.getQueryData(remoteDetails.queryKey)?.get(base) === details)
+      saveWorkspaceDetails(client, base, { ...details, thumbnails: fresh })
+  } catch {
+    // The last complete preview stays available.
+  }
 }

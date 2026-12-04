@@ -103,7 +103,7 @@ type WorkspaceCardProps = {
 function WorkspaceCard({ workspace }: WorkspaceCardProps) {
   const name = workspaceDisplayName(workspace)
   const preview = workspace.preview
-  const theme = workspace.theme ?? preview?.theme
+  const theme = workspace.theme
   const agent = resolveWorkspaceTheme(theme).agent
   const running = useLive(state => hasRunningWorkspaceActivity(state.activity, workspace.id))
   const updatedAt =

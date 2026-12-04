@@ -68,7 +68,6 @@ test.each(['ready', 'failed', 'slow', 'cached', 'damaged'] as const)(
               isRemote: false
             })
           }
-          if (path.endsWith('?preview=home')) return Response.json({ preview: [] })
           throw new Error(`Unexpected request: ${path}`)
         },
         { preconnect: fetch.preconnect }

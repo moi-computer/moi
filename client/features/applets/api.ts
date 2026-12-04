@@ -1,4 +1,4 @@
-import { refreshRemoteThumbnails } from '../workspace/remote-workspace-cache'
+import { workspaceInfoOptions } from '../workspace/api'
 import { workspaceApiBase } from '@/lib/workspace-config'
 import { getCachedWorkspaceState } from '@/client/features/workspace/workspace-state'
 import { useWorkspaceLayoutCtx } from '@/client/features/workspace/workspace-layout-context'
@@ -33,10 +33,15 @@ export function useSaveAppletThumbnails(workspaceId: string) {
         jsonRequest('PUT', input),
         'Failed to save applet thumbnails'
       ),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: workspaceKeys.appletThumbnails(workspaceId) })
-      if (isRemote) void refreshRemoteThumbnails(queryClient, apiBase)
-      else void queryClient.invalidateQueries({ queryKey: workspaceKeys.all, exact: true })
+    onSuccess: async () => {
+      void queryClient.invalidateQueries({ queryKey: workspaceKeys.appletThumbnails(workspaceId) })
+      if (!isRemote)
+        return queryClient.invalidateQueries({ queryKey: workspaceKeys.all, exact: true })
+      const info = { ...workspaceInfoOptions(apiBase), staleTime: 0 }
+      // A read already in flight may predate this capture.
+      if (queryClient.isFetching({ queryKey: info.queryKey, exact: true }))
+        await queryClient.prefetchQuery(info)
+      await queryClient.prefetchQuery(info)
     }
   })
 }

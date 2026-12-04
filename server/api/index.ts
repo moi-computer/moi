@@ -46,11 +46,9 @@ import { callFunction, parseFunctionPath } from '../applets/functions'
 import { processIcon } from '../workspaces/icon'
 import {
   getWorkspacePreview,
-  homeThumbnails,
-  loadLayout,
+  homeThumbnailPaths,
   loadWorkspaceFileConfig,
   mergeLayoutForSave,
-  thumbnailPath,
   updateLayout
 } from '../workspaces/layout'
 import {
@@ -93,7 +91,6 @@ import { MAX_UPLOAD_BYTES, addUpload, addWorkspaceFileUpload, getUpload } from '
 import { requiredEnvFor } from '../workspaces/required-env'
 import {
   deleteView,
-  listCompiledViews,
   getWorkspaceViews,
   listViews,
   serveView,
@@ -957,6 +954,7 @@ one.get('/', personalWorkspace, async c => {
   const layout = config
   return c.json({
     ...layout,
+    thumbnails: await homeThumbnailPaths(ws.path, layout).catch(() => undefined),
     apiBase: workspaceApiBase(ws.id),
     isRemote: false,
     // Resolved display name: the settings override, or the folder name.
@@ -969,21 +967,9 @@ one.get('/', personalWorkspace, async c => {
 
 // Thumbnail freshness records, without image bytes — the capture hook compares
 // these against live bundle revisions. Images are served per-applet below.
-one.get('/applet-thumbnails', ownerWorkspace, async c => {
-  const { path } = c.get('ws')
-  if (c.req.query('preview') === 'home') {
-    const [layout, views] = await Promise.all([loadLayout(path), listCompiledViews(path)])
-    const selected = await homeThumbnails(
-      path,
-      layout,
-      views.map(view => view.id)
-    )
-    return c.json({
-      preview: selected.map(item => thumbnailPath(item.kind, item.id, item.capturedAt))
-    })
-  }
-  return c.json({ thumbnails: await getAppletThumbnailRecords(path) })
-})
+one.get('/applet-thumbnails', ownerWorkspace, async c =>
+  c.json({ thumbnails: await getAppletThumbnailRecords(c.get('ws').path) })
+)
 
 one.get('/applet-thumbnails/:kind/:name', ownerWorkspace, c => {
   const kind = c.req.param('kind')
@@ -1096,20 +1082,18 @@ function visibleWorkspaces(entries: WorkspaceEntry[]) {
 async function mergeWorkspaceList(entries: WorkspaceEntry[]) {
   return Promise.all(
     entries.map(async e => {
-      if (e.remote) return { ...e, name: undefined, icon: undefined, theme: undefined }
-      const layout = await loadWorkspaceFileConfig(e.path).catch(() => null)
+      const layout = e.remote
+        ? { remote: e.remote }
+        : await loadWorkspaceFileConfig(e.path).catch(() => null)
       if (!layout) return e
       if (layout.remote)
         return { ...e, remote: layout.remote, name: undefined, icon: undefined, theme: undefined }
       const row = { ...e, name: layout.name ?? e.name, icon: layout.icon, theme: layout.theme }
       if (e.trashedAt) return row
-      const views = await listCompiledViews(e.path).catch(() => [])
       const preview = await getWorkspacePreview(e.path, {
         layout,
-        viewIds: views.map(view => view.id),
         getHarnessPreview: includeMessage => listActivityPreview(e, includeMessage),
-        thumbnailUrl: (kind, id, capturedAt) =>
-          `${workspaceApiBase(e.id)}/applet-thumbnails/${thumbnailPath(kind, id, capturedAt)}`
+        apiBase: workspaceApiBase(e.id)
       })
       return { ...row, preview }
     })
