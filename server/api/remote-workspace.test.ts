@@ -7,7 +7,8 @@ import { join } from 'node:path'
 import { stringify, parse } from 'devalue'
 import { api } from './index'
 import * as events from '../events'
-import * as cloud from '../remote/client'
+import { harnessFor } from '../harness/registry'
+import type { WorkspaceEntry } from '@/lib/types'
 import { saveAppletThumbnails } from '../applets/thumbnails'
 import {
   DEFAULT_REGISTRY_PATH,
@@ -123,182 +124,62 @@ test('visitor API returns the reference, folder and resolved routing', async () 
   expect((await api.request(`${base}/widgets`)).status).toBe(200)
 })
 
-test('a reference lists its cached presentation until it changes owners', async () => {
-  const remote = { user_id: 'alice', workspace_id: ownerId }
-  const name = ownerId // A real display name may equal the workspace ID.
-  const icon = { type: 'emoji', value: '🎨', background: 'theme' }
-  const theme = { font: 'sans', color: 'rose', radius: 'soft', agent: 'boxy' }
-  const listEntry = async () => {
-    const list = await (await api.request('/api/workspaces')).json()
-    return list.find((e: { id: string }) => e.id === visitorId)
-  }
-  const save = (data: unknown) => api.request(local + '/remote-presentation', put(data))
-  expect((await save({ remote, name, icon, theme })).status).toBe(204)
-  expect(await listEntry()).toMatchObject({ name, icon, theme })
-  expect((await save({ remote, name: 'Renamed' })).status).toBe(204)
-  const renamed = await listEntry()
-  expect(renamed.name).toBe('Renamed')
-  expect(renamed.icon).toBeUndefined()
-  expect(renamed.theme).toBeUndefined()
-  await Bun.write(
-    join(visitor, '.moi/.workspace.json'),
-    JSON.stringify({
-      version: 2,
-      remote: { ...remote, user_id: 'bob' }
-    })
+test('the list includes up to three local captures and only routing for a remote row', async () => {
+  const ids = ['b', 'a', 'c', 'd']
+  await saveLayout(
+    {
+      ...createDefaultWorkspaceLayout(),
+      name: 'Board',
+      widgetGrid: ids.map((i, x) => ({ i, x, y: 0 }))
+    },
+    owner
   )
-  expect((await save({ remote, name: 'Stale' })).status).toBe(409)
-  expect((await listEntry()).name).toBeUndefined()
+  await saveAppletThumbnails(
+    owner,
+    'widget',
+    ids.map(id => ({
+      id,
+      revision: '1',
+      image: 'data:image/webp;base64,' + Buffer.from(id).toString('base64')
+    }))
+  )
+  const list: WorkspaceEntry[] = await (await api.request('/api/workspaces')).json()
+  const local = list.find(row => row.id === ownerId)
+  expect(local?.name).toBe('Board')
+  const urls = local?.preview?.thumbnails ?? []
+  expect(urls).toHaveLength(3)
+  for (const [i, url] of urls.entries()) {
+    expect(url.startsWith(base + '/applet-thumbnails/widget/' + ids[i] + ':')).toBe(true)
+    expect(await (await api.request(url)).text()).toBe(ids[i])
+  }
+  const { preview } = await (await api.request(base + '/applet-thumbnails?preview=home')).json()
+  expect(preview.map((path: string) => base + '/applet-thumbnails/' + path)).toEqual(urls)
+  const remote = list.find(row => row.id === visitorId)
+  expect(remote?.remote).toEqual({ user_id: 'alice', workspace_id: ownerId })
+  expect(remote?.name).toBeUndefined()
+  expect(remote?.preview).toBeUndefined()
 })
 
-test.each(['thumbnails', 'details'] as const)(
-  'a damaged visitor cache recovers when %s refresh first',
-  async first => {
-    const remote = { user_id: 'alice', workspace_id: ownerId }
-    const source = 'view/board:v1'
-    const cachedImage = local + '/thumbnails/alice:' + ownerId + '/' + source
-    const listEntry = async () => {
-      const entries = await (await api.request('/api/workspaces')).json()
-      return entries.find((entry: { id: string }) => entry.id === visitorId)
-    }
-    const cached = async () =>
-      (await (await api.request('/api/workspaces/previews')).json())[visitorId].thumbnails
-    const saveDetails = async () => {
-      expect(
-        (await api.request(local + '/remote-presentation', put({ remote, name: 'Design notes' })))
-          .status
-      ).toBe(204)
-    }
-    const refreshImages = async () => {
-      expect((await api.request(local + '/thumbnails')).status).toBe(200)
-    }
-    spies.push(
-      spyOn(cloud, 'remoteRequest').mockImplementation(async path =>
-        path.endsWith('/' + source)
-          ? new Response('captured image', { headers: { 'content-type': 'image/webp' } })
-          : Response.json({ preview: [source] })
-      )
-    )
-
-    await saveDetails()
-    await Bun.write(join(visitor, '.moi/.cache/remote-workspace.sqlite'), 'not a database')
-    expect((await listEntry()).name).toBeUndefined()
-    expect(await cached()).toEqual([])
-    expect((await api.request(cachedImage)).status).toBe(404)
-    if (first === 'thumbnails') {
-      await refreshImages()
-      await saveDetails()
-    } else {
-      await saveDetails()
-      await refreshImages()
-    }
-    expect((await listEntry()).name).toBe('Design notes')
-    expect(await cached()).toEqual([cachedImage])
-    expect(await (await api.request(cachedImage)).text()).toBe('captured image')
-  }
-)
-
-test('home reads visitor thumbnails while the owner wakes and refreshes only changed images', async () => {
-  const capture = (ids: string[], revision: string) =>
-    saveAppletThumbnails(
-      owner,
-      'widget',
-      ids.map(id => ({
-        id,
-        revision,
-        image: 'data:image/webp;base64,' + Buffer.from(id + revision).toString('base64')
-      }))
-    )
-  const arrange = (ids: string[]) =>
-    saveLayout(
-      { ...createDefaultWorkspaceLayout(), widgetGrid: ids.map((i, x) => ({ i, x, y: 0 })) },
-      owner
-    )
-  const cached = async (): Promise<string[]> =>
-    (await (await api.request('/api/workspaces/previews')).json())[visitorId].thumbnails
-  const refresh = () => api.request(local + '/thumbnails')
-  const gate = Promise.withResolvers<void>()
-  const started = Promise.withResolvers<void>()
-  const downloaded: string[] = []
-  let failImage = false
-  const ownerBase = '/api/workspaces/alice:' + ownerId
-  const request = spyOn(cloud, 'remoteRequest').mockImplementation(async path => {
-    started.resolve()
-    await gate.promise
-    if (path.includes('/widget/')) {
-      downloaded.push(path.split('/widget/')[1]!.split(':')[0]!)
-      if (failImage) throw new Error('Owner disconnected')
-    }
-    const response = await api.request(path.replace(ownerBase, base))
-    if (!response.ok) throw new Error('Owner request failed')
-    return response
-  })
-  spies.push(request)
-  await arrange(['b', 'a', 'c', 'd'])
-  await capture(['a', 'b', 'c', 'd'], '1')
-  const pending = refresh()
-  await started.promise
-  try {
-    expect(await cached()).toEqual([])
-    const remote = { user_id: 'alice', workspace_id: ownerId }
-    const saved = await api.request(
-      local + '/remote-presentation',
-      put({ remote, name: 'Design notes' })
-    )
-    expect(saved.status).toBe(204)
-    const entries = await (await api.request('/api/workspaces')).json()
-    expect(entries).toContainEqual(expect.objectContaining({ id: visitorId, name: 'Design notes' }))
-  } finally {
-    gate.resolve()
-  }
-  const first = await pending
-  expect(first.status).toBe(200)
-  const { thumbnails }: { thumbnails: string[] } = await first.json()
-  expect(thumbnails).toHaveLength(3)
-  expect(downloaded.sort()).toEqual(['a', 'b', 'c'])
-  expect(await cached()).toEqual(thumbnails)
-  for (const [i, id] of ['b', 'a', 'c'].entries()) {
-    const image = await api.request(thumbnails[i]!)
-    expect(image.headers.get('content-type')).toBe('image/webp')
-    expect(await image.text()).toBe(id + '1')
-  }
-
-  downloaded.length = 0
-  await refresh()
-  expect(downloaded).toEqual([])
-  await capture(['a'], '2')
-  await arrange(['c', 'a', 'd'])
-  failImage = true
-  expect((await refresh()).status).toBe(503)
-  expect(await cached()).toEqual(thumbnails)
-  expect(await (await api.request(thumbnails[1]!)).text()).toBe('a1')
-
-  downloaded.length = 0
-  failImage = false
-  const updated = await refresh()
-  expect(updated.status).toBe(200)
-  const next = await cached()
-  expect(downloaded.sort()).toEqual(['a', 'd'])
-  expect(next[0]).toBe(thumbnails[2])
-  expect(await (await api.request(next[1]!)).text()).toBe('a2')
-  expect((await api.request(thumbnails[0]!)).status).toBe(404)
-  expect((await api.request(thumbnails[1]!)).status).toBe(404)
-
-  request.mockResolvedValueOnce(Response.json({ thumbnails: [] }))
-  expect((await refresh()).status).toBe(503)
-  expect(await cached()).toEqual(next)
-
-  request.mockClear()
-  await Bun.write(
-    join(visitor, '.moi/.workspace.json'),
-    JSON.stringify({
-      version: 2,
-      remote: { user_id: 'bob', workspace_id: ownerId }
-    })
+test('slow local chat history can finish after the workspace list', async () => {
+  const history = Promise.withResolvers<{ firstUserMessage: string; updatedAt: number }>()
+  const lookup = spyOn(harnessFor('claude-code'), 'workspacePreview').mockReturnValue(
+    history.promise
   )
-  expect(await cached()).toEqual([])
-  expect((await api.request(next[0]!)).status).toBe(404)
-  expect(request).not.toHaveBeenCalled()
+  spies.push(lookup)
+  const list = async (): Promise<WorkspaceEntry[]> => (await api.request('/api/workspaces')).json()
+  try {
+    const rows = await list()
+    expect(rows.find(row => row.id === ownerId)?.preview).toEqual({ thumbnails: [] })
+    expect(lookup).toHaveBeenCalledTimes(1)
+  } finally {
+    history.resolve({ firstUserMessage: 'My first message', updatedAt: 42 })
+  }
+  const next = await list()
+  expect(next.find(row => row.id === ownerId)?.preview).toMatchObject({
+    firstUserMessage: 'My first message',
+    updatedAt: 42
+  })
+  expect(next.find(row => row.id === visitorId)?.preview).toBeUndefined()
 })
 
 test('local workspace info includes routing without persisting response metadata', async () => {
@@ -377,8 +258,6 @@ test('remote reference serves no shared content and keeps personal state local',
   // Chat state, the agent and what it runs with are the visitor's own and never leave this Moi.
   for (const path of ['/state', '/env', '/skills'])
     expect([path, (await api.request(local + path)).status]).toEqual([path, 200])
-  const previews = await (await api.request('/api/workspaces/previews')).json()
-  expect(previews[visitorId]).toEqual({ thumbnails: [] })
 })
 
 test('shared routes reject a remote reference before reading request data', async () => {

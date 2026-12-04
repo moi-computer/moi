@@ -7,14 +7,12 @@ test('every path a route builds is allowed for each of its methods', () => {
   const {
     files,
     scratchpadAsset,
-    thumbnail,
     acceptInvitation,
     workspace: ownedWorkspace,
     ...rest
   } = cloudRoutes
   const built = [
     [files, files.path(workspace, 'assets/my photo (1).png')],
-    [thumbnail, thumbnail.path(workspace, 'view/board:abc')],
     [scratchpadAsset, scratchpadAsset.path(workspace, 'image 1.png')],
     [ownedWorkspace, ownedWorkspace.path('board')],
     [acceptInvitation, acceptInvitation.path('inv_1')],

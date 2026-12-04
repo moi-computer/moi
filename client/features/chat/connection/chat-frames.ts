@@ -99,7 +99,7 @@ export function reduceChatFrame(data: Record<string, unknown>, context: ChatFram
     if (!cachedSession) {
       queryClient?.invalidateQueries({ queryKey: sessionsKey })
     }
-    queryClient?.invalidateQueries({ queryKey: workspaceKeys.previews })
+    queryClient?.invalidateQueries({ queryKey: workspaceKeys.all, exact: true })
     return
   }
   if (data.type === 'sessions:changed' || data.type === 'session:archived') {
@@ -108,7 +108,7 @@ export function reduceChatFrame(data: Record<string, unknown>, context: ChatFram
       applyArchivedSession(queryClient, workspaceId, data.sessionId)
     const sessionsKey = workspaceKeys.sessions(workspaceId)
     queryClient?.invalidateQueries({ queryKey: sessionsKey })
-    queryClient?.invalidateQueries({ queryKey: workspaceKeys.previews })
+    queryClient?.invalidateQueries({ queryKey: workspaceKeys.all, exact: true })
     return
   }
   const workspaceId = data.workspaceId as string | undefined

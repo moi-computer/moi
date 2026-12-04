@@ -1,17 +1,29 @@
 import { expect, spyOn, test } from 'bun:test'
-import type { WorkspaceEntry } from '@/lib/types'
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { parseHTML } from 'linkedom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { useWorkspaces, useWorkspacePresentation } from './api'
+import { useWorkspaces } from './api'
 
-test.each(['ready', 'failed', 'slow', 'cached', 'unchanged'] as const)(
+test.each(['ready', 'failed', 'slow', 'cached', 'damaged'] as const)(
   'home deduplicates owner requests and keeps cards available (%s)',
   async state => {
     const { window, document } = parseHTML('<html><body><div id="root"></div></body></html>')
+    const storage = new Map<string, string>()
+    const key = (owner: string) => 'moi:workspace-card:/api/workspaces/' + owner
+    storage.set(key('bob:other'), JSON.stringify({ name: 'Other owner', thumbnails: [] }))
+    if (state === 'cached')
+      storage.set(
+        key('alice:board'),
+        JSON.stringify({ name: 'Remembered', thumbnails: ['view/design:v1'] })
+      )
+    if (state === 'damaged') storage.set(key('alice:board'), '{')
     const globals = {
       window,
+      localStorage: {
+        getItem: (key: string) => storage.get(key) ?? null,
+        setItem: (key: string, value: string) => storage.set(key, value)
+      },
       document,
       HTMLElement: window.HTMLElement,
       IS_REACT_ACT_ENVIRONMENT: true
@@ -27,18 +39,10 @@ test.each(['ready', 'failed', 'slow', 'cached', 'unchanged'] as const)(
       wakeOwner = resolve
     })
     const calls: string[] = []
-    const saves: unknown[] = []
-    let savedName = state === 'cached' || state === 'unchanged' ? 'Remembered' : undefined
     const fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(
       Object.assign(
-        async (input: RequestInfo | URL, init?: RequestInit) => {
+        async (input: RequestInfo | URL) => {
           const path = String(input)
-          if (path.endsWith('/remote-presentation')) {
-            const saved = JSON.parse(String(init?.body))
-            saves.push(saved)
-            if (path === '/api/workspaces/visitor/remote-presentation') savedName = saved.name
-            return new Response(null, { status: 204 })
-          }
           calls.push(path)
           if (path === '/api/workspaces')
             return Response.json([
@@ -46,41 +50,33 @@ test.each(['ready', 'failed', 'slow', 'cached', 'unchanged'] as const)(
               {
                 id: 'visitor',
                 path: '/visitor',
-                name: savedName,
                 addedAt: '',
                 remote: { user_id: 'alice', workspace_id: 'board' }
               },
               {
                 id: 'another',
-                name: 'Other owner',
                 path: '/another',
                 addedAt: '',
                 remote: { user_id: 'bob', workspace_id: 'other' }
               }
             ])
           if (path === '/api/workspaces/alice:board') {
-            if (state === 'slow' || state === 'cached') return sleepingOwner
+            if (state === 'slow') return sleepingOwner
             if (state === 'failed') return new Response('Owner unavailable', { status: 503 })
             return Response.json({
-              name: state === 'unchanged' ? 'Remembered' : 'Fresh owner name',
+              name: 'Fresh owner name',
               isRemote: false
             })
           }
-          if (path === '/api/workspaces/bob:other')
-            return Response.json({ name: 'Other owner', isRemote: false })
+          if (path.endsWith('?preview=home')) return Response.json({ preview: [] })
           throw new Error(`Unexpected request: ${path}`)
         },
         { preconnect: fetch.preconnect }
       )
     )
-    type CardProps = { entry: WorkspaceEntry }
-    function Card({ entry }: CardProps) {
-      const { workspace, loading } = useWorkspacePresentation(entry)
-      return <span>{loading ? 'Loading' : (workspace.name ?? 'Unavailable')},</span>
-    }
     function Probe() {
       const { data: entries = [] } = useWorkspaces()
-      return entries.map(entry => <Card key={entry.id} entry={entry} />)
+      return <span>{entries.map(entry => entry.name ?? entry.id).join(',')}</span>
     }
     const root = createRoot(document.getElementById('root')!)
     try {
@@ -88,15 +84,16 @@ test.each(['ready', 'failed', 'slow', 'cached', 'unchanged'] as const)(
         root.render(
           <QueryClientProvider client={client}>
             <Probe />
+            <Probe />
           </QueryClientProvider>
         )
       )
       const expectedLabel = {
         ready: 'Fresh owner name',
-        failed: 'Unavailable',
-        slow: 'Loading',
+        failed: 'visitor',
+        slow: 'visitor',
         cached: 'Remembered',
-        unchanged: 'Remembered'
+        damaged: 'Fresh owner name'
       }[state]
       const expectedCards = `Local,${expectedLabel},Other owner`
       for (let i = 0; i < 20 && !document.body.textContent?.includes(expectedCards); i++)
@@ -104,25 +101,26 @@ test.each(['ready', 'failed', 'slow', 'cached', 'unchanged'] as const)(
           await Bun.sleep(10)
         })
       expect(document.body.textContent).toContain(expectedCards)
-      if (state === 'slow' || state === 'cached') {
+      if (state === 'slow') {
         wakeOwner(Response.json({ name: 'Awake owner', isRemote: false }))
         for (let i = 0; i < 20 && !document.body.textContent?.includes('Awake owner'); i++)
           await act(async () => {
             await Bun.sleep(10)
           })
         expect(document.body.textContent).toContain('Local,Awake owner,Other owner')
-        expect(saves).toContainEqual({
-          remote: { user_id: 'alice', workspace_id: 'board' },
-          name: 'Awake owner'
+      }
+      expect(calls.filter(path => path === '/api/workspaces')).toHaveLength(1)
+      expect(calls.filter(path => path === '/api/workspaces/alice:board')).toHaveLength(
+        state === 'cached' ? 0 : 1
+      )
+      expect(calls).not.toContain('/api/workspaces/bob:other')
+      if (state === 'cached') expect(calls).toEqual(['/api/workspaces'])
+      if (state === 'slow' || state === 'ready' || state === 'damaged') {
+        expect(JSON.parse(storage.get(key('alice:board'))!)).toMatchObject({
+          name: state === 'slow' ? 'Awake owner' : 'Fresh owner name',
+          thumbnails: []
         })
       }
-      const changed = state !== 'failed' && state !== 'unchanged'
-      expect(saves).toHaveLength(changed ? 1 : 0)
-      expect(calls.filter(path => path === '/api/workspaces')).toHaveLength(changed ? 2 : 1)
-      expect(calls.filter(path => path !== '/api/workspaces').sort()).toEqual([
-        '/api/workspaces/alice:board',
-        '/api/workspaces/bob:other'
-      ])
     } finally {
       await act(async () => root.unmount())
       client.clear()

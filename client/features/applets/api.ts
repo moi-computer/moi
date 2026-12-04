@@ -1,3 +1,4 @@
+import { refreshCardThumbnails } from '../workspace/workspace-card-cache'
 import { workspaceApiBase } from '@/lib/workspace-config'
 import { getCachedWorkspaceState } from '@/client/features/workspace/workspace-state'
 import { useWorkspaceLayoutCtx } from '@/client/features/workspace/workspace-layout-context'
@@ -22,7 +23,7 @@ export function useAppletThumbnailRecords(workspaceId: string) {
 }
 
 export function useSaveAppletThumbnails(workspaceId: string) {
-  const { apiBase } = useWorkspaceLayoutCtx()
+  const { apiBase, isRemote } = useWorkspaceLayoutCtx()
   const queryClient = useQueryClient()
 
   return useMutation<void, Error, AppletThumbnailBatch>({
@@ -34,7 +35,8 @@ export function useSaveAppletThumbnails(workspaceId: string) {
       ),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: workspaceKeys.appletThumbnails(workspaceId) })
-      queryClient.invalidateQueries({ queryKey: workspaceKeys.previews })
+      if (isRemote) void refreshCardThumbnails(queryClient, apiBase)
+      else void queryClient.invalidateQueries({ queryKey: workspaceKeys.all, exact: true })
     }
   })
 }

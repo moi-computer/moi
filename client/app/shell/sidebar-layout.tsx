@@ -4,11 +4,7 @@ import { IconPlus, IconSmartHome } from '@tabler/icons-react'
 import { Link, useLocation } from 'wouter'
 
 import { homePath, useAppConfig } from '@/client/api/app-config'
-import {
-  useReorderWorkspaces,
-  useWorkspacePresentation,
-  useWorkspaces
-} from '@/client/features/home/api'
+import { useReorderWorkspaces, useWorkspaces } from '@/client/features/home/api'
 import {
   UpdateButton as UpdateButtonComponent,
   useUpdateControl
@@ -19,7 +15,6 @@ import { AccountMenu } from '@/client/features/account/account-menu'
 import { ReorderableList } from '@/client/components/shared/reorderable-list'
 import type { ReorderableRenderState } from '@/client/components/shared/reorderable-list'
 import { WorkspaceIcon } from '@/client/components/shared/workspace-icon'
-import { Skeleton } from '@/client/components/ui/skeleton'
 import { Button, buttonVariants } from '@/client/components/ui/button'
 import {
   Tooltip,
@@ -147,24 +142,8 @@ type WorkspaceButtonProps = {
   dragState?: ReorderableRenderState
 }
 
-function WorkspaceButton({
-  workspace: entry,
-  dragOverlay = false,
-  dragState
-}: WorkspaceButtonProps) {
+function WorkspaceButton({ workspace, dragOverlay = false, dragState }: WorkspaceButtonProps) {
   const [location] = useLocation()
-  const { workspace, loading } = useWorkspacePresentation(entry)
-
-  if (loading)
-    return (
-      <div role="status" aria-label="Loading workspace" className="flex w-14 flex-col items-center">
-        <div className="grid size-12 place-items-center">
-          <Skeleton className="size-7 rounded-md" />
-        </div>
-        <Skeleton className="mt-0.5 h-3 w-10 rounded-xs" />
-      </div>
-    )
-
   const href = `/workspace/${workspace.id}`
   const label = workspaceDisplayName(workspace)
   // A workspace URL carries a destination (`/workspace/:id/views/orders`), so the

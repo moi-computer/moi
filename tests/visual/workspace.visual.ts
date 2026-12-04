@@ -226,7 +226,7 @@ describe('Workspace', () => {
       const sendRunning = Promise.withResolvers<void>()
       const starts: string[] = []
       let suggestionsReads = 0
-      let previewReads = 0
+      let listReads = 0
       let running = false
       page.route('**/test/show-tab', async route => {
         await showTab.promise
@@ -254,9 +254,9 @@ describe('Workspace', () => {
         await pause.promise
         route.fulfill({ status: 503, headers: { 'X-Moi-Machine-State': 'hibernated' } })
       })
-      page.route('**/api/workspaces/previews', route => {
-        previewReads++
-        return route.fulfill({ json: API['/api/workspaces/previews'] })
+      page.route('**/api/workspaces', route => {
+        listReads++
+        return route.fulfill({ json: API['/api/workspaces'] })
       })
       page.route('**/cloud/api/machine/start', route => {
         starts.push(route.request().method())
@@ -274,7 +274,7 @@ describe('Workspace', () => {
       await expect(spinner).toBeVisible()
       await takeSnapshot('resuming machine')
       const readsBeforeResume = suggestionsReads
-      const previewsBeforeResume = previewReads
+      const listBeforeResume = listReads
       running = true
       sendRunning.resolve()
       await expect(spinner).toHaveCount(0)
@@ -283,7 +283,7 @@ describe('Workspace', () => {
         () => suggestionsReads > readsBeforeResume
       )
       await expect(workspace).toBeVisible()
-      expect(previewReads).toBe(previewsBeforeResume)
+      expect(listReads).toBe(listBeforeResume)
       expect(starts).toEqual(['POST'])
     },
     cloudMachineFixture
@@ -946,7 +946,6 @@ const remoteAnswers = {
     widgetGrid: []
   },
   [`${referenceBase}/skills`]: { skills: [], updateAvailable: false },
-  [`${referenceBase}/thumbnails`]: { thumbnails: [] },
   [referenceBase]: {
     apiBase: ownerBase,
     isRemote: true,
@@ -960,7 +959,7 @@ const remoteAnswers = {
   [`${referenceBase}/sessions`]: [],
   [`${ownerBase}/widgets`]: { widgets: [] },
   [`${ownerBase}/views`]: { views: [] },
-  [`${ownerBase}/applet-thumbnails`]: { thumbnails: [] }
+  [`${ownerBase}/applet-thumbnails`]: { thumbnails: [], preview: [] }
 }
 
 // The owner's list reaches a visitor under the owner's address.
@@ -1342,47 +1341,38 @@ test(
   'home shows local cards while an owner wakes',
   async page => {
     const owner = Promise.withResolvers<void>()
+    let name = 'Design notes'
+    let ownerReads = 0
     await page.route(`**${ownerBase}`, async route => {
+      ownerReads++
       await owner.promise
-      await route.fulfill({ status: 503, body: 'Owner unavailable' })
+      await route.fulfill({ json: { ...remoteAnswers[ownerBase], name } })
     })
     await page.goto('/#/')
     await expect(
       page.getByRole('link', { name: 'Open Local workspace', exact: true })
     ).toBeVisible()
-    const loading = page.getByRole('status', { name: 'Loading workspace', exact: true })
-    await expect(loading).toBeVisible()
-    await expect(page.getByText('owner-board', { exact: true })).toHaveCount(0)
+    await expect(page.getByRole('link', { name: 'Open ' + REFERENCE_ID })).toBeVisible()
     await takeSnapshot('home while owner wakes')
     await page.getByRole('link', { name: 'Open Local workspace', exact: true }).click()
-    await expect(
-      page.locator('aside').getByRole('status', { name: 'Loading workspace' })
-    ).toBeVisible()
-    await expect(page.locator('aside').getByText('Local workspace', { exact: true })).toBeVisible()
+    await expect(page.locator('aside').getByText(REFERENCE_ID, { exact: true })).toBeVisible()
     await takeSnapshot('sidebar while owner wakes')
     owner.resolve()
-    await expect(page.locator('aside').getByText('Workspace unavailable')).toBeVisible()
-    await expect(loading).toHaveCount(0)
-    await page.route('**/api/workspaces', route =>
-      route.fulfill({
-        json: [
-          {
-            id: REFERENCE_ID,
-            path: '/visitor',
-            addedAt: '',
-            name: 'Design notes',
-            icon: { type: 'emoji', value: '🎨', background: 'theme' },
-            theme: { color: 'rose', font: 'sans', radius: 'soft', agent: 'boxy' },
-            remote: { user_id: 'alice', workspace_id: 'owner-board' }
-          }
-        ] satisfies WorkspaceEntry[]
-      })
-    )
+    await expect(page.locator('aside').getByText('Design notes', { exact: true })).toBeVisible()
     await page.goto('/?reload=1#/')
     await expect(page.getByRole('link', { name: 'Open Design notes' })).toBeVisible()
-    await expect(page.getByText('🎨', { exact: true })).toBeVisible()
-    await expect(loading).toHaveCount(0)
-    await takeSnapshot('cached workspace with owner unavailable')
+    expect(ownerReads).toBe(1)
+    await takeSnapshot('cached remote workspace')
+    name = 'Renamed board'
+    await page.getByRole('link', { name: 'Open Design notes' }).click()
+    await expect(
+      page.getByRole('button', { name: 'Renamed board menu', exact: true })
+    ).toBeVisible()
+    await page.getByRole('link', { name: 'Home', exact: true }).click()
+    await expect(page.getByRole('link', { name: 'Open Renamed board' })).toBeVisible()
+    await page.goto('/?reload=2#/')
+    await expect(page.getByRole('link', { name: 'Open Renamed board' })).toBeVisible()
+    expect(ownerReads).toBe(2)
   },
   {
     api: {
@@ -1401,45 +1391,57 @@ test(
 )
 
 test(
-  'remote card shows its cached image while new thumbnails load',
+  'remote card opens while thumbnails load and an evicted image stays blank',
   async page => {
     const refresh = Promise.withResolvers<void>()
-    const endpoint = referenceBase + '/thumbnails'
-    const cached = endpoint + '/alice:owner-board/view/board:v1'
-    const fresh = endpoint + '/alice:owner-board/view/board:v2'
-    await page.route('**/api/workspaces/previews', route =>
-      route.fulfill({ json: { [REFERENCE_ID]: { thumbnails: [cached] } } })
+    const image = ownerBase + '/applet-thumbnails/view/board:v1'
+    await page.route('**/applet-thumbnails?preview=home', route =>
+      route.fulfill({ json: { preview: ['view/board:v1'] } })
     )
-    await page.route('**' + cached, async route =>
-      route.fulfill({
-        contentType: 'image/webp',
-        body: await Bun.file(
-          import.meta.dir + '/../../assets/screenshots/moi-dashboard-2.webp'
-        ).bytes()
-      })
-    )
-    await page.route('**' + fresh, async route =>
-      route.fulfill({
+    await page.route('**' + image, async route => {
+      await refresh.promise
+      await route.fulfill({
         contentType: 'image/webp',
         body: await Bun.file(
           import.meta.dir + '/../../assets/screenshots/moi-view-screen.webp'
         ).bytes()
       })
-    )
-    await page.route('**' + endpoint, async route => {
-      await refresh.promise
-      await route.fulfill({ json: { thumbnails: [fresh] } })
     })
+    await page.goto('/#/')
+    const card = page.getByRole('link', { name: 'Open Shared board' })
     try {
-      await page.goto('/#/')
-      await expect(page.getByRole('link', { name: 'Open Shared board' })).toBeVisible()
-      await expect(page.locator(`img[src="${cached}"]`)).toBeVisible()
-      await takeSnapshot('remote card with cached thumbnail')
+      await expect(card).toBeVisible()
+      await card.click()
+      await expect(
+        page.getByRole('button', { name: 'Shared board menu', exact: true })
+      ).toBeVisible()
+      await page.getByRole('link', { name: 'Home', exact: true }).click()
     } finally {
       refresh.resolve()
     }
-    await expect(page.locator(`img[src="${fresh}"]`)).toBeVisible()
-    await expect(page.locator(`img[src="${cached}"]`)).toHaveCount(0)
+    await expect(page.locator('img[src^="blob:"]')).toBeVisible()
+    await takeSnapshot('remote card with cached thumbnail')
+    // Simulate an evicted HTTP image. Any ordinary fetch to the owner on this
+    // reload would reach the network and fail the check below.
+    await page.addInitScript(() => {
+      const fetch = window.fetch.bind(window)
+      window.fetch = Object.assign(
+        (input: RequestInfo | URL, init?: RequestInit) =>
+          init?.cache === 'only-if-cached'
+            ? Promise.resolve(new Response(null, { status: 504 }))
+            : fetch(input, init),
+        { preconnect: window.fetch.preconnect }
+      )
+    })
+    let ownerReads = 0
+    await page.route('**' + ownerBase + '**', route => {
+      ownerReads++
+      return route.fulfill({ status: 503 })
+    })
+    await page.goto('/?reload=1#/')
+    await expect(card).toBeVisible()
+    await expect(page.locator('img[src^="blob:"]')).toHaveCount(0)
+    expect(ownerReads).toBe(0)
   },
   remoteOptions
 )

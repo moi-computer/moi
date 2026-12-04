@@ -1,7 +1,8 @@
+import { rememberOwner } from './workspace-card-cache'
 import { getWorkspaceApiBase, isRemoteWorkspace } from './remote'
 import { toast } from '@/client/components/ui/toast'
 import { receiveWorkspaceHarness } from './harness-transition'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { jsonRequest, requestJson, requestVoid } from '@/client/api/http'
 import { WORKSPACE_RESOURCE_OPTIONS } from '@/client/api/query-options'
@@ -26,8 +27,12 @@ export function workspaceInfoOptions(apiBase: string) {
   const address = decodeURIComponent(apiBase.slice('/api/workspaces/'.length))
   return {
     queryKey: workspaceKeys.layout(address),
-    queryFn: ({ signal }: { signal: AbortSignal }) =>
-      requestJson<WorkspaceInfoResponse>(apiBase, { signal }),
+    queryFn: async ({ signal, client }: { signal: AbortSignal; client: QueryClient }) => {
+      const info = await requestJson<WorkspaceInfoResponse>(apiBase, { signal })
+      if (!info.isRemote && address.includes(':') && !signal.aborted)
+        rememberOwner(client, apiBase, info)
+      return info
+    },
     staleTime: 60_000,
     retry: false
   }
@@ -42,7 +47,11 @@ export function useWorkspaceLayout(workspaceId: string) {
       const local = await options.queryFn(context)
       if (context.signal.aborted) throw context.signal.reason
       if (!local.isRemote) return local
-      const owner = await client.fetchQuery(workspaceInfoOptions(local.apiBase))
+      // Opening the workspace refreshes its display fields even if Home just showed a cached card.
+      const owner = await client.fetchQuery({
+        ...workspaceInfoOptions(local.apiBase),
+        staleTime: 0
+      })
       if (context.signal.aborted) throw context.signal.reason
       if (owner.isRemote) throw new Error('The owner address points to another remote reference')
       // Shared content comes from the owner; the folder and agent are this visitor's.
@@ -160,7 +169,6 @@ export function useSaveLayout(workspaceId: string) {
         })
       void queryClient.invalidateQueries({ queryKey: workspaceKeys.layout(workspaceId) })
       void queryClient.invalidateQueries({ queryKey: workspaceKeys.all, exact: true })
-      queryClient.invalidateQueries({ queryKey: workspaceKeys.previews })
     }
   })
 }

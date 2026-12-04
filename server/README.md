@@ -78,7 +78,7 @@ state and navigation always use the visitor's machine.
 | --------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
 | Workspace widget layout and theme                                     | `.moi/.workspace.json`, read and written by `workspaces/layout.ts`                                                     |
 | Applet source                                                         | `.moi/views/`, `.moi/widgets/`, and shared workspace source                                                            |
-| Generated bundles, thumbnails, and cached remote workspace details    | `.moi/.build/` and `.moi/.cache/`; re-creatable                                                                        |
+| Generated bundles and applet thumbnails                               | `.moi/.build/` and `.moi/.cache/`; re-creatable                                                                        |
 | Scratchpad document and image bytes                                   | `.moi/.scratchpad.json` and `.moi/.scratchpad/`; preserve both                                                         |
 | Installation-wide app settings, including `showOnboarding`            | `DATA_DIR/settings.json`, owned by `app-settings.ts`                                                                   |
 | Onboarding discovery results and workspace creation operation records | `DATA_DIR/onboarding/`, owned by [onboarding/jobs.ts](onboarding/jobs.ts)                                              |
@@ -87,11 +87,9 @@ state and navigation always use the visitor's machine.
 | Workspace environment preferences and secrets                         | `workspaces/env.ts`; metadata in `DATA_DIR`, secrets in the OS keychain or file fallback                               |
 | Provider credentials and conversation history                         | Owned by each provider; see `harness/README.md`                                                                        |
 
-The visitor’s Moi stores the owner’s name, icon, theme, and up to three home
-thumbnails in one disposable cache per reference, `.moi/.cache/remote-workspace.sqlite`.
-[The workspace cache](workspaces/remote-workspace-cache.ts) owns storage and scopes
-reads to the current owner and workspace. The sidebar and home card can use the
-details while the images refresh. A successful write rebuilds a corrupt cache.
+The visitor’s browser stores a remote workspace’s name, icon, theme, and up to three
+versioned thumbnail URLs in localStorage under its owner-qualified address. The
+browser HTTP cache holds the images. Opening the workspace refreshes its card.
 
 The active tab and floating-chat visibility live per workspace in sessionStorage (`moi:workspace-session`). Split/fullscreen mode and panel widths live in localStorage (`moi:ui`).
 

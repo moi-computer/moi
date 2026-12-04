@@ -1,4 +1,4 @@
-import { useWorkspacePresentation } from '../home/api'
+import { useWorkspaces } from '../home/api'
 import { seedWorkspaceInfo } from '@/client/features/workspace/workspace-test-utils'
 import { expect, spyOn, test } from 'bun:test'
 import { act, useEffect } from 'react'
@@ -10,7 +10,7 @@ import type { WorkspaceLayoutPatch } from '@/lib/types'
 import { createDefaultWorkspaceLayout } from '@/lib/workspace-layout'
 
 test.each([false, true])(
-  'workspace loader shares owner info with cards (prefetched: %s)',
+  'opening a workspace updates the card from the owner (previously read: %s)',
   async prefetched => {
     const { window, document } = parseHTML('<html><body><div id="root"></div></body></html>')
     const globals = {
@@ -48,7 +48,9 @@ test.each([false, true])(
       Object.assign(
         async (input: RequestInfo | URL, init?: RequestInit) => {
           const url = String(input)
-          if (url.endsWith('/remote-presentation')) return new Response(null, { status: 204 })
+          if (url.endsWith('?preview=home')) return Response.json({ preview: [] })
+          if (url === '/api/workspaces')
+            return Response.json([{ id: 'visitor', path: '/visitor', addedAt: '', remote }])
           if (init?.method === 'PUT') {
             if (failSave) return new Response('Save failed', { status: 500 })
             writes.push({ url, body: JSON.parse(String(init.body)) })
@@ -64,23 +66,21 @@ test.each([false, true])(
     let loaded: ReturnType<typeof useWorkspaceLayout>['data']
     let save: (value: WorkspaceLayoutPatch) => Promise<void> = async () => {}
     function Probe() {
-      const { workspace } = useWorkspacePresentation({
-        id: 'visitor',
-        path: '/visitor',
-        addedAt: '',
-        remote
-      })
+      const workspace = useWorkspaces().data?.[0]
       const layout = useWorkspaceLayout('visitor')
       const mutation = useSaveLayout('visitor')
       useEffect(() => {
         loaded = layout.data
         save = mutation.mutateAsync
       }, [layout.data, mutation.mutateAsync])
-      return <span>{workspace.name}</span>
+      return <span>{workspace?.name}</span>
     }
     const root = createRoot(document.getElementById('root')!)
     try {
-      if (prefetched) await client.fetchQuery(workspaceInfoOptions(visitor.apiBase))
+      if (prefetched) {
+        await client.fetchQuery(workspaceInfoOptions(visitor.apiBase))
+        owner.name = 'Renamed before opening'
+      }
       await act(async () =>
         root.render(
           <QueryClientProvider client={client}>
@@ -93,15 +93,17 @@ test.each([false, true])(
           await Bun.sleep(10)
         })
       expect(loaded).toMatchObject({
-        name: 'Owner board',
+        name: prefetched ? 'Renamed before opening' : 'Owner board',
         apiBase: '/api/workspaces/alice:board',
         isRemote: true,
         cwd: '/visitor',
         // The agent is the visitor's own, never the owner's.
         harness: 'codex'
       })
-      expect(reads.filter(url => url === visitor.apiBase)).toHaveLength(1)
-      expect(document.body.textContent).toContain('Owner board')
+      expect(reads.filter(url => url === visitor.apiBase)).toHaveLength(prefetched ? 2 : 1)
+      expect(document.body.textContent).toContain(
+        prefetched ? 'Renamed before opening' : 'Owner board'
+      )
       writes.length = 0
       reads.length = 0
       owner.name = 'Updated board'

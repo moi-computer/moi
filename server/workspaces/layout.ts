@@ -114,6 +114,7 @@ function normalizePreviewMessage(message: string | undefined): string | undefine
 }
 
 export type WorkspacePreviewOptions = {
+  layout?: WorkspaceLayout
   getHarnessPreview?: (includeFirstUserMessage: boolean) => Promise<{
     firstUserMessage?: string
     updatedAt?: number
@@ -150,10 +151,10 @@ export function thumbnailPath(kind: AppletKind, id: string, capturedAt: string) 
 
 export async function getWorkspacePreview(
   workspacePath: string,
-  { getHarnessPreview, viewIds = [], thumbnailUrl }: WorkspacePreviewOptions
+  { layout: knownLayout, getHarnessPreview, viewIds = [], thumbnailUrl }: WorkspacePreviewOptions
 ): Promise<WorkspacePreview> {
   try {
-    const layout = await loadLayout(workspacePath)
+    const layout = knownLayout ?? (await loadLayout(workspacePath))
     const thumbnails = (await homeThumbnails(workspacePath, layout, viewIds)).map(
       ({ kind, id, capturedAt }) => thumbnailUrl(kind, id, capturedAt)
     )

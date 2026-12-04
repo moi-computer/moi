@@ -7,18 +7,12 @@ import type { WorkspaceEntry } from '@/lib/types'
 import { IconEggCracked, IconLoader2, IconPlus } from '@tabler/icons-react'
 import { Link } from 'wouter'
 
-import {
-  useWorkspacePreview,
-  useWorkspacePreviews,
-  useWorkspaces,
-  useWorkspacePresentation
-} from './api'
+import { useWorkspaces } from './api'
 import { CreateWorkspaceDialog } from '@/client/features/workspace/add/create-workspace-dialog'
 import { HomeLogo } from './home-logo'
 import { useAppConfig } from '@/client/api/app-config'
 import { AgentBlobatar } from '@/client/components/shared/agent-blobatar'
 import { WorkspaceIcon } from '@/client/components/shared/workspace-icon'
-import { Skeleton } from '@/client/components/ui/skeleton'
 import { Button } from '@/client/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/client/components/ui/tooltip'
 import { hasRunningWorkspaceActivity, useLive } from '@/client/features/chat/chat-store'
@@ -31,7 +25,6 @@ import { WorkspacePreview } from './workspace-preview'
 export function HomePage() {
   usePreloadWorkspaceFonts()
   const workspacesQuery = useWorkspaces()
-  useWorkspacePreviews()
   const { demo, environment } = useAppConfig()
 
   const workspaces = workspacesQuery.data ?? []
@@ -107,36 +100,26 @@ type WorkspaceCardProps = {
   workspace: WorkspaceEntry
 }
 
-function WorkspaceCard({ workspace: entry }: WorkspaceCardProps) {
-  const { workspace, loading } = useWorkspacePresentation(entry)
+function WorkspaceCard({ workspace }: WorkspaceCardProps) {
   const name = workspaceDisplayName(workspace)
-  const preview = useWorkspacePreview(entry)
+  const preview = workspace.preview
   const theme = workspace.theme ?? preview?.theme
   const agent = resolveWorkspaceTheme(theme).agent
   const running = useLive(state => hasRunningWorkspaceActivity(state.activity, workspace.id))
   const updatedAt =
     preview?.updatedAt ?? (workspace.addedAt ? new Date(workspace.addedAt).getTime() : undefined)
 
-  if (loading)
-    return (
-      <div role="status" aria-label="Loading workspace" className="flex min-w-0 flex-col gap-3">
-        <Skeleton className="h-45 w-full rounded-2xl" />
-        <div className="flex flex-col gap-2 px-2">
-          <div className="flex h-5 items-center gap-1.5">
-            <Skeleton className="size-4 rounded-xs" />
-            <Skeleton className="h-3 w-24 rounded-xs" />
-          </div>
-          {updatedAt !== undefined && <Skeleton className="mb-1 h-3 w-20 rounded-xs" />}
-        </div>
-      </div>
-    )
-
   const workspaceHref = `/workspace/${workspace.id}`
 
   return (
     <div className="group flex min-w-0 flex-col gap-3">
       <div className="relative">
-        <WorkspacePreview workspaceId={workspace.id} preview={preview} theme={theme} />
+        <WorkspacePreview
+          remote={!!workspace.remote}
+          workspaceId={workspace.id}
+          preview={preview}
+          theme={theme}
+        />
         <Link
           href={workspaceHref}
           aria-label={`Open ${name}`}

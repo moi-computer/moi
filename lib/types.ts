@@ -525,6 +525,7 @@ export type McpServer = {
 }
 
 export type WorkspaceEntry = {
+  preview?: WorkspacePreview
   // Derived from .moi/.workspace.json; not persisted in workspaces.json.
   remote?: RemoteWorkspaceTarget
   id: string

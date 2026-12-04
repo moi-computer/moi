@@ -1,12 +1,16 @@
-import { useEffect } from 'react'
+import {
+  type WorkspaceCardDetails,
+  cardKey,
+  readCard,
+  thumbnailUrl
+} from '../workspace/workspace-card-cache'
 import { useLocation } from 'wouter'
 import { homePath } from '@/client/api/app-config'
 import { toast } from '@/client/components/ui/toast'
 import { workspaceApiBase } from '@/lib/workspace-config'
 import { workspaceInfoOptions } from '../workspace/api'
 import {
-  queryOptions,
-  replaceEqualDeep,
+  type QueryClient,
   useMutation,
   useQuery,
   useQueries,
@@ -16,72 +20,58 @@ import {
 import { jsonRequest, requestJson, requestVoid } from '@/client/api/http'
 import { trashedWorkspacesKey, workspaceKeys } from '@/client/api/workspace-keys'
 import { BROWSER_TAB_ID } from '@/client/lib/browser-tab-id'
-import type { WorkspaceSuggestion, WorkspaceEntry, WorkspacePreview } from '@/lib/types'
+import type { WorkspaceSuggestion, WorkspaceEntry } from '@/lib/types'
 
 export function useWorkspaces() {
-  return useQuery({
+  const client = useQueryClient()
+  const list = useQuery({
     queryKey: workspaceKeys.all,
     queryFn: ({ signal }) => requestJson<WorkspaceEntry[]>('/api/workspaces', { signal }),
     staleTime: 5 * 60_000
   })
-}
-
-function presentationOf({ name, icon, theme }: Pick<WorkspaceEntry, 'name' | 'icon' | 'theme'>) {
-  return { name, icon, theme }
-}
-
-// The card, sidebar and workspace loader share the owner's query.
-export function useWorkspacePresentation(entry: WorkspaceEntry) {
-  const client = useQueryClient()
-  const { remote } = entry
-  const queries = remote
-    ? [workspaceInfoOptions(workspaceApiBase(remote.workspace_id, remote.user_id))]
-    : []
-  const [query] = useQueries({ queries })
-  const owner = query?.data && !query.data.isRemote ? query.data : undefined
-
-  useEffect(() => {
-    if (!remote || !owner) return
-    const cached = presentationOf(entry)
-    const fresh = presentationOf(owner)
-    if (replaceEqualDeep(cached, fresh) === cached) return
-    void requestVoid(
-      `/api/workspaces/${entry.id}/remote-presentation`,
-      jsonRequest('PUT', { remote, ...fresh })
+  const bases = [
+    ...new Set(
+      list.data?.flatMap(({ remote }) =>
+        remote ? [workspaceApiBase(remote.workspace_id, remote.user_id)] : []
+      )
     )
-      .then(() => client.invalidateQueries({ queryKey: workspaceKeys.all, exact: true }))
-      .catch(error => console.warn('Could not cache remote workspace presentation', error))
-  }, [client, entry, owner, remote])
-
-  return {
-    workspace: owner ? { ...entry, ...presentationOf(owner) } : entry,
-    loading: !entry.name && !!query?.isLoading
-  }
-}
-
-const workspacePreviewsOptions = queryOptions({
-  queryKey: workspaceKeys.previews,
-  queryFn: () => requestJson<Record<string, WorkspacePreview>>('/api/workspaces/previews'),
-  staleTime: 60_000
-})
-
-// Every card's preview in one request. The home page starts it beside the
-// workspace list so it doesn't wait for the cards to mount.
-export function useWorkspacePreviews() {
-  return useQuery(workspacePreviewsOptions)
-}
-
-export function useWorkspacePreview(entry: WorkspaceEntry) {
-  const cached = useQuery({ ...workspacePreviewsOptions, select: previews => previews[entry.id] })
-  const remote = useQuery({
-    queryKey: [...workspaceKeys.previews, entry.id, entry.remote],
-    queryFn: ({ signal }) =>
-      requestJson<WorkspacePreview>(`/api/workspaces/${entry.id}/thumbnails`, { signal }),
-    enabled: !!entry.remote,
-    staleTime: 60_000,
-    retry: false
+  ]
+  const cards = useQueries({ queries: bases.map(base => remoteCardOptions(client, base)) })
+  const byBase = new Map(bases.map((base, index) => [base, cards[index]?.data]))
+  const data = list.data?.map(entry => {
+    if (!entry.remote) return entry
+    const base = workspaceApiBase(entry.remote.workspace_id, entry.remote.user_id)
+    const card = byBase.get(base)
+    if (!card) return entry
+    const { thumbnails, ...details } = card
+    return {
+      ...entry,
+      ...details,
+      preview: { thumbnails: thumbnails.map(path => thumbnailUrl(base, path)) }
+    }
   })
-  return remote.data ?? cached.data
+  return { ...list, data }
+}
+
+function remoteCardOptions(client: QueryClient, base: string) {
+  return {
+    queryKey: cardKey(base),
+    initialData: () => readCard(base),
+    staleTime: Infinity,
+    retry: false,
+    queryFn: async () => {
+      const owner = await client.fetchQuery(workspaceInfoOptions(base))
+      if (owner.isRemote) throw new Error('Expected owner workspace')
+      return (
+        client.getQueryData<WorkspaceCardDetails>(cardKey(base)) ?? {
+          name: owner.name,
+          icon: owner.icon,
+          theme: owner.theme,
+          thumbnails: []
+        }
+      )
+    }
+  }
 }
 
 export function useWorkspaceSuggestions() {
