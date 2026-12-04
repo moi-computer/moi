@@ -110,7 +110,7 @@
     "jose": "^6.2.12",
     "linkedom": "0.18.12",
     "lru-cache": "^11.5.2",
-    "maplibre-gl": "6.3.0",
+    "maplibre-gl": "6.4.1",
     "modern-screenshot": "^4.7.0",
     "motion": "^12.43.0",
     "nanoevents": "^10.0.0",
