@@ -1,9 +1,9 @@
 import {
-  type WorkspaceCardDetails,
-  cardKey,
-  readCard,
+  type CachedWorkspaceDetails,
+  workspaceDetailsKey,
+  readCachedWorkspaceDetails,
   thumbnailUrl
-} from '../workspace/workspace-card-cache'
+} from '../workspace/remote-workspace-cache'
 import { useLocation } from 'wouter'
 import { homePath } from '@/client/api/app-config'
 import { toast } from '@/client/components/ui/toast'
@@ -36,14 +36,16 @@ export function useWorkspaces() {
       )
     )
   ]
-  const cards = useQueries({ queries: bases.map(base => remoteCardOptions(client, base)) })
-  const byBase = new Map(bases.map((base, index) => [base, cards[index]?.data]))
+  const workspaceQueries = useQueries({
+    queries: bases.map(base => remoteWorkspaceDetailsOptions(client, base))
+  })
+  const byBase = new Map(bases.map((base, index) => [base, workspaceQueries[index]?.data]))
   const data = list.data?.map(entry => {
     if (!entry.remote) return entry
     const base = workspaceApiBase(entry.remote.workspace_id, entry.remote.user_id)
-    const card = byBase.get(base)
-    if (!card) return entry
-    const { thumbnails, ...details } = card
+    const cached = byBase.get(base)
+    if (!cached) return entry
+    const { thumbnails, ...details } = cached
     return {
       ...entry,
       ...details,
@@ -53,17 +55,17 @@ export function useWorkspaces() {
   return { ...list, data }
 }
 
-function remoteCardOptions(client: QueryClient, base: string) {
+function remoteWorkspaceDetailsOptions(client: QueryClient, base: string) {
   return {
-    queryKey: cardKey(base),
-    initialData: () => readCard(base),
+    queryKey: workspaceDetailsKey(base),
+    initialData: () => readCachedWorkspaceDetails(base),
     staleTime: Infinity,
     retry: false,
     queryFn: async () => {
       const owner = await client.fetchQuery(workspaceInfoOptions(base))
       if (owner.isRemote) throw new Error('Expected owner workspace')
       return (
-        client.getQueryData<WorkspaceCardDetails>(cardKey(base)) ?? {
+        client.getQueryData<CachedWorkspaceDetails>(workspaceDetailsKey(base)) ?? {
           name: owner.name,
           icon: owner.icon,
           theme: owner.theme,

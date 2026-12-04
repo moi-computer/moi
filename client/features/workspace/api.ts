@@ -1,4 +1,4 @@
-import { rememberOwner } from './workspace-card-cache'
+import { rememberOwner } from './remote-workspace-cache'
 import { getWorkspaceApiBase, isRemoteWorkspace } from './remote'
 import { toast } from '@/client/components/ui/toast'
 import { receiveWorkspaceHarness } from './harness-transition'

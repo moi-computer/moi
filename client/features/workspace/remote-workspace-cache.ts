@@ -6,28 +6,31 @@ import { workspaceThemeSchema } from '@/lib/workspace-theme-schema'
 import type { WorkspaceIcon, WorkspaceLayoutResponse } from '@/lib/types'
 
 const source = z.string().regex(/^(widget|view)\/[a-zA-Z0-9_-]+:[a-z0-9]+$/)
-const cardSchema = z.object({
+const workspaceDetailsSchema = z.object({
   name: z.string().min(1),
   icon: z.custom<WorkspaceIcon>(isWorkspaceIcon).optional(),
   theme: workspaceThemeSchema.optional(),
   thumbnails: z.array(source).max(3)
 })
-export type WorkspaceCardDetails = z.infer<typeof cardSchema>
-export const cardKey = (base: string) => ['workspace-card', base] as const
+export type CachedWorkspaceDetails = z.infer<typeof workspaceDetailsSchema>
+export const workspaceDetailsKey = (base: string) => ['remote-workspace-details', base] as const
+// Keep the persisted key so existing browsers can reuse their saved workspace details.
 const storageKey = (base: string) => 'moi:workspace-card:' + base
 
-export function readCard(base: string): WorkspaceCardDetails | undefined {
+export function readCachedWorkspaceDetails(base: string): CachedWorkspaceDetails | undefined {
   try {
-    return cardSchema.safeParse(JSON.parse(localStorage.getItem(storageKey(base)) ?? 'null')).data
+    return workspaceDetailsSchema.safeParse(
+      JSON.parse(localStorage.getItem(storageKey(base)) ?? 'null')
+    ).data
   } catch {
     return undefined
   }
 }
 
-function saveCard(client: QueryClient, base: string, card: WorkspaceCardDetails) {
-  client.setQueryData(cardKey(base), card)
+function saveWorkspaceDetails(client: QueryClient, base: string, details: CachedWorkspaceDetails) {
+  client.setQueryData(workspaceDetailsKey(base), details)
   try {
-    localStorage.setItem(storageKey(base), JSON.stringify(card))
+    localStorage.setItem(storageKey(base), JSON.stringify(details))
   } catch {
     // The live row still works when browser storage is unavailable.
   }
@@ -44,16 +47,15 @@ async function readImage(url: string, cache: RequestCache, signal?: AbortSignal)
 
 export const cachedImageOptions = (url: string) =>
   queryOptions({
-    queryKey: ['workspace-card-image', url],
+    queryKey: ['remote-workspace-image', url],
     queryFn: ({ signal }) => readImage(url, 'only-if-cached', signal),
     retry: false,
     staleTime: Infinity
   })
 
-export async function refreshCardThumbnails(client: QueryClient, base: string) {
-  // Only an owner read or capture starts a network refresh. Rendering a warm
-  // card can read the HTTP cache, even when the owner is asleep.
-  const queryKey = ['workspace-card-thumbnails', base]
+export async function refreshRemoteThumbnails(client: QueryClient, base: string) {
+  // Loading the workspace list reads the HTTP cache. Only an owner read or capture refreshes images.
+  const queryKey = ['remote-workspace-thumbnails', base]
   await client.cancelQueries({ queryKey, exact: true })
   await client
     .fetchQuery({
@@ -74,8 +76,8 @@ export async function refreshCardThumbnails(client: QueryClient, base: string) {
           })
         )
         signal.throwIfAborted()
-        const card = client.getQueryData<WorkspaceCardDetails>(cardKey(base))
-        if (card) saveCard(client, base, { ...card, thumbnails: paths })
+        const details = client.getQueryData<CachedWorkspaceDetails>(workspaceDetailsKey(base))
+        if (details) saveWorkspaceDetails(client, base, { ...details, thumbnails: paths })
         return paths
       }
     })
@@ -85,13 +87,15 @@ export async function refreshCardThumbnails(client: QueryClient, base: string) {
 }
 
 export function rememberOwner(client: QueryClient, base: string, owner: WorkspaceLayoutResponse) {
-  const previous = client.getQueryData<WorkspaceCardDetails>(cardKey(base)) ?? readCard(base)
-  const card = {
+  const previous =
+    client.getQueryData<CachedWorkspaceDetails>(workspaceDetailsKey(base)) ??
+    readCachedWorkspaceDetails(base)
+  const details = {
     name: owner.name,
     icon: owner.icon,
     theme: owner.theme,
     thumbnails: previous?.thumbnails ?? []
   }
-  saveCard(client, base, card)
-  void refreshCardThumbnails(client, base)
+  saveWorkspaceDetails(client, base, details)
+  void refreshRemoteThumbnails(client, base)
 }

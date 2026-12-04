@@ -1,4 +1,4 @@
-import { cachedImageOptions } from '../workspace/workspace-card-cache'
+import { cachedImageOptions } from '../workspace/remote-workspace-cache'
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 

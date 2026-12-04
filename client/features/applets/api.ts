@@ -1,4 +1,4 @@
-import { refreshCardThumbnails } from '../workspace/workspace-card-cache'
+import { refreshRemoteThumbnails } from '../workspace/remote-workspace-cache'
 import { workspaceApiBase } from '@/lib/workspace-config'
 import { getCachedWorkspaceState } from '@/client/features/workspace/workspace-state'
 import { useWorkspaceLayoutCtx } from '@/client/features/workspace/workspace-layout-context'
@@ -35,7 +35,7 @@ export function useSaveAppletThumbnails(workspaceId: string) {
       ),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: workspaceKeys.appletThumbnails(workspaceId) })
-      if (isRemote) void refreshCardThumbnails(queryClient, apiBase)
+      if (isRemote) void refreshRemoteThumbnails(queryClient, apiBase)
       else void queryClient.invalidateQueries({ queryKey: workspaceKeys.all, exact: true })
     }
   })
