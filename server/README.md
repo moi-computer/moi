@@ -87,9 +87,7 @@ state and navigation always use the visitor's machine.
 | Workspace environment preferences and secrets                         | `workspaces/env.ts`; metadata in `DATA_DIR`, secrets in the OS keychain or file fallback                               |
 | Provider credentials and conversation history                         | Owned by each provider; see `harness/README.md`                                                                        |
 
-The visitor’s browser stores a remote workspace’s name, icon, theme, and up to three
-versioned thumbnail URLs in localStorage under its owner-qualified address. The
-browser HTTP cache holds the images. Opening the workspace refreshes its card.
+The visitor’s browser stores a remote workspace’s name, icon, and theme in localStorage under its owner-qualified address. Reading the owner’s details loads up to three thumbnails in the background. The images stay in memory for the current page session. After a reload, Home shows the saved details and a plain folder.
 
 The active tab and floating-chat visibility live per workspace in sessionStorage (`moi:workspace-session`). Split/fullscreen mode and panel widths live in localStorage (`moi:ui`).
 

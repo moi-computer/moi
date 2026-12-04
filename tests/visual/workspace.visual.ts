@@ -1391,7 +1391,7 @@ test(
 )
 
 test(
-  'remote card opens while thumbnails load and an evicted image stays blank',
+  'remote card opens while thumbnails load and shows a plain folder after reload',
   async page => {
     const refresh = Promise.withResolvers<void>()
     const image = ownerBase + '/applet-thumbnails/view/board:v1'
@@ -1419,20 +1419,9 @@ test(
     } finally {
       refresh.resolve()
     }
-    await expect(page.locator('img[src^="blob:"]')).toBeVisible()
+    const thumbnails = card.locator('..').locator('img')
+    await expect(thumbnails).toBeVisible()
     await takeSnapshot('remote card with cached thumbnail')
-    // Simulate an evicted HTTP image. Any ordinary fetch to the owner on this
-    // reload would reach the network and fail the check below.
-    await page.addInitScript(() => {
-      const fetch = window.fetch.bind(window)
-      window.fetch = Object.assign(
-        (input: RequestInfo | URL, init?: RequestInit) =>
-          init?.cache === 'only-if-cached'
-            ? Promise.resolve(new Response(null, { status: 504 }))
-            : fetch(input, init),
-        { preconnect: window.fetch.preconnect }
-      )
-    })
     let ownerReads = 0
     await page.route('**' + ownerBase + '**', route => {
       ownerReads++
@@ -1440,7 +1429,7 @@ test(
     })
     await page.goto('/?reload=1#/')
     await expect(card).toBeVisible()
-    await expect(page.locator('img[src^="blob:"]')).toHaveCount(0)
+    await expect(thumbnails).toHaveCount(0)
     expect(ownerReads).toBe(0)
   },
   remoteOptions

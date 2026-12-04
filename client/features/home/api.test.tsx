@@ -75,7 +75,11 @@ test.each(['ready', 'failed', 'slow', 'cached', 'damaged'] as const)(
     )
     function Probe() {
       const { data: entries = [] } = useWorkspaces()
-      return <span>{entries.map(entry => entry.name ?? entry.id).join(',')}</span>
+      return (
+        <span data-images={entries.flatMap(entry => entry.preview?.thumbnails ?? []).length}>
+          {entries.map(entry => entry.name ?? entry.id).join(',')}
+        </span>
+      )
     }
     const root = createRoot(document.getElementById('root')!)
     try {
@@ -113,11 +117,13 @@ test.each(['ready', 'failed', 'slow', 'cached', 'damaged'] as const)(
         state === 'cached' ? 0 : 1
       )
       expect(calls).not.toContain('/api/workspaces/bob:other')
-      if (state === 'cached') expect(calls).toEqual(['/api/workspaces'])
+      if (state === 'cached') {
+        expect(calls).toEqual(['/api/workspaces'])
+        expect(document.querySelector('span')?.getAttribute('data-images')).toBe('0')
+      }
       if (state === 'slow' || state === 'ready' || state === 'damaged') {
-        expect(JSON.parse(storage.get(key('alice:board'))!)).toMatchObject({
-          name: state === 'slow' ? 'Awake owner' : 'Fresh owner name',
-          thumbnails: []
+        expect(JSON.parse(storage.get(key('alice:board'))!)).toEqual({
+          name: state === 'slow' ? 'Awake owner' : 'Fresh owner name'
         })
       }
     } finally {

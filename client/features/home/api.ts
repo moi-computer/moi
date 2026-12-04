@@ -1,9 +1,5 @@
 import { useEffect, useMemo } from 'react'
-import {
-  remoteDetails,
-  readCachedWorkspaceDetails,
-  thumbnailUrl
-} from '../workspace/remote-workspace-cache'
+import { remoteDetails, readCachedWorkspaceDetails } from '../workspace/remote-workspace-cache'
 import { useLocation } from 'wouter'
 import { homePath } from '@/client/api/app-config'
 import { toast } from '@/client/components/ui/toast'
@@ -30,13 +26,7 @@ export function useWorkspaces() {
         if (!entry.remote) return entry
         const base = workspaceApiBase(entry.remote.workspace_id, entry.remote.user_id)
         const cached = readCachedWorkspaceDetails(base, remembered)
-        if (!cached) return entry
-        const { thumbnails, ...details } = cached
-        return {
-          ...entry,
-          ...details,
-          preview: { thumbnails: thumbnails.map(path => thumbnailUrl(base, path)) }
-        }
+        return cached ? { ...entry, ...cached } : entry
       }),
     [list.data, remembered]
   )

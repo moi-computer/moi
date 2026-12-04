@@ -179,20 +179,20 @@ test('a late or failed image refresh keeps the latest complete preview', async (
   const client = new QueryClient()
   const base = '/api/workspaces/alice:image-race'
   const slow = Promise.withResolvers<Response>()
-  const image = () => new Response('image', { headers: { 'content-type': 'image/webp' } })
+  const image = (body: string) => new Response(body, { headers: { 'content-type': 'image/webp' } })
   const requests = spyOn(globalThis, 'fetch')
     .mockReturnValueOnce(slow.promise)
-    .mockResolvedValueOnce(image())
+    .mockResolvedValueOnce(image('new'))
     .mockResolvedValueOnce(new Response(null, { status: 503 }))
   try {
     const first = rememberOwner(client, base, { name: 'Old' }, ['view/example:v1'])
     await rememberOwner(client, base, { name: 'New' }, ['view/example:v2'])
-    slow.resolve(image())
+    slow.resolve(image('old'))
     await first
     await rememberOwner(client, base, { name: 'Renamed' }, ['view/example:v3'])
     expect(client.getQueryData(remoteDetails.queryKey)?.get(base)).toMatchObject({
       name: 'Renamed',
-      thumbnails: ['view/example:v2']
+      preview: { thumbnails: ['data:image/webp;base64,bmV3'] }
     })
   } finally {
     requests.mockRestore()

@@ -1,6 +1,4 @@
-import { cachedImageOptions } from '../workspace/remote-workspace-cache'
-import { useQuery } from '@tanstack/react-query'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 
 import { cn } from '@/client/lib/cn'
 import {
@@ -11,7 +9,6 @@ import {
 import type { WorkspacePreview as Preview, WorkspaceTheme } from '@/lib/types'
 
 type WorkspacePreviewProps = {
-  remote?: boolean
   workspaceId: string
   preview?: Preview
   theme?: WorkspaceTheme
@@ -119,26 +116,7 @@ const THUMBNAIL_STYLES = [
   }
 ] as const
 
-type ImageProps = { src: string; className: string }
-
-function Thumbnail({ src, className }: ImageProps) {
-  return <img src={src} alt="" loading="lazy" className={className} />
-}
-
-function CachedImage({ src, className }: ImageProps) {
-  const { data } = useQuery(cachedImageOptions(src))
-  const image = useRef<HTMLImageElement>(null)
-  useEffect(() => {
-    if (!data || !image.current) return
-    const url = URL.createObjectURL(data)
-    image.current.src = url
-    return () => URL.revokeObjectURL(url)
-  }, [data])
-  return data ? <img ref={image} alt="" className={className} /> : null
-}
-
-export function WorkspacePreview({ remote, workspaceId, preview, theme }: WorkspacePreviewProps) {
-  const Image = remote ? CachedImage : Thumbnail
+export function WorkspacePreview({ workspaceId, preview, theme }: WorkspacePreviewProps) {
   const thumbnails = preview ? [...preview.thumbnails].reverse() : []
   const slots = THUMBNAIL_STYLES.slice(THUMBNAIL_STYLES.length - thumbnails.length)
   const firstUserMessage = preview?.firstUserMessage
@@ -192,8 +170,10 @@ export function WorkspacePreview({ remote, workspaceId, preview, theme }: Worksp
             slots[index].frame
           )}
         >
-          <Image
+          <img
             src={src}
+            alt=""
+            loading="lazy"
             className={cn(
               'block h-auto max-h-32 w-auto max-w-full object-contain',
               slots[index].img
