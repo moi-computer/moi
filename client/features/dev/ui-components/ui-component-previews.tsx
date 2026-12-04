@@ -1,3 +1,4 @@
+import { MapPreview } from './map-preview'
 import { useState, type ComponentType } from 'react'
 
 import {
@@ -835,6 +836,7 @@ export const UI_COMPONENT_PREVIEWS = {
   'input-group': InputGroupPreview,
   kbd: KbdPreview,
   label: LabelPreview,
+  map: MapPreview,
   pagination: PaginationPreview,
   popover: PopoverPreview,
   progress: ProgressPreview,

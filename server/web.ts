@@ -41,7 +41,7 @@ import {
 import { startServiceLogMaintenance } from './service'
 import { distShell, prebuilt } from './static'
 import { renderStatus } from './status'
-import { serveVendorEmojibase, serveVendorReact } from './vendor'
+import { serveMapLibreWorker, serveVendorEmojibase, serveVendorReact } from './vendor'
 
 type WsData = {
   channel: 'chat' | 'events' | 'workspace'
@@ -152,6 +152,7 @@ export const app = Bun.serve<WsData>({
     // Locally-vendored React ESM (offline; no CDN), under a versioned path so
     // production can cache it for good. The importmap in client/index.html
     // points here; the handler picks dev/prod per env.
+    '/vendor/maplibre/*': serveMapLibreWorker,
     '/vendor/react/*': (req: Request) => serveVendorReact(req),
 
     // Vendored emojibase-data for the settings emoji picker (offline; no CDN).

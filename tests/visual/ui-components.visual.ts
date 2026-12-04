@@ -1,8 +1,16 @@
+import { join } from 'node:path'
 import { expect, type Locator, type Page, takeSnapshot } from '@uiverify/bun'
 
+import { serveMapLibreWorker } from '@/server/vendor'
 import registry from '@/registry.json' with { type: 'json' }
 
 import { suite } from './fixtures'
+
+// Give the gallery's headless browser a software WebGL renderer for MapLibre.
+if (process.platform !== 'win32') {
+  if (process.env.BUN_CHROME_PATH) process.env.MOI_VISUAL_CHROME = process.env.BUN_CHROME_PATH
+  process.env.BUN_CHROME_PATH = join(import.meta.dir, 'chrome-webgl.sh')
+}
 
 const { describe, test } = suite(import.meta.path)
 
@@ -19,6 +27,26 @@ const open = (act: State['act'], shows: State['shows']): State => ({ name: 'open
 // The states a preview reaches by interaction, captured besides its resting
 // state: overlays opened, and controls switched to their other value.
 const STATES: Record<string, State[]> = {
+  map: [
+    ...['Route', 'Arcs', 'Areas'].map(name => ({
+      name: name.toLowerCase(),
+      act: (page: Page) => page.getByRole('button', { name, exact: true }).click(),
+      shows: (page: Page) => page.getByLabel('Map zoom')
+    })),
+    open(
+      page => page.getByText('City Hall', { exact: true }).click(),
+      page => page.getByRole('button', { name: 'Close popup' })
+    ),
+    {
+      name: 'expanded cluster',
+      act: async page => {
+        await page.getByRole('button', { name: 'Clusters' }).click()
+        await expect(page.getByLabel('Map zoom')).toBeVisible()
+        await page.locator('canvas.maplibregl-canvas').click()
+      },
+      shows: page => page.getByText('14.0', { exact: true })
+    }
+  ],
   accordion: [
     {
       name: 'second item open',
@@ -136,7 +164,29 @@ const STATES: Record<string, State[]> = {
 }
 
 async function showComponent(page: Page, name: string) {
+  if (name === 'map') {
+    page.route('https://tiles.openfreemap.org/styles/**', route =>
+      route.fulfill({
+        json: {
+          version: 8,
+          sources: {},
+          layers: [
+            { id: 'background', type: 'background', paint: { 'background-color': '#e4e9e7' } }
+          ]
+        }
+      })
+    )
+    page.route('**/vendor/maplibre/**', async route => {
+      const response = serveMapLibreWorker(new Request(route.request().url()))
+      route.fulfill({
+        status: response.status,
+        contentType: 'text/javascript',
+        body: await response.text()
+      })
+    })
+  }
   await page.goto(`/#ui/${name}`)
+  if (name === 'map') await expect(page.getByLabel('Map zoom')).toBeVisible()
   await expect(page.locator('main > *').first()).toBeAttached()
 }
 
