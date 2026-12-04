@@ -2,6 +2,8 @@ import { test, expect, spyOn } from 'bun:test'
 import { mkdtemp, rm, mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
+import * as config from '../app-config'
+import { DEFAULT_WORKSPACE_STATE_ROOT, setWorkspaceStateRoot } from '../workspace-state'
 import * as client from './client'
 import { initializeRemoteWorkspace, currentRemoteWorkspace } from './workspace'
 import { setRegistryPath, DEFAULT_REGISTRY_PATH, listWorkspaces } from '../workspaces/registry'
@@ -12,6 +14,8 @@ test('remote initialization is repeatable and preserves workspace files', async 
   const fetchWorkspaces = spyOn(client, 'fetchRemoteWorkspaces').mockResolvedValue([
     { id: 'board', owner: { id: 'owner', name: 'Owner', email: 'owner@example.com' } }
   ])
+  const managedRoot = spyOn(config, 'createdWorkspacesRoot').mockReturnValue(join(root, 'managed'))
+  setWorkspaceStateRoot(join(root, 'state'))
   setRegistryPath(join(root, 'registry.json'))
   try {
     await mkdir(folder)
@@ -21,6 +25,7 @@ test('remote initialization is repeatable and preserves workspace files', async 
       workspace_id: 'board'
     })
     expect(result.path).toBe(folder)
+    expect(result.id).toBe('board')
     expect(await currentRemoteWorkspace(folder)).toEqual({
       path: folder,
       user_id: 'owner',
@@ -40,6 +45,8 @@ test('remote initialization is repeatable and preserves workspace files', async 
       initializeRemoteWorkspace(join(root, 'other'), { user_id: 'stranger', workspace_id: 'board' })
     ).rejects.toThrow('not shared')
   } finally {
+    managedRoot.mockRestore()
+    setWorkspaceStateRoot(DEFAULT_WORKSPACE_STATE_ROOT)
     fetchWorkspaces.mockRestore()
     setRegistryPath(DEFAULT_REGISTRY_PATH)
     await rm(root, { recursive: true, force: true })
@@ -53,6 +60,8 @@ test('remote initialization targets the requested folder even inside a registere
     { id: 'parent', owner: { id: 'owner', name: 'Owner', email: 'owner@example.com' } },
     { id: 'child', owner: { id: 'owner', name: 'Owner', email: 'owner@example.com' } }
   ])
+  const managedRoot = spyOn(config, 'createdWorkspacesRoot').mockReturnValue(join(root, 'managed'))
+  setWorkspaceStateRoot(join(root, 'state'))
   setRegistryPath(join(root, 'registry.json'))
   try {
     await mkdir(folder)
@@ -77,6 +86,8 @@ test('remote initialization targets the requested folder even inside a registere
     ).rejects.toThrow('already initialized')
     expect(await Bun.file(join(root, 'another/.moi/.workspace.json')).exists()).toBe(false)
   } finally {
+    managedRoot.mockRestore()
+    setWorkspaceStateRoot(DEFAULT_WORKSPACE_STATE_ROOT)
     fetchWorkspaces.mockRestore()
     setRegistryPath(DEFAULT_REGISTRY_PATH)
     await rm(root, { recursive: true, force: true })

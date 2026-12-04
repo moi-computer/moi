@@ -46,7 +46,9 @@ export async function syncRemoteWorkspaces(remote?: RemoteWorkspaceTarget, harne
     for (const target of missing.values()) {
       const opening = requested && sameRemoteWorkspace(target, requested)
       try {
-        const entry = await createRemoteWorkspaceReference(target, opening ? harness : undefined)
+        const entry = await createRemoteWorkspaceReference(target, {
+          harness: opening ? harness : undefined
+        })
         publishEvent({ type: 'workspaces-list:changed' })
         if (opening) opened = entry
       } catch (error) {

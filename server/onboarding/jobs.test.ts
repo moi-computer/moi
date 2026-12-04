@@ -8,15 +8,21 @@ import { createOnboardingJobs } from './jobs'
 import { ideasSchema } from './ideas'
 import { composeBuildBrief } from './brief'
 import { getWorkspaceConfig, setWorkspaceConfig } from '../workspaces/config'
+import { DEFAULT_REGISTRY_PATH, registerWorkspace, setRegistryPath } from '../workspaces/registry'
+import { DEFAULT_WORKSPACE_STATE_ROOT, setWorkspaceStateRoot } from '../workspace-state'
 import { loadLayout } from '../workspaces/layout'
 import type { HarnessActionInput } from '../harness/types'
 
 const cleanup: string[] = []
 afterEach(async () => {
+  setRegistryPath(DEFAULT_REGISTRY_PATH)
+  setWorkspaceStateRoot(DEFAULT_WORKSPACE_STATE_ROOT)
   await Promise.all(cleanup.splice(0).map(path => rm(path, { recursive: true, force: true })))
 })
 async function directory() {
   const dir = await mkdtemp(join(tmpdir(), 'moi-onboarding-test-'))
+  setRegistryPath(join(dir, 'registry.json'))
+  setWorkspaceStateRoot(join(dir, 'state'))
   cleanup.push(dir)
   return dir
 }
@@ -141,7 +147,6 @@ test('duplicate workspace requests create one workspace and submit one brief', a
       await Bun.write(join(path, '.keep'), '')
       return { skillsDir: path, scaffold: 'exists' }
     },
-    getWorkspace: async () => null,
     registerWorkspace: async (path, input) => {
       registered++
       expect(path).toBe(join(dir, 'reading-list'))
@@ -192,6 +197,7 @@ test('restart reconciles an accepted first message without sending it twice', as
     root = join(dir, 'workspaces')
   const existingFile = join(root, 'reading-list', 'keep.txt')
   await Bun.write(existingFile, 'Existing workspace')
+  await registerWorkspace(join(dir, 'imported'), { id: 'reading-list-2' })
   const state: WorkspaceBuild = {
     ...progress(),
     operationId: crypto.randomUUID(),
@@ -201,10 +207,6 @@ test('restart reconciles an accepted first message without sending it twice', as
   const deps = {
     directory: join(dir, 'jobs'),
     workspacesRoot: () => root,
-    getWorkspace: async (id: string) =>
-      id === 'reading-list-2'
-        ? { id, path: join(dir, 'imported'), harness: 'claude-code' as const, addedAt: '' }
-        : null,
     provisionWorkspace: async (path: string) => {
       await Bun.write(join(path, '.keep'), '')
       return { skillsDir: path, scaffold: 'exists' as const }

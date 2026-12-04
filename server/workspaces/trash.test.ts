@@ -11,6 +11,7 @@ import { syncRemoteWorkspaces } from './remote'
 import * as appConfig from '../app-config'
 import {
   DEFAULT_WORKSPACE_STATE_ROOT,
+  getWorkspaceState,
   setWorkspaceStateRoot,
   updateWorkspaceState
 } from '../workspace-state'
@@ -174,6 +175,7 @@ test('workspace cleanup unlinks the skill and preserves its target and linked pa
 
 test('sync removes references missing from the remote workspace list', async () => {
   const gone = await createRemoteWorkspaceReference({ user_id: 'alice', workspace_id: 'board' })
+  await updateWorkspaceState(gone, state => void (state.pinnedSessionId = 'alice-chat'))
   const retained = await reference(join(root, 'remote-notes-def'), 'notes')
   const linked = await reference(join(root, 'remote-personal-notes'), 'docs')
   await writeFile(join(linked.path, 'mine.txt'), 'keep')
@@ -190,13 +192,12 @@ test('sync removes references missing from the remote workspace list', async () 
   const entries = await listWorkspaces()
   expect(entries).toHaveLength(2)
   expect(entries.some(ws => ws.id === retained.id)).toBe(true)
-  expect(
-    entries.some(ws => ws.remote?.user_id === 'bob' && ws.remote.workspace_id === 'board')
-  ).toBe(true)
+  const bob = entries.find(ws => ws.remote?.user_id === 'bob')!
+  expect(bob).toMatchObject({ path: gone.path, id: 'board', remote: { workspace_id: 'board' } })
+  expect((await getWorkspaceState(bob)).pinnedSessionId).toBeUndefined()
   expect(await Bun.file(join(dir, 'secrets.json')).json()).toEqual({
     [retained.path]: { KEY: 'kept' }
   })
-  expect(existsSync(gone.path)).toBe(false)
   expect(existsSync(retained.path)).toBe(true)
   expect(existsSync(join(linked.path, '.moi'))).toBe(false)
   expect(existsSync(join(linked.path, 'mine.txt'))).toBe(true)

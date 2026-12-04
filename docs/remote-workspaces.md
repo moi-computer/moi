@@ -41,6 +41,8 @@ Accepting an invitation in Moi opens the workspace with the chosen agent. An ext
 `POST /api/workspaces`, and redirects to `/workspace/{localId}`, preserving the path and query.
 On first open, a member who hasn’t picked an agent yet chooses one. A 404 shows the access-denied screen. Temporary failures offer **Try again**.
 
+For a new join, Moi takes the owner’s workspace ID as the local ID. If `team-board` is taken, Moi tries `team-board-2`, then `team-board-3`. Local creation and remote joins use the same availability check. A folder in Moi’s workspace directory reserves its name even before registration. The CLI keeps the directory passed to `moi init` and uses the first available ID. Existing registrations keep their local IDs and paths.
+
 Registered workspaces use their local ID. Their info response provides `apiBase`, `isRemote`, and the visitor's `harness`; the loader fetches owner content when needed and exposes the prefix through context:
 
 - local: `/api/workspaces/{localId}`

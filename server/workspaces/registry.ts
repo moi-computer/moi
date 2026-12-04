@@ -1,11 +1,15 @@
 import { loadWorkspaceFileConfig } from './layout'
 import { existsSync, realpathSync } from 'node:fs'
-import { readdir, rename, rm, stat } from 'node:fs/promises'
+import { lstat, mkdir, readdir, rename, rm, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { join, resolve, sep } from 'path'
+import { dirname, join, resolve, sep } from 'path'
 
+import { Mutex } from 'async-mutex'
+import { lock } from 'proper-lockfile'
+
+import { workspaceIdFromName } from '@/lib/workspace-name'
 import { sameRemoteWorkspace, type RemoteWorkspaceTarget } from '@/lib/workspace-config'
-import { newWorkspaceId, validateWorkspaceId } from '@/lib/ids'
+import { newWorkspaceId, validateWorkspaceId, workspaceIdWithSuffix } from '@/lib/ids'
 import type { WorkspaceSuggestion, WorkspaceEntry, HarnessType } from '@/lib/types'
 import { orderHarnesses } from '@/lib/harness-types'
 
@@ -13,7 +17,7 @@ import { DATA_DIR } from '../data-dir'
 import { allHarnesses } from '../harness/registry'
 import type { HarnessWorkspaceSuggestion } from '../harness/types'
 import { createdWorkspacesRoot } from '../app-config'
-import { findStateIdForPath } from '../workspace-state'
+import { findStateIdForPath, workspaceStateIdConflict } from '../workspace-state'
 
 // Replace the home-dir prefix with `~` for display. Keeps the original
 // absolute path in place; callers should put the result in `displayPath`.
@@ -85,14 +89,23 @@ async function writeRegistry(entries: StoredEntry[]): Promise<void> {
   }
 }
 
-// Lock the whole read-modify-write operation, including validation. Atomic
-// replacement keeps readers safe; the queue keeps concurrent writers safe.
-let writeChain: Promise<unknown> = Promise.resolve()
+// The app and standalone CLI write the same registry. Queue local writers and
+// lock the registry file across processes before checking or assigning IDs.
+const registryMutex = new Mutex()
 
 function locked<T>(operation: () => Promise<T>): Promise<T> {
-  const run = writeChain.then(operation)
-  writeChain = run.catch(() => {})
-  return run
+  return registryMutex.runExclusive(async () => {
+    await mkdir(dirname(_registryPath), { recursive: true })
+    const release = await lock(_registryPath, {
+      realpath: false,
+      retries: { retries: 80, minTimeout: 25, maxTimeout: 500 }
+    })
+    try {
+      return await operation()
+    } finally {
+      await release()
+    }
+  })
 }
 
 // An unregistered workspace keeps its state folder. Re-adding the same folder takes
@@ -162,25 +175,116 @@ export async function registerWorkspace(
     if (existing) return remote ? { ...existing, remote } : existing
     if (remote) {
       // One registration per owner workspace, whichever folder points at it.
-      const duplicate = (await Promise.all(entries.filter(e => !e.trashedAt).map(withRemote))).find(
-        entry => sameRemoteWorkspace(entry.remote, remote)
-      )
+      const duplicate = await findRegisteredRemote(entries, remote)
       if (duplicate) return withDisplayPath(duplicate)
     }
-    const entry: WorkspaceEntry = {
-      id: opts.id ?? (await previousWorkspaceId(entries, normalPath)) ?? newWorkspaceId(),
-      ...(remote ? { remote } : {}),
-      path: normalPath,
-      addedAt: new Date().toISOString(),
-      ...(opts.harness ? { harness: opts.harness } : {}),
-      ...(opts.name ? { name: opts.name } : {}),
-      ...(opts.agentId ? { agentId: opts.agentId } : {}),
-      ...(opts.isDefault ? { isDefault: opts.isDefault } : {}),
-      ...(opts.lastRunAt ? { lastRunAt: opts.lastRunAt } : {})
-    }
-    await writeRegistry([entry, ...entries])
-    return withDisplayPath(entry)
+    const id = opts.id ?? (await previousWorkspaceId(entries, normalPath)) ?? newWorkspaceId()
+    return addWorkspace(entries, normalPath, id, opts, remote)
   })
+}
+
+async function addWorkspace(
+  entries: WorkspaceEntry[],
+  path: string,
+  id: string,
+  opts: RegisterOptions,
+  remote?: RemoteWorkspaceTarget
+) {
+  const entry: WorkspaceEntry = {
+    id,
+    ...(remote ? { remote } : {}),
+    path,
+    addedAt: new Date().toISOString(),
+    ...(opts.harness ? { harness: opts.harness } : {}),
+    ...(opts.name ? { name: opts.name } : {}),
+    ...(opts.agentId ? { agentId: opts.agentId } : {}),
+    ...(opts.isDefault ? { isDefault: opts.isDefault } : {}),
+    ...(opts.lastRunAt ? { lastRunAt: opts.lastRunAt } : {})
+  }
+  await writeRegistry([entry, ...entries])
+  return withDisplayPath(entry)
+}
+
+// A managed folder reserves its ID while the caller provisions and registers it.
+async function allocateWorkspaceLocation(
+  base: string,
+  root: string,
+  entries: WorkspaceEntry[],
+  requestedPath?: string,
+  remote?: RemoteWorkspaceTarget
+) {
+  if (requestedPath && entries.some(entry => entry.path === requestedPath))
+    throw new Error('This folder is already registered with Moi')
+  if (!requestedPath) await mkdir(root, { recursive: true })
+  for (let n = 1; ; n++) {
+    const id = workspaceIdWithSuffix(base, n)
+    const managedPath = resolve(root, id)
+    const path = requestedPath ?? managedPath
+    if (validateWorkspaceId(id)) continue
+    if (entries.some(e => e.path === path || e.id.toLowerCase() === id.toLowerCase())) continue
+    if (await workspaceStateIdConflict(id, path)) continue
+    if (requestedPath) {
+      if (path !== managedPath && existsSync(managedPath)) continue
+      return { id, path }
+    }
+    try {
+      await mkdir(path)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+      // A join interrupted after writing its reference can finish in the same folder.
+      if (!remote || !(await lstat(path)).isDirectory()) continue
+      const config = await loadWorkspaceFileConfig(path).catch(() => undefined)
+      if (!sameRemoteWorkspace(config?.remote, remote)) continue
+    }
+    return { id, path }
+  }
+}
+
+export function createWorkspaceDirectory(name: string, root: string) {
+  return locked(async () => {
+    const { path } = await allocateWorkspaceLocation(
+      workspaceIdFromName(name),
+      root,
+      await readRegistry()
+    )
+    return path
+  })
+}
+
+// Choose the folder and ID under the registration lock so concurrent joins cannot claim either.
+export function registerRemoteWorkspace(
+  remote: RemoteWorkspaceTarget,
+  requestedPath: string | undefined,
+  harness: HarnessType | undefined,
+  prepareFolder: (path: string) => Promise<void>
+) {
+  return locked(async () => {
+    const entries = await readRegistry()
+    const existing = await findRegisteredRemote(entries, remote)
+    if (existing) {
+      if (requestedPath && requestedPath !== existing.path)
+        throw new Error(
+          `This workspace is already initialized at ${existing.path} — remove that registration in Moi first`
+        )
+      if (requestedPath) await prepareFolder(requestedPath)
+      return withDisplayPath(existing)
+    }
+    const { id, path } = await allocateWorkspaceLocation(
+      remote.workspace_id,
+      createdWorkspacesRoot(),
+      entries,
+      requestedPath,
+      remote
+    )
+    await prepareFolder(path)
+    return addWorkspace(entries, path, id, { harness }, remote)
+  })
+}
+
+async function findRegisteredRemote(entries: WorkspaceEntry[], remote: RemoteWorkspaceTarget) {
+  return (await Promise.all(entries.filter(e => !e.trashedAt).map(withRemote))).find(entry =>
+    sameRemoteWorkspace(entry.remote, remote)
+  )
 }
 
 export async function getWorkspace(id: string): Promise<WorkspaceEntry | null> {

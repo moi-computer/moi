@@ -61,6 +61,7 @@ import { getClientFrameLog, getWireLog } from '../harness/debug'
 import { loginShellPath } from '../harness/shell-path'
 import { allHarnesses, harnessFor, isHarnessType } from '../harness/registry'
 import {
+  createWorkspaceDirectory,
   listWorkspaceSuggestions,
   getWorkspace,
   listWorkspaces,
@@ -107,7 +108,7 @@ import { submitView, ViewStartupError } from '../sessions/view-sessions'
 import { AppletMutationError } from '../applets/applet-source'
 import { deleteWidget, listWidgets, serveWidget } from '../applets/widgets'
 import { getWorkspaceConfig, setWorkspaceConfig } from '../workspaces/config'
-import { createWorkspaceDirectory, provisionWorkspace } from '../workspaces/init'
+import { provisionWorkspace } from '../workspaces/init'
 import { validateWorkspaceName } from '@/lib/workspace-name'
 import { resolveWorkspaceImportMetadata } from '../workspaces/import'
 import type { WorkspaceImportMetadata } from '../workspaces/import'
