@@ -48,14 +48,14 @@ const EMPTY: ViewState = emptyViewState()
 // Takes the workspace's tab address because every message carries it: the
 // envelope tells the agent which tab the user is on and what the active view
 // is rendering with. Call this BELOW `useWorkspaceNavigation`, which owns it.
-export function useChat(address: WorkspaceTabAddress) {
+export function useChat(address: WorkspaceTabAddress, enabled = true) {
   const workspaceId = useWorkspaceId()
   const qc = useQueryClient()
   const [selectedSession, selectSession] = useSelectedSession(address.activeTab)
-  const modelsData = useWorkspaceHarness(workspaceId).data
+  const modelsData = useWorkspaceHarness(workspaceId, enabled).data
   // A newly forked/native session can precede the provider's session listing.
   // Archive explicitly clears selection; a stale catalog must not do so.
-  const selectedSessionId = selectedSession ?? null
+  const selectedSessionId = enabled ? (selectedSession ?? null) : null
   const composerSessionId = selectedSessionId ?? draftSessionId(address.activeTab)
   // Snapshot of the workspace's ambient UI state + queued one-shot
   // directives, taken when the message actually goes out.
@@ -108,6 +108,7 @@ export function useChat(address: WorkspaceTabAddress) {
   // the text in, so a keystroke re-renders only the composer.
   const send = useCallback(
     (draft: string, options?: ChatSendOptions) => {
+      if (!enabled) return
       const text = draft.trim()
       // Attachments stay with the selected session. Only fully-uploaded ones are
       // sent; the composer disables send while any are still uploading, so in
@@ -184,6 +185,7 @@ export function useChat(address: WorkspaceTabAddress) {
       }
     },
     [
+      enabled,
       address.activeTab,
       composerSessionId,
       selectedSessionId,

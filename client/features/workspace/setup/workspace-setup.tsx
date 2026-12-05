@@ -19,10 +19,11 @@ import {
 export function useWorkspaceSetup(
   workspaceId: string,
   contentPending = false,
-  welcome: WorkspaceWelcomeStateProps = {}
+  welcome: WorkspaceWelcomeStateProps = {},
+  agentless = false
 ) {
   const { environment, demo } = useAppConfig()
-  const workspace = useWorkspaceHarness(workspaceId)
+  const workspace = useWorkspaceHarness(workspaceId, !agentless)
   const { data } = workspace
   const status = useHarnessStatus(
     data?.hasAuthOverrides || data?.isFolderMissing ? undefined : data?.harness
@@ -84,8 +85,8 @@ export function useWorkspaceSetup(
   }
 
   const welcoming = useWorkspaceWelcome(workspaceId)
-  const recovery = renderRecovery()
-  const ready = !recovery && !contentPending && !checking
+  const recovery = agentless ? undefined : renderRecovery()
+  const ready = !recovery && !contentPending && (agentless || !checking)
   return {
     content: welcoming ? (
       <WorkspaceWelcomeState {...welcome} />

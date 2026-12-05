@@ -314,11 +314,13 @@ one.get('/views/*', ownerWorkspace, c => {
 
 one.post('/views', personalWorkspace, async c => {
   const ws = c.get('ws')
+  if (ws.remote && !ws.harness) return c.text('Connect an agent to build a view', 409)
   return c.json(await createPendingView(ws), 201)
 })
 
 one.post('/views/:viewId/submit', personalWorkspace, async c => {
   const ws = c.get('ws')
+  if (ws.remote && !ws.harness) return c.text('Connect an agent to build a view', 409)
   const body = await c.req.json<{
     requirements?: string
     sessionId?: string
@@ -1155,8 +1157,7 @@ workspaces.post('/', async c => {
     } catch (error) {
       return c.text(error instanceof Error ? error.message : 'Invalid remote workspace', 400)
     }
-    // The visitor's own agent. Omitted, the reference falls back to the same
-    // default as any other workspace without a stored harness.
+    // Omit the visitor's agent to open the shared workspace without chat or building.
     const requested: unknown = body.harness
     if (requested !== undefined) {
       if (requested !== 'claude-code' && requested !== 'codex')

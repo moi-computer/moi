@@ -1,5 +1,6 @@
 import { useLocation } from 'wouter'
 import { homePath } from '@/client/api/app-config'
+import { cloudRequest } from '@/client/features/account/api'
 import { toast } from '@/client/components/ui/toast'
 import { workspaceApiBase, type RemoteWorkspaceTarget } from '@/lib/workspace-config'
 import { workspaceInfoOptions } from '../workspace/api'
@@ -16,8 +17,30 @@ import { trashedWorkspacesKey, workspaceKeys } from '@/client/api/workspace-keys
 import { BROWSER_TAB_ID } from '@/client/lib/browser-tab-id'
 import type { WorkspaceSuggestion, WorkspaceEntry, WorkspacePreview } from '@/lib/types'
 
-export function useWorkspaces() {
+export type WorkspaceInvitation = {
+  id: string
+  workspaceName: string
+  inviter: { name: string }
+}
+export const invitationsKey = ['workspace-invitations']
+
+export function useWorkspaceInvitations(enabled = true) {
   return useQuery({
+    queryKey: invitationsKey,
+    queryFn: async ({ signal }) =>
+      (await (await cloudRequest('/api/workspaces/invitations', { signal })).json()) as {
+        invitations: WorkspaceInvitation[]
+      },
+    enabled,
+    staleTime: 60_000,
+    refetchOnWindowFocus: true,
+    retry: false
+  })
+}
+
+export function useWorkspaces(enabled = true) {
+  return useQuery({
+    enabled,
     queryKey: workspaceKeys.all,
     queryFn: ({ signal }) => requestJson<WorkspaceEntry[]>('/api/workspaces', { signal }),
     staleTime: 5 * 60_000

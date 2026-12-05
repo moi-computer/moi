@@ -25,9 +25,9 @@ import { viewTabId } from '@/lib/workspace-tabs'
 
 export function useViewActions() {
   const queryClient = useQueryClient()
-  const { workspaceId } = useWorkspaceLayoutCtx()
+  const { workspaceId, isRemote, harness } = useWorkspaceLayoutCtx()
   const { pinnedSessionId } = usePinnedSession()
-  const modelData = useWorkspaceHarness(workspaceId).data
+  const modelData = useWorkspaceHarness(workspaceId, !isRemote || !!harness).data
   const createMutation = useCreateView(workspaceId)
   const saveMutation = useSaveViewDraft(workspaceId)
   const submitMutation = useSubmitView(workspaceId)

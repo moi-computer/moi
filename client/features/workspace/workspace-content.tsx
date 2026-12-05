@@ -1,6 +1,9 @@
 import { labelFromSlug } from '@/lib/slug'
 import { stageTextAttachment } from '@/client/features/chat/composer/attachments/draft-attachments'
-import { useFloatingChatOpen } from './workspace-preferences'
+import { Button } from '@/client/components/ui/button'
+import { AddWorkspaceDialog } from './add/add-workspace-dialog'
+import { useChangeWorkspaceHarness } from './api'
+import { useWorkspaceUi, useFloatingChatOpen } from './workspace-preferences'
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 
 import { AnimatePresence } from 'motion/react'
@@ -124,10 +127,26 @@ function tabItemFor(
 
 export function WorkspaceContent({ widgets, views: allViews }: WorkspaceContentProps) {
   const { demo, environment } = useAppConfig()
-  const { layout, workspaceId, name } = useWorkspaceLayoutCtx()
+  const { layout, workspaceId, name, isRemote, harness } = useWorkspaceLayoutCtx()
+  const agentless = isRemote && !harness
+  const [preferences, savePreferences] = useWorkspaceUi()
+  const [connecting, setConnecting] = useState(false)
+  const connect = useChangeWorkspaceHarness(workspaceId)
+  const closeAgentSetup = () => {
+    savePreferences({ dismissedAgentSetup: true })
+    setConnecting(false)
+    connect.reset()
+  }
+  const promptForAgent = () => {
+    toast.add({
+      title: 'Connect an agent to use this action',
+      type: 'info',
+      actionProps: { children: 'Connect', onClick: () => setConnecting(true) }
+    })
+  }
   const theme = resolveWorkspaceTheme(layout.theme)
   const viewActions = useViewActions()
-  const frame = useWorkspaceFrame()
+  const frame = useWorkspaceFrame(agentless)
   const { mode, canUseSplit, setMode } = frame
   const [widgetMode, setWidgetMode] = useState<WidgetMode>('idle')
   const [floatingChatOpen, setFloatingChatOpen] = useFloatingChatOpen()
@@ -135,7 +154,10 @@ export function WorkspaceContent({ widgets, views: allViews }: WorkspaceContentP
   const pendingViewRefs = useRef(new Map<string, PendingViewHandle>())
   const sessionActivity = useLive(state => state.activity)
   const views = allViews.filter((view): view is CompiledView => view.status === 'compiled')
-  const pendingViews = allViews.filter((view): view is PendingView => view.status !== 'compiled')
+  const pendingViews = agentless
+    ? []
+    : allViews.filter((view): view is PendingView => view.status !== 'compiled')
+  const visibleViews = agentless ? views : allViews
   const hasRunningSession = hasRunningWorkspaceActivity(sessionActivity, workspaceId)
   const viewDrafts = useViewDrafts({
     workspaceId,
@@ -146,9 +168,10 @@ export function WorkspaceContent({ widgets, views: allViews }: WorkspaceContentP
   const hasAppletWidgets = widgets.some(widget => !isDefaultWidget(widget.id))
 
   const revealChat = useCallback(() => {
+    if (agentless) return
     setFloatingChatOpen(true)
     setChatFocusRequest(request => request + 1)
-  }, [setFloatingChatOpen])
+  }, [agentless, setFloatingChatOpen])
 
   // The tab address: URL in, active tab + applet params out, plus the persisted
   // tab state it keeps in sync. See useWorkspaceNavigation for the invariants.
@@ -161,7 +184,7 @@ export function WorkspaceContent({ widgets, views: allViews }: WorkspaceContentP
     isUnavailable,
     onNavigationClick
   } = useWorkspaceNavigation({
-    views: allViews,
+    views: visibleViews,
     onOpenChat: revealChat
   })
 
@@ -183,11 +206,12 @@ export function WorkspaceContent({ widgets, views: allViews }: WorkspaceContentP
     stop,
     selectSession,
     dismissError
-  } = useChat({ activeTab, appletParams })
+  } = useChat({ activeTab, appletParams }, !agentless)
   const { pinnedSessionId } = usePinnedSession()
   const { composerBanner, viewDraftComposerBanner, agentAvailability } = useWorkspaceComposerState(
     workspaceId,
     {
+      enabled: !agentless,
       chatError: error,
       onDismissChatError: dismissError,
       chatLoadError: loadError,
@@ -195,13 +219,13 @@ export function WorkspaceContent({ widgets, views: allViews }: WorkspaceContentP
     }
   )
 
-  const openTabIds = effectiveOpenTabs(tabsState, allViews)
+  const openTabIds = effectiveOpenTabs(tabsState, visibleViews)
   const openSet = new Set(tabsState.open)
 
   const canCloseTabs = openTabIds.length > 1
   const tabItems = openTabIds
     .map(tab =>
-      tabItemFor(tab, allViews, canCloseTabs, sessionId =>
+      tabItemFor(tab, visibleViews, canCloseTabs, sessionId =>
         isSessionRunning(sessionActivity, workspaceId, sessionId)
       )
     )
@@ -223,6 +247,7 @@ export function WorkspaceContent({ widgets, views: allViews }: WorkspaceContentP
   const startupPending = !pinnedSessionId && activePendingView?.status === 'starting'
   const visibleChatLoaded = chatLoaded && !startupPending
   const canAnnotate =
+    !agentless &&
     widgetMode === 'idle' &&
     ((activeTab === 'overview' && hasAppletWidgets) || activeView !== undefined)
   const {
@@ -288,7 +313,7 @@ export function WorkspaceContent({ widgets, views: allViews }: WorkspaceContentP
     const nextTab =
       openTabIds[visibleIndex + 1] ??
       openTabIds[visibleIndex - 1] ??
-      open.find(t => tabAvailable(t, allViews)) ??
+      open.find(t => tabAvailable(t, visibleViews)) ??
       'overview'
     const active =
       tabsState.active === tab || !open.includes(tabsState.active) ? nextTab : tabsState.active
@@ -306,7 +331,7 @@ export function WorkspaceContent({ widgets, views: allViews }: WorkspaceContentP
     if (!openSet.has(tab)) return
     let open = tabsState.open.filter(item => item !== tab)
     if (open.length === 0) open = ['overview']
-    const nextTab = open.find(item => tabAvailable(item, allViews)) ?? 'overview'
+    const nextTab = open.find(item => tabAvailable(item, visibleViews)) ?? 'overview'
     const active = tabsState.active === tab ? nextTab : tabsState.active
     setTabs({ open, active })
     if (activeTab === tab) navigateToTab(nextTab, { replace: true })
@@ -330,10 +355,17 @@ export function WorkspaceContent({ widgets, views: allViews }: WorkspaceContentP
   // Chat messages fired from applet UI. `openChat` is the reveal: on a view tab
   // in full-screen mode the chat is a closed popover, and a run the user can't
   // see is worse than a panel that opens itself.
-  useAppletChatMessage({ sessionId, send, revealChat: openChat, agentAvailability })
-  useAppletChatAttachment(composerSessionId, openChat)
+  const onAgentRequired = agentless ? promptForAgent : undefined
+  useAppletChatMessage({
+    sessionId,
+    send,
+    revealChat: openChat,
+    agentAvailability,
+    onAgentRequired
+  })
+  useAppletChatAttachment(composerSessionId, openChat, onAgentRequired)
 
-  const onCreateView = createView
+  const onCreateView = agentless ? undefined : createView
   const onCreateWidget = () => {
     selectSession(null)
     const targetSession = pinnedSessionId ?? draftSessionId('overview')
@@ -364,7 +396,7 @@ export function WorkspaceContent({ widgets, views: allViews }: WorkspaceContentP
           }
         ] satisfies CreateWorkspaceTabItem[])
       : []),
-    ...allViews
+    ...visibleViews
       .map(view => ({ view, tab: viewTabId(view.id) }))
       .filter(({ tab }) => !openSet.has(tab))
       .map(
@@ -460,11 +492,11 @@ export function WorkspaceContent({ widgets, views: allViews }: WorkspaceContentP
                 setWidgetMode(customizing ? 'customizing' : 'idle')
               }
               widgets={widgets}
-              views={allViews}
+              views={visibleViews}
               onOpenView={viewId => openTab(viewTabId(viewId))}
               onCreateView={onCreateView}
-              onEditWidget={editWidget}
-              onCreateWidget={onCreateWidget}
+              onEditWidget={agentless ? undefined : editWidget}
+              onCreateWidget={agentless ? undefined : onCreateWidget}
             />
           ) : activeTab === 'scratchpad' ? (
             <Suspense fallback={null}>
@@ -539,6 +571,16 @@ export function WorkspaceContent({ widgets, views: allViews }: WorkspaceContentP
             onReorder={reorderTabs}
           />
         </div>
+        {agentless && (
+          <Button
+            size="sm"
+            variant="outline"
+            className="shrink-0"
+            onClick={() => setConnecting(true)}
+          >
+            Connect an agent
+          </Button>
+        )}
         {demo ? (
           <DemoBanner />
         ) : (
@@ -546,7 +588,7 @@ export function WorkspaceContent({ widgets, views: allViews }: WorkspaceContentP
             <WorkspaceSharingMenu
               workspaceName={name?.trim() || undefined}
               workspaceId={workspaceId}
-              describeTab={tab => tabItemFor(tab, allViews, false, () => false)}
+              describeTab={tab => tabItemFor(tab, visibleViews, false, () => false)}
               onOpenTab={openTab}
             />
           )
@@ -559,10 +601,21 @@ export function WorkspaceContent({ widgets, views: allViews }: WorkspaceContentP
     <WorkspaceFrame
       frame={frame}
       workspace={workspacePanel}
-      chat={dockedChat}
+      chat={agentless ? undefined : dockedChat}
       onClick={onNavigationClick}
     >
-      {mode === 'fullscreen' && (
+      {agentless && (connecting || !preferences.dismissedAgentSetup) && (
+        <AddWorkspaceDialog
+          workspaceName={name ?? 'this workspace'}
+          connecting={connecting}
+          isPending={connect.isPending}
+          errorMessage={connect.error?.message}
+          onSubmit={agent => connect.mutate(agent, { onSuccess: closeAgentSetup })}
+          onSkip={connecting ? undefined : closeAgentSetup}
+          onClose={closeAgentSetup}
+        />
+      )}
+      {!agentless && mode === 'fullscreen' && (
         <ChatPopup
           agent={theme.agent}
           loading={hasRunningSession}

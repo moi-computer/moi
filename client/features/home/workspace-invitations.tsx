@@ -1,44 +1,30 @@
 import { useState } from 'react'
 import { useLocation } from 'wouter'
 import { parseRemoteWorkspaceTarget } from '@/lib/workspace-config'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { jsonRequest } from '@/client/api/http'
 import { Button } from '@/client/components/ui/button'
 import { cloudRequest } from '@/client/features/account/api'
 import type { HarnessType } from '@/lib/types'
 import { AddWorkspaceDialog } from '@/client/features/workspace/add/add-workspace-dialog'
+import { useUiStore } from '@/client/store/ui'
+import { useWorkspaceInvitations, invitationsKey, type WorkspaceInvitation } from './api'
 import { openRemoteWorkspace } from '@/client/features/workspace/add/api'
 
 import { WorkspaceListRow, WorkspaceListSection } from './workspace-list-section'
-
-type WorkspaceInvitation = {
-  id: string
-  workspaceName: string
-  inviter: { name: string }
-}
-const invitationsKey = ['workspace-invitations']
 
 export function WorkspaceInvitations() {
   const client = useQueryClient()
   const [, navigate] = useLocation()
   const [choice, setChoice] = useState<WorkspaceInvitation>()
-  const query = useQuery({
-    queryKey: invitationsKey,
-    queryFn: async () =>
-      (await (await cloudRequest('/api/workspaces/invitations')).json()) as {
-        invitations: WorkspaceInvitation[]
-      },
-    staleTime: 60_000,
-    refetchOnWindowFocus: true,
-    retry: false
-  })
+  const query = useWorkspaceInvitations()
   const add = useMutation({
     mutationFn: async ({
       invitationId,
       harness
     }: {
       invitationId: string
-      harness: HarnessType
+      harness?: HarnessType
     }) => {
       const response = await cloudRequest(
         `/api/invitations/${encodeURIComponent(invitationId)}/accept`,
@@ -46,10 +32,11 @@ export function WorkspaceInvitations() {
       )
       const { remote } = (await response.json()) as { remote: unknown }
       const target = parseRemoteWorkspaceTarget(remote)
-      void client.invalidateQueries({ queryKey: invitationsKey })
       return openRemoteWorkspace(client, target, harness)
     },
-    onSuccess: entry => {
+    onSuccess: (entry, { harness }) => {
+      void client.invalidateQueries({ queryKey: invitationsKey })
+      if (!harness) useUiStore.getState().setWorkspaceUi(entry.id, { dismissedAgentSetup: true })
       setChoice(undefined)
       navigate(`/workspace/${entry.id}`)
     }
@@ -80,6 +67,7 @@ export function WorkspaceInvitations() {
           isPending={add.isPending}
           errorMessage={add.error?.message}
           onSubmit={harness => add.mutate({ invitationId: choice.id, harness })}
+          onSkip={() => add.mutate({ invitationId: choice.id })}
           onClose={() => {
             add.reset()
             setChoice(undefined)

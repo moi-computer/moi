@@ -8,6 +8,7 @@ import { SkillUpdateBanner } from './banners/skill-update-banner'
 import { useWorkspaceSkillUpdates } from './use-workspace-skill-updates'
 
 type WorkspaceComposerStateOptions = {
+  enabled?: boolean
   chatError: string | null
   onDismissChatError: () => void
   chatLoadError?: string | null
@@ -22,9 +23,15 @@ type WorkspaceComposerState = {
 
 export function useWorkspaceComposerState(
   workspaceId: string,
-  { chatError, onDismissChatError, chatLoadError, onRetryChatLoad }: WorkspaceComposerStateOptions
+  {
+    enabled = true,
+    chatError,
+    onDismissChatError,
+    chatLoadError,
+    onRetryChatLoad
+  }: WorkspaceComposerStateOptions
 ): WorkspaceComposerState {
-  const workspace = useWorkspaceHarness(workspaceId)
+  const workspace = useWorkspaceHarness(workspaceId, enabled)
   const harness = workspace.data
   const status = useHarnessStatus(
     harness?.hasAuthOverrides || harness?.isFolderMissing ? undefined : harness?.harness
@@ -33,7 +40,7 @@ export function useWorkspaceComposerState(
   const error = readiness.error ?? workspace.error
   const refetch = workspace.isError ? workspace.refetch : readiness.refetch
   const availability = readiness.data?.availability
-  const { bannerProps: skillUpdateBanner } = useWorkspaceSkillUpdates(workspaceId)
+  const { bannerProps: skillUpdateBanner } = useWorkspaceSkillUpdates(workspaceId, enabled)
   const agentAvailability = resolveAgentAvailability(availability, Boolean(error))
   // Recovery hides chat. Only checks that leave the workspace visible need a banner.
   const statusBanner: ComposerBanner | undefined = error

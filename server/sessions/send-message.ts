@@ -24,6 +24,7 @@ export async function sendWorkspaceMessage(
   try {
     const { getWorkspace } = await import('../workspaces/registry')
     const current = await getWorkspace(ws.id)
+    if (ws.remote && !ws.harness) throw new HarnessTransitionError('Connect an agent to use chat')
     if (current && (current.harness ?? 'claude-code') !== (ws.harness ?? 'claude-code'))
       throw new HarnessTransitionError('Agent changed. Start a new chat')
     const { prepareWorkspaceHarness } = await import('../workspaces/change-harness')

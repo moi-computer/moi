@@ -1349,7 +1349,7 @@ test(
 )
 
 test(
-  'remote workspace opens before asking for the chosen agent login',
+  'remote workspace agent login can be skipped before saving a choice',
   async page => {
     let chosen: string | undefined
     await page.route(`**${referenceBase}`, route =>
@@ -1370,7 +1370,11 @@ test(
     await takeSnapshot('choose an agent on first open')
     await picker.getByRole('button', { name: 'Add workspace', exact: true }).click()
     await expect(page.getByRole('heading', { name: 'Set up ChatGPT' })).toBeVisible()
-    await takeSnapshot('sign in after opening a remote workspace')
+    await takeSnapshot('optional sign-in for a remote workspace')
+    await page.getByRole('button', { name: 'Skip for now' }).click()
+    await expect(page.getByRole('button', { name: 'Shared board menu' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Connect an agent' })).toBeVisible()
+    expect(chosen).toBeUndefined()
   },
   {
     ...remoteOptions,
@@ -1554,4 +1558,109 @@ test(
     await expect(page.getByText('Recovered owner view', { exact: true })).toBeVisible()
   },
   remoteOptions
+)
+
+test(
+  'a first-time invitee can skip agent setup, use a view, and connect later',
+  async page => {
+    let joined = false
+    let harness: string | undefined
+    await page.route('**/cloud/api/workspaces/invitations', route =>
+      route.fulfill({
+        json: {
+          invitations: joined
+            ? []
+            : [{ id: 'invite', workspaceName: 'Shared board', inviter: { name: 'Alice' } }]
+        }
+      })
+    )
+    await page.route('**/cloud/api/invitations/invite/accept', route => {
+      joined = true
+      return route.fulfill({ json: { remote: { user_id: 'alice', workspace_id: 'owner-board' } } })
+    })
+    await page.route('**/api/workspaces', route => {
+      if (route.request().method() === 'GET')
+        return route.fulfill({ json: joined ? remoteAnswers['/api/workspaces'] : [] })
+      expect(joined).toBe(true)
+      return route.fulfill({ json: remoteAnswers['/api/workspaces'][0] })
+    })
+    await page.route(`**${referenceBase}`, route =>
+      route.fulfill({ json: { ...remoteAnswers[referenceBase], harness } })
+    )
+    await page.route(`**${referenceBase}/harness`, route => {
+      if (route.request().method() !== 'PATCH') {
+        expect(harness).toBe('claude-code')
+        return route.fallback()
+      }
+      harness = 'claude-code'
+      return route.fulfill({ json: { ...remoteAnswers['/api/workspaces'][0], harness } })
+    })
+    await page.route(`**${ownerBase}/views/weekly-plan/module*`, route =>
+      route.fulfill({
+        contentType: 'text/javascript',
+        body: `
+          let bridge
+          export function __attachBridge(value) { bridge = value }
+          export default () => ({
+            $$typeof: Symbol.for('react.transitional.element'),
+            type: 'button', key: null,
+            props: {
+              children: 'Summarize plan',
+              onClick: () => bridge.sendChatMessage({ message: 'Summarize the plan' })
+            }
+          })
+        `
+      })
+    )
+    await page.goto('/#/')
+    await page.getByRole('button', { name: 'Add', exact: true }).click()
+    const picker = page.getByRole('dialog', { name: 'Add shared workspace' })
+    await expect(picker.getByRole('button', { name: 'Skip for now' })).toBeVisible()
+    await takeSnapshot('skip agent on invitation')
+    await picker.getByRole('button', { name: 'Skip for now' }).click()
+    await expect(page.getByRole('button', { name: 'Connect an agent' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'New widget', exact: true })).toHaveCount(0)
+    await expect(page.getByPlaceholder('Do anything')).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Agent', exact: true })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Create new view' })).toHaveCount(0)
+    await takeSnapshot('shared workspace without an agent')
+    await page.goto(remotePage)
+    await expect(page.getByRole('button', { name: 'Connect an agent' })).toBeVisible()
+    await expect(picker).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Weekly plan', exact: true })).toBeVisible()
+    // The visual harness routes through a hash; seed the remembered tab so the
+    // workspace's raw pathname reader opens the existing view on this load.
+    await page.addInitScript(() => {
+      if (!location.hash.endsWith('/views/weekly-plan')) return
+      sessionStorage.setItem(
+        'moi:workspace-session',
+        JSON.stringify({
+          state: { workspaces: { 'remote-board': { activeTab: 'views/weekly-plan' } } },
+          version: 0
+        })
+      )
+    })
+    await page.goto('/?phase=view#/workspace/remote-board/views/weekly-plan')
+    await page.getByRole('button', { name: 'Summarize plan' }).click()
+    await expect(page.getByText('Connect an agent to use this action')).toBeVisible()
+    await takeSnapshot('agent action prompts connection')
+    await page.getByRole('button', { name: 'Connect', exact: true }).click()
+    const connect = page.getByRole('dialog', { name: 'Connect an agent' })
+    await connect.getByRole('button', { name: /Claude/ }).click()
+    await connect.getByRole('button', { name: 'Connect agent', exact: true }).click()
+    await expect(page.getByRole('button', { name: 'Connect an agent' })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Summarize plan' })).toBeVisible()
+    expect(harness).toBe('claude-code')
+    await expect(page.getByPlaceholder('Do anything')).toBeVisible()
+  },
+  {
+    ...remoteOptions,
+    api: {
+      ...remoteAnswers,
+      '/api/settings': { showOnboarding: true, autoUpdateSkills: false },
+      [`${ownerBase}/views`]: {
+        views: [{ id: 'weekly-plan', status: 'compiled', title: 'Weekly plan' }]
+      }
+    }
+  }
 )

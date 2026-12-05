@@ -11,8 +11,10 @@ import {
   DEFAULT_REGISTRY_PATH,
   getWorkspace,
   registerWorkspace,
-  setRegistryPath
+  setRegistryPath,
+  updateWorkspaceHarness
 } from '../workspaces/registry'
+import { sendWorkspaceMessage } from '../sessions/send-message'
 import { completeRemoteViewBuilds } from '../sessions/pending-views'
 import { loadLayout, saveLayout } from '../workspaces/layout'
 import { buildAllViews } from '../applets/views'
@@ -231,6 +233,7 @@ test('shared routes reject a remote reference before reading request data', asyn
 })
 
 test('a view being built stays with the visitor until the owner lists it as compiled', async () => {
+  await updateWorkspaceHarness(visitorId, 'claude-code')
   const pendingIds = async () =>
     Object.keys((await (await api.request(`${local}/state`)).json()).pendingViews)
   const created = await api.request(`${local}/views`, { method: 'POST' })
@@ -263,6 +266,28 @@ test('a view being built stays with the visitor until the owner lists it as comp
     })
   )
   expect(await pendingIds()).toEqual([])
+})
+
+test('a reference without an agent cannot send chat or start a view build', async () => {
+  const reference = (await getWorkspace(visitorId))!
+  expect(reference.harness).toBeUndefined()
+  await expect(
+    sendWorkspaceMessage(reference, {
+      workspaceId: visitorId,
+      workspacePath: visitor,
+      sessionId: 'test-chat',
+      isNew: true,
+      content: 'Build a view'
+    })
+  ).rejects.toThrow('Connect an agent to use chat')
+  for (const path of ['/views', '/views/draft/submit']) {
+    const response = await api.request(`${local}${path}`, { method: 'POST' })
+    expect(response.status).toBe(409)
+    expect(await response.text()).toBe('Connect an agent to build a view')
+  }
+  const state = await (await api.request(`${local}/state`)).json()
+  expect(state.pendingViews).toEqual({})
+  expect(state.selected).toEqual({})
 })
 
 test('a remote reference reports and changes the visitor’s own agent', async () => {

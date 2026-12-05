@@ -55,8 +55,11 @@ export function shouldAutomaticallyUpdateWorkspaceSkills(input: {
   )
 }
 
-export function useWorkspaceSkillUpdates(workspaceId: string): WorkspaceSkillUpdates {
-  const skills = useWorkspaceSkills(workspaceId)
+export function useWorkspaceSkillUpdates(
+  workspaceId: string,
+  enabled = true
+): WorkspaceSkillUpdates {
+  const skills = useWorkspaceSkills(workspaceId, enabled)
   const {
     isPending: updatePending,
     mutate: updateSkills,
@@ -111,7 +114,7 @@ export function useWorkspaceSkillUpdates(workspaceId: string): WorkspaceSkillUpd
     [enableAutoUpdate, updatePending, updateSkills, workspaceId]
   )
 
-  const updateAvailable = skills.data?.updateAvailable ?? false
+  const updateAvailable = enabled && (skills.data?.updateAvailable ?? false)
 
   useEffect(() => {
     if (

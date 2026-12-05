@@ -90,8 +90,9 @@ function ConnectorsState({ children }: ConnectorsStateProps) {
 }
 
 export function ConnectorsSettings() {
-  const { workspaceId, harness } = useWorkspaceLayoutCtx()
-  const connectors = useWorkspaceMcp(workspaceId, true)
+  const { workspaceId, harness, isRemote } = useWorkspaceLayoutCtx()
+  const agentless = isRemote && !harness
+  const connectors = useWorkspaceMcp(workspaceId, !agentless)
 
   return (
     <SettingsPage
@@ -104,7 +105,15 @@ export function ConnectorsSettings() {
             : 'Manage your connectors in your agent’s settings'
       }
     >
-      <ConnectorsContent connectors={connectors} />
+      {agentless ? (
+        <ConnectorsState>
+          <p className="text-sm text-muted-foreground">
+            Connect an agent from the workspace header to use connectors
+          </p>
+        </ConnectorsState>
+      ) : (
+        <ConnectorsContent connectors={connectors} />
+      )}
     </SettingsPage>
   )
 }

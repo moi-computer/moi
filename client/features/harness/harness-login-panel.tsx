@@ -13,7 +13,7 @@ import { useRetryHarnessStatus, type LoginHarness } from './api'
 
 type HarnessLoginPanelProps = {
   harness: LoginHarness
-  onConnected: () => void
+  onConnected?: () => void
   connectedContent?: ReactNode
 }
 
@@ -41,7 +41,7 @@ export function HarnessLoginPanel({
   const retry = useRetryHarnessStatus()
   const name = harnessLabel[harness]
   useEffect(() => {
-    if (connected) onConnected()
+    if (connected) onConnected?.()
   }, [connected, onConnected])
   if (auth.isPending || (connected && !connectedContent)) {
     return (

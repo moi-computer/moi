@@ -9,6 +9,7 @@ export type WorkspaceUi = {
   layoutMode: LayoutMode
   dockedChatWidth: number
   popupChatWidth: number
+  dismissedAgentSetup?: boolean
 }
 
 export const defaultWorkspaceUi: WorkspaceUi = {

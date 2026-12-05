@@ -12,13 +12,18 @@ type WorkspaceScreenProps = {
 }
 
 export function WorkspaceScreen({ contentPending, widgets, views }: WorkspaceScreenProps) {
-  const { layout, workspaceId, name, harness } = useWorkspaceLayoutCtx()
-  const { content, ready, showPanel } = useWorkspaceSetup(workspaceId, contentPending, {
-    name: name ?? 'Workspace',
-    icon: layout.icon,
-    harness: harness,
-    workspaceTheme: layout.theme
-  })
+  const { layout, workspaceId, name, harness, isRemote } = useWorkspaceLayoutCtx()
+  const { content, ready, showPanel } = useWorkspaceSetup(
+    workspaceId,
+    contentPending,
+    {
+      name: name ?? 'Workspace',
+      icon: layout.icon,
+      harness: harness,
+      workspaceTheme: layout.theme
+    },
+    isRemote && !harness
+  )
 
   return ready ? (
     <WorkspaceContent widgets={widgets} views={views} />

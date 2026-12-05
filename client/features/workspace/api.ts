@@ -61,7 +61,7 @@ export function useWorkspaceLayout(workspaceId: string) {
 }
 
 // Workspace models, capabilities, and readiness for credential overrides or gateways.
-export function useWorkspaceHarness(workspaceId: string) {
+export function useWorkspaceHarness(workspaceId: string, enabled = true) {
   const queryClient = useQueryClient()
   useWorkspaceEvent(workspaceId, event => {
     // Env can swap credentials; the server dropped its cache — refetch.
@@ -81,13 +81,15 @@ export function useWorkspaceHarness(workspaceId: string) {
         { signal }
       )
     },
+    enabled,
     staleTime: 30_000,
     refetchOnWindowFocus: true
   })
 }
 
-export function useWorkspaceSkills(workspaceId: string) {
+export function useWorkspaceSkills(workspaceId: string, enabled = true) {
   return useQuery<WorkspaceSkillsStatus>({
+    enabled,
     queryKey: workspaceKeys.skills(workspaceId),
     queryFn: () => requestJson(`/api/workspaces/${workspaceId}/skills`),
     ...WORKSPACE_RESOURCE_OPTIONS
@@ -174,7 +176,9 @@ export function useChangeWorkspaceHarness(workspaceId: string) {
         jsonRequest('PATCH', { harness })
       ),
     onSuccess: entry => {
-      void receiveWorkspaceHarness(queryClient, workspaceId, entry.harness ?? 'claude-code')
+      const harness = entry.harness ?? 'claude-code'
+      void receiveWorkspaceHarness(queryClient, workspaceId, harness)
+      void queryClient.invalidateQueries({ queryKey: workspaceKeys.layout(workspaceId) })
     }
   })
 }

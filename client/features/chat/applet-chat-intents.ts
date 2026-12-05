@@ -30,6 +30,7 @@ type UseAppletChatMessageOptions = {
   revealChat: () => void
   // Same explicit availability state the composer's send button uses.
   agentAvailability: AgentAvailability
+  onAgentRequired?: () => void
 }
 
 // Why an applet message can't go out right now, or null when it can. The gate
@@ -69,7 +70,12 @@ export function createAppletMessageHandler(
         message: `sendChatMessage() from ${event.applet.kind}:${event.applet.id}: ${message}`
       })
     }
-    const blocked = appletSendBlockedReason(getOptions().agentAvailability)
+    const { onAgentRequired, agentAvailability } = getOptions()
+    if (onAgentRequired) {
+      onAgentRequired()
+      return
+    }
+    const blocked = appletSendBlockedReason(agentAvailability)
     if (blocked) {
       reportFailure(blocked)
       return
@@ -115,6 +121,11 @@ export function createAppletMessageHandler(
       if (!active) return
       const options = getOptions()
       const blocked = appletSendBlockedReason(options.agentAvailability)
+      if (options.onAgentRequired) {
+        finish()
+        options.onAgentRequired()
+        return
+      }
       if (blocked) throw new Error(blocked)
       if (options.sessionId !== sessionId || options.tabId !== tabId) {
         cancel()
@@ -164,9 +175,14 @@ export function useAppletChatMessage(options: Omit<UseAppletChatMessageOptions, 
   }, [workspaceId, queryClient, latest, tabId])
 }
 
-export function useAppletChatAttachment(sessionId: string | null, revealChat: () => void): void {
+export function useAppletChatAttachment(
+  sessionId: string | null,
+  revealChat: () => void,
+  onAgentRequired?: () => void
+): void {
   const workspaceId = useWorkspaceId()
   useAppletEvent(workspaceId, 'addChatAttachment', attachment => {
+    if (onAgentRequired) return onAgentRequired()
     void stageChatAttachment({ workspaceId, sessionId }, attachment)
     revealChat()
   })

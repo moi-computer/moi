@@ -24,6 +24,8 @@ for the full storage map.
 Each member chats with their own agent on their own machine. The reference's entry in
 `DATA_DIR/workspaces.json` stores it as `harness`, as for a local workspace, and workspace settings
 change it. Registration accepts an optional `harness` (`claude-code` or `codex`).
+Members who skip agent setup can still interact with the shared UI. Chat and agent-built
+widgets or views require their own connected agent. This does not change membership permissions.
 
 The member’s agent runs in the linked folder and reaches the owner’s
 files through the CLI ([Remote operations](remote-cli.md#remote-operations)).
@@ -36,10 +38,11 @@ Owner build events do not reach visitors; `moi refresh` re-reads the owner's wid
 
 ## Routing
 
-Accepting an invitation in Moi opens the workspace with the chosen agent. An external link uses
+Accepting an invitation in Moi lets the member connect an agent or skip setup. An external link uses
 `/workspace/{ownerId}:{workspaceId}`. Moi checks access, opens or creates the local reference with
 `POST /api/workspaces`, and redirects to `/workspace/{localId}`, preserving the path and query.
-On first open, a member who hasn’t picked an agent yet chooses one. A 404 shows the access-denied screen. Temporary failures offer **Try again**.
+On first open, a member without an agent can skip setup and connect later from the workspace header.
+A 404 shows the access-denied screen. Temporary failures offer **Try again**.
 
 Registered workspaces use their local ID. Their info response provides `apiBase`, `isRemote`, and the visitor's `harness`; the loader fetches owner content when needed and exposes the prefix through context:
 
