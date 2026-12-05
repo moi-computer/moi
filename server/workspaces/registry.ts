@@ -214,7 +214,7 @@ async function allocateWorkspaceLocation(
   remote?: RemoteWorkspaceTarget
 ) {
   if (requestedPath && entries.some(entry => entry.path === requestedPath))
-    throw new Error('This folder is already registered with Moi')
+    throw new Error('This folder already has a different workspace configuration')
   if (!requestedPath) await mkdir(root, { recursive: true })
   for (let n = 1; ; n++) {
     const id = workspaceIdWithSuffix(base, n)
