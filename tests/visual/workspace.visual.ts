@@ -273,7 +273,7 @@ describe('Workspace', () => {
       const sendRunning = Promise.withResolvers<void>()
       const starts: string[] = []
       let suggestionsReads = 0
-      let previewReads = 0
+      let listReads = 0
       let running = false
       page.route('**/test/show-tab', async route => {
         await showTab.promise
@@ -301,9 +301,9 @@ describe('Workspace', () => {
         await pause.promise
         route.fulfill({ status: 503, headers: { 'X-Moi-Machine-State': 'hibernated' } })
       })
-      page.route('**/api/workspaces/previews', route => {
-        previewReads++
-        return route.fulfill({ json: API['/api/workspaces/previews'] })
+      page.route('**/api/workspaces', route => {
+        listReads++
+        return route.fulfill({ json: API['/api/workspaces'] })
       })
       page.route('**/cloud/api/machine/start', route => {
         starts.push(route.request().method())
@@ -321,7 +321,7 @@ describe('Workspace', () => {
       await expect(spinner).toBeVisible()
       await takeSnapshot('resuming machine')
       const readsBeforeResume = suggestionsReads
-      const previewsBeforeResume = previewReads
+      const listBeforeResume = listReads
       running = true
       sendRunning.resolve()
       await expect(spinner).toHaveCount(0)
@@ -330,7 +330,7 @@ describe('Workspace', () => {
         () => suggestionsReads > readsBeforeResume
       )
       await expect(workspace).toBeVisible()
-      expect(previewReads).toBe(previewsBeforeResume)
+      expect(listReads).toBe(listBeforeResume)
       expect(starts).toEqual(['POST'])
     },
     cloudMachineFixture
@@ -1393,13 +1393,39 @@ test(
 test(
   'home shows local cards while an owner wakes',
   async page => {
-    await page.route(`**${ownerBase}`, () => new Promise(() => {}))
+    const owner = Promise.withResolvers<void>()
+    let name = 'Design notes'
+    let ownerReads = 0
+    await page.route(`**${ownerBase}`, async route => {
+      ownerReads++
+      await owner.promise
+      await route.fulfill({ json: { ...remoteAnswers[ownerBase], name } })
+    })
     await page.goto('/#/')
     await expect(
       page.getByRole('link', { name: 'Open Local workspace', exact: true })
     ).toBeVisible()
-    await expect(page.getByRole('link', { name: 'Open owner-board', exact: true })).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Open ' + REFERENCE_ID })).toBeVisible()
     await takeSnapshot('home while owner wakes')
+    await page.getByRole('link', { name: 'Open Local workspace', exact: true }).click()
+    await expect(page.locator('aside').getByText(REFERENCE_ID, { exact: true })).toBeVisible()
+    await takeSnapshot('sidebar while owner wakes')
+    owner.resolve()
+    await expect(page.locator('aside').getByText('Design notes', { exact: true })).toBeVisible()
+    await page.goto('/?reload=1#/')
+    await expect(page.getByRole('link', { name: 'Open Design notes' })).toBeVisible()
+    expect(ownerReads).toBe(1)
+    await takeSnapshot('cached remote workspace')
+    name = 'Renamed board'
+    await page.getByRole('link', { name: 'Open Design notes' }).click()
+    await expect(
+      page.getByRole('button', { name: 'Renamed board menu', exact: true })
+    ).toBeVisible()
+    await page.getByRole('link', { name: 'Home', exact: true }).click()
+    await expect(page.getByRole('link', { name: 'Open Renamed board' })).toBeVisible()
+    await page.goto('/?reload=2#/')
+    await expect(page.getByRole('link', { name: 'Open Renamed board' })).toBeVisible()
+    expect(ownerReads).toBe(2)
   },
   {
     api: {
@@ -1410,12 +1436,56 @@ test(
           id: REFERENCE_ID,
           path: '/visitor',
           addedAt: '',
-          name: 'owner-board',
           remote: { user_id: 'alice', workspace_id: 'owner-board' }
         }
       ]
     }
   }
+)
+
+test(
+  'remote card opens while thumbnails load and shows a plain folder after reload',
+  async page => {
+    const refresh = Promise.withResolvers<void>()
+    const image = ownerBase + '/applet-thumbnails/view/board:v1'
+    await page.route('**' + ownerBase, route =>
+      route.fulfill({ json: { ...remoteAnswers[ownerBase], thumbnails: ['view/board:v1'] } })
+    )
+    await page.route('**' + image, async route => {
+      await refresh.promise
+      await route.fulfill({
+        contentType: 'image/webp',
+        body: await Bun.file(
+          import.meta.dir + '/../../assets/screenshots/moi-view-screen.webp'
+        ).bytes()
+      })
+    })
+    await page.goto('/#/')
+    const card = page.getByRole('link', { name: 'Open Shared board' })
+    try {
+      await expect(card).toBeVisible()
+      await card.click()
+      await expect(
+        page.getByRole('button', { name: 'Shared board menu', exact: true })
+      ).toBeVisible()
+      await page.getByRole('link', { name: 'Home', exact: true }).click()
+    } finally {
+      refresh.resolve()
+    }
+    const thumbnails = card.locator('..').locator('img')
+    await expect(thumbnails).toBeVisible()
+    await takeSnapshot('remote card with cached thumbnail')
+    let ownerReads = 0
+    await page.route('**' + ownerBase + '**', route => {
+      ownerReads++
+      return route.fulfill({ status: 503 })
+    })
+    await page.goto('/?reload=1#/')
+    await expect(card).toBeVisible()
+    await expect(thumbnails).toHaveCount(0)
+    expect(ownerReads).toBe(0)
+  },
+  remoteOptions
 )
 
 test(

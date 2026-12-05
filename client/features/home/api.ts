@@ -1,71 +1,45 @@
+import { useEffect, useMemo } from 'react'
+import { remoteDetails, readCachedWorkspaceDetails } from '../workspace/remote-workspace-cache'
 import { useLocation } from 'wouter'
 import { homePath } from '@/client/api/app-config'
 import { toast } from '@/client/components/ui/toast'
-import { workspaceApiBase, type RemoteWorkspaceTarget } from '@/lib/workspace-config'
+import { workspaceApiBase } from '@/lib/workspace-config'
 import { workspaceInfoOptions } from '../workspace/api'
-import {
-  queryOptions,
-  useMutation,
-  useQuery,
-  useQueries,
-  useQueryClient
-} from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { jsonRequest, requestJson, requestVoid } from '@/client/api/http'
 import { trashedWorkspacesKey, workspaceKeys } from '@/client/api/workspace-keys'
 import { BROWSER_TAB_ID } from '@/client/lib/browser-tab-id'
-import type { WorkspaceSuggestion, WorkspaceEntry, WorkspacePreview } from '@/lib/types'
+import type { WorkspaceSuggestion, WorkspaceEntry } from '@/lib/types'
 
 export function useWorkspaces() {
-  return useQuery({
+  const client = useQueryClient()
+  const { data: remembered } = useQuery(remoteDetails)
+  const list = useQuery({
     queryKey: workspaceKeys.all,
     queryFn: ({ signal }) => requestJson<WorkspaceEntry[]>('/api/workspaces', { signal }),
     staleTime: 5 * 60_000
   })
-}
-
-// Enrich a deduplicated list independently: local cards and healthy owners never
-// wait for a slow owner. Home and sidebar share the same metadata requests.
-export function useWorkspaceMetadata<T extends { remote?: RemoteWorkspaceTarget }>(
-  entries: T[]
-): T[] {
-  const addresses = [
-    ...new Set(
-      entries.flatMap(entry =>
-        entry.remote ? [workspaceApiBase(entry.remote.workspace_id, entry.remote.user_id)] : []
-      )
-    )
-  ]
-  const queries = useQueries({ queries: addresses.map(workspaceInfoOptions) })
-  const byAddress = new Map(addresses.map((address, i) => [address, queries[i]?.data]))
-  return entries.map(entry => {
-    const info =
-      entry.remote &&
-      byAddress.get(workspaceApiBase(entry.remote.workspace_id, entry.remote.user_id))
-    if (!info || info.isRemote) return entry
-    return {
-      ...entry,
-      ...(info.name && { name: info.name }),
-      icon: info.icon,
-      theme: info.theme
+  const data = useMemo(
+    () =>
+      list.data?.map(entry => {
+        if (!entry.remote) return entry
+        const base = workspaceApiBase(entry.remote.workspace_id, entry.remote.user_id)
+        const cached = readCachedWorkspaceDetails(base, remembered)
+        return cached ? { ...entry, ...cached } : entry
+      }),
+    [list.data, remembered]
+  )
+  useEffect(() => {
+    const known = client.getQueryData(remoteDetails.queryKey)
+    for (const { remote } of list.data ?? []) {
+      if (!remote) continue
+      const base = workspaceApiBase(remote.workspace_id, remote.user_id)
+      if (!readCachedWorkspaceDetails(base, known))
+        void client.prefetchQuery(workspaceInfoOptions(base))
     }
-  })
-}
-
-const workspacePreviewsOptions = queryOptions({
-  queryKey: workspaceKeys.previews,
-  queryFn: () => requestJson<Record<string, WorkspacePreview>>('/api/workspaces/previews'),
-  staleTime: 60_000
-})
-
-// Every card's preview in one request. The home page starts it beside the
-// workspace list so it doesn't wait for the cards to mount.
-export function useWorkspacePreviews() {
-  return useQuery(workspacePreviewsOptions)
-}
-
-export function useWorkspacePreview(workspaceId: string) {
-  return useQuery({ ...workspacePreviewsOptions, select: previews => previews[workspaceId] })
+  }, [client, list.data])
+  return { ...list, data }
 }
 
 export function useWorkspaceSuggestions() {

@@ -6,10 +6,12 @@ import {
   getWorkspaceThemeStyle
 } from '@/client/runtime/workspace-theme'
 
-import { useWorkspacePreview } from './api'
+import type { WorkspacePreview as Preview, WorkspaceTheme } from '@/lib/types'
 
 type WorkspacePreviewProps = {
   workspaceId: string
+  preview?: Preview
+  theme?: WorkspaceTheme
 }
 
 const FOLDER = {
@@ -114,12 +116,10 @@ const THUMBNAIL_STYLES = [
   }
 ] as const
 
-export function WorkspacePreview({ workspaceId }: WorkspacePreviewProps) {
-  const query = useWorkspacePreview(workspaceId)
-  const thumbnails = query.data ? [...query.data.thumbnails].reverse() : []
+export function WorkspacePreview({ workspaceId, preview, theme }: WorkspacePreviewProps) {
+  const thumbnails = preview ? [...preview.thumbnails].reverse() : []
   const slots = THUMBNAIL_STYLES.slice(THUMBNAIL_STYLES.length - thumbnails.length)
-  const firstUserMessage = query.data?.firstUserMessage
-  const theme = query.data?.theme
+  const firstUserMessage = preview?.firstUserMessage
   const { ref, horizontalRadiusScale } = useFolderRadiusScale()
   const backdropPath = folderBackdropPath(horizontalRadiusScale)
   const noiseFilterId = `folder-noise-${workspaceId}`

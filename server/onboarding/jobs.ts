@@ -6,8 +6,8 @@ import type { OnboardingJobResult, IdeaDiscovery, WorkspaceBuild } from '@/lib/o
 import { discoveryProgressSchema } from '@/lib/onboarding'
 import { DATA_DIR } from '../data-dir'
 import { createdWorkspacesRoot } from '../app-config'
-import { createWorkspaceDirectory, provisionWorkspace } from '../workspaces/init'
-import { getWorkspace, registerWorkspace } from '../workspaces/registry'
+import { provisionWorkspace } from '../workspaces/init'
+import { createWorkspaceDirectory, registerWorkspace } from '../workspaces/registry'
 import { setWorkspaceConfig } from '../workspaces/config'
 import { updateLayout } from '../workspaces/layout'
 import { resolveWorkspaceTheme } from '@/lib/themes'
@@ -28,7 +28,6 @@ const defaults = {
   workspacesRoot: createdWorkspacesRoot,
   provisionWorkspace,
   registerWorkspace,
-  getWorkspace,
   setWorkspaceConfig,
   publishEvent,
   harnessFor,
@@ -192,7 +191,7 @@ export function createOnboardingJobs(overrides: Partial<typeof defaults> = {}) {
       const root = deps.workspacesRoot()
       const legacyPath = join(root, `onboarding-${key}`)
       if (existsSync(legacyPath)) job.workspacePath = legacyPath
-      else job.workspacePath = await createWorkspaceDirectory(idea.name, root, deps.getWorkspace)
+      else job.workspacePath = await createWorkspaceDirectory(idea.name, root)
       await write(key, job)
     }
     const path = job.workspacePath

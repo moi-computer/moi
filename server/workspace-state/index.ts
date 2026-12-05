@@ -137,6 +137,11 @@ async function peekWorkspacePath(workspaceId: string): Promise<string | undefine
   }
 }
 
+// An unregistered workspace can still own personal state under this ID.
+export async function workspaceStateIdConflict(id: string, path: string): Promise<boolean> {
+  return existsSync(join(root, id)) && (await peekWorkspacePath(id)) !== path
+}
+
 // Reuse the previous ID when re-registering a folder so its chats, pin and settings return.
 export async function findStateIdForPath(workspacePath: string): Promise<string | undefined> {
   for (const id of await listStateIds()) {

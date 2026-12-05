@@ -141,7 +141,7 @@ export function useArchiveWorkspaceSession(workspaceId: string) {
       ),
     onSuccess: (_state, sessionId) => {
       applyArchivedSession(queryClient, workspaceId, sessionId)
-      void queryClient.invalidateQueries({ queryKey: workspaceKeys.previews })
+      void queryClient.invalidateQueries({ queryKey: workspaceKeys.all, exact: true })
     },
     errorTitle: 'Couldn’t archive chat'
   })

@@ -63,8 +63,7 @@ export async function receiveWorkspaceHarness(
   queryClient.removeQueries({ queryKey: ['workspaces', 'events', id] })
   await Promise.all([
     queryClient.invalidateQueries(affected),
-    queryClient.invalidateQueries({ queryKey: workspaceKeys.all, exact: true }),
-    queryClient.invalidateQueries({ queryKey: workspaceKeys.previews })
+    queryClient.invalidateQueries({ queryKey: workspaceKeys.all, exact: true })
   ])
 }
 

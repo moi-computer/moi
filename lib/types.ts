@@ -525,6 +525,7 @@ export type McpServer = {
 }
 
 export type WorkspaceEntry = {
+  preview?: WorkspacePreview
   // Derived from .moi/.workspace.json; not persisted in workspaces.json.
   remote?: RemoteWorkspaceTarget
   id: string
@@ -646,7 +647,9 @@ export type WorkspaceLayoutPatch = Partial<Pick<WorkspaceLayout, 'widgetGrid' | 
 type WorkspaceRouting = { apiBase: string; cwd: string }
 type WorkspaceMetadata = { name: string; harness?: HarnessType; agentId?: string }
 export type WorkspaceInfoResponse =
-  | (WorkspaceLayout & WorkspaceRouting & WorkspaceMetadata & { isRemote: false })
+  | (WorkspaceLayout &
+      WorkspaceRouting &
+      WorkspaceMetadata & { isRemote: false; thumbnails?: string[] })
   | (WorkspaceRouting &
       Pick<WorkspaceMetadata, 'harness' | 'agentId'> & {
         version: 2
@@ -697,7 +700,6 @@ export type WorkspacePreview = {
   thumbnails: string[]
   firstUserMessage?: string
   updatedAt?: number
-  theme?: WorkspaceLayout['theme']
 }
 
 // One effective env var, as surfaced by GET /api/workspaces/:id/env. Values are

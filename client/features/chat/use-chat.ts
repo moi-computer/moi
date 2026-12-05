@@ -180,7 +180,7 @@ export function useChat(address: WorkspaceTabAddress) {
       })
       finishComposerSend(workspaceId, ready)
       if (isNew) {
-        qc.invalidateQueries({ queryKey: workspaceKeys.previews })
+        qc.invalidateQueries({ queryKey: workspaceKeys.all, exact: true })
       }
     },
     [

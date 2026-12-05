@@ -3,14 +3,27 @@ import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { parseHTML } from 'linkedom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { useWorkspaces, useWorkspaceMetadata } from './api'
+import { useWorkspaces } from './api'
 
-test.each(['ready', 'failed', 'slow'] as const)(
+test.each(['ready', 'failed', 'slow', 'cached', 'damaged'] as const)(
   'home deduplicates owner requests and keeps cards available (%s)',
   async state => {
     const { window, document } = parseHTML('<html><body><div id="root"></div></body></html>')
+    const storage = new Map<string, string>()
+    const key = (owner: string) => 'moi:workspace-card:/api/workspaces/' + owner
+    storage.set(key('bob:other'), JSON.stringify({ name: 'Other owner', thumbnails: [] }))
+    if (state === 'cached')
+      storage.set(
+        key('alice:board'),
+        JSON.stringify({ name: 'Remembered', thumbnails: ['view/design:v1'] })
+      )
+    if (state === 'damaged') storage.set(key('alice:board'), '{')
     const globals = {
       window,
+      localStorage: {
+        getItem: (key: string) => storage.get(key) ?? null,
+        setItem: (key: string, value: string) => storage.set(key, value)
+      },
       document,
       HTMLElement: window.HTMLElement,
       IS_REACT_ACT_ENVIRONMENT: true
@@ -37,7 +50,6 @@ test.each(['ready', 'failed', 'slow'] as const)(
               {
                 id: 'visitor',
                 path: '/visitor',
-                name: 'board',
                 addedAt: '',
                 remote: { user_id: 'alice', workspace_id: 'board' }
               },
@@ -51,10 +63,11 @@ test.each(['ready', 'failed', 'slow'] as const)(
           if (path === '/api/workspaces/alice:board') {
             if (state === 'slow') return sleepingOwner
             if (state === 'failed') return new Response('Owner unavailable', { status: 503 })
-            return Response.json({ name: 'Fresh owner name', isRemote: false })
+            return Response.json({
+              name: 'Fresh owner name',
+              isRemote: false
+            })
           }
-          if (path === '/api/workspaces/bob:other')
-            return Response.json({ name: 'Other owner', isRemote: false })
           throw new Error(`Unexpected request: ${path}`)
         },
         { preconnect: fetch.preconnect }
@@ -62,10 +75,11 @@ test.each(['ready', 'failed', 'slow'] as const)(
     )
     function Probe() {
       const { data: entries = [] } = useWorkspaces()
-      const cards = useWorkspaceMetadata(entries)
-      // Sidebar and home observe the same owner without issuing duplicate requests.
-      useWorkspaceMetadata(entries)
-      return <p>{cards.map(card => card.name).join(',')}</p>
+      return (
+        <span data-images={entries.flatMap(entry => entry.preview?.thumbnails ?? []).length}>
+          {entries.map(entry => entry.name ?? entry.id).join(',')}
+        </span>
+      )
     }
     const root = createRoot(document.getElementById('root')!)
     try {
@@ -73,16 +87,23 @@ test.each(['ready', 'failed', 'slow'] as const)(
         root.render(
           <QueryClientProvider client={client}>
             <Probe />
+            <Probe />
           </QueryClientProvider>
         )
       )
-      for (let i = 0; i < 20 && !document.body.textContent?.includes('Other owner'); i++)
+      const expectedLabel = {
+        ready: 'Fresh owner name',
+        failed: 'visitor',
+        slow: 'visitor',
+        cached: 'Remembered',
+        damaged: 'Fresh owner name'
+      }[state]
+      const expectedCards = `Local,${expectedLabel},Other owner`
+      for (let i = 0; i < 20 && !document.body.textContent?.includes(expectedCards); i++)
         await act(async () => {
           await Bun.sleep(10)
         })
-      expect(document.body.textContent).toContain(
-        state === 'ready' ? 'Local,Fresh owner name,Other owner' : 'Local,board,Other owner'
-      )
+      expect(document.body.textContent).toContain(expectedCards)
       if (state === 'slow') {
         wakeOwner(Response.json({ name: 'Awake owner', isRemote: false }))
         for (let i = 0; i < 20 && !document.body.textContent?.includes('Awake owner'); i++)
@@ -91,11 +112,20 @@ test.each(['ready', 'failed', 'slow'] as const)(
           })
         expect(document.body.textContent).toContain('Local,Awake owner,Other owner')
       }
-      expect(calls.sort()).toEqual([
-        '/api/workspaces',
-        '/api/workspaces/alice:board',
-        '/api/workspaces/bob:other'
-      ])
+      expect(calls.filter(path => path === '/api/workspaces')).toHaveLength(1)
+      expect(calls.filter(path => path === '/api/workspaces/alice:board')).toHaveLength(
+        state === 'cached' ? 0 : 1
+      )
+      expect(calls).not.toContain('/api/workspaces/bob:other')
+      if (state === 'cached') {
+        expect(calls).toEqual(['/api/workspaces'])
+        expect(document.querySelector('span')?.getAttribute('data-images')).toBe('0')
+      }
+      if (state === 'slow' || state === 'ready' || state === 'damaged') {
+        expect(JSON.parse(storage.get(key('alice:board'))!)).toEqual({
+          name: state === 'slow' ? 'Awake owner' : 'Fresh owner name'
+        })
+      }
     } finally {
       await act(async () => root.unmount())
       client.clear()

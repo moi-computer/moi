@@ -4,11 +4,7 @@ import { IconPlus, IconSmartHome } from '@tabler/icons-react'
 import { Link, useLocation } from 'wouter'
 
 import { homePath, useAppConfig } from '@/client/api/app-config'
-import {
-  useReorderWorkspaces,
-  useWorkspaceMetadata,
-  useWorkspaces
-} from '@/client/features/home/api'
+import { useReorderWorkspaces, useWorkspaces } from '@/client/features/home/api'
 import {
   UpdateButton as UpdateButtonComponent,
   useUpdateControl
@@ -47,8 +43,7 @@ type SidebarLayoutProps = {
 // App shell: a slim icon rail beside the page content. The page owns the panel's
 // header and body.
 export function SidebarLayout({ children, showWorkspaces = true }: SidebarLayoutProps) {
-  const { data: entries } = useWorkspaces()
-  const workspaces = useWorkspaceMetadata(entries ?? [])
+  const { data: workspaces } = useWorkspaces()
 
   return (
     <div className="flex h-dvh bg-muted transition-colors duration-100 ease-out motion-reduce:transition-none">

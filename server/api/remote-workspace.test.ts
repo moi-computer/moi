@@ -7,6 +7,9 @@ import { join } from 'node:path'
 import { stringify, parse } from 'devalue'
 import { api } from './index'
 import * as events from '../events'
+import { harnessFor } from '../harness/registry'
+import type { WorkspaceEntry } from '@/lib/types'
+import { saveAppletThumbnails } from '../applets/thumbnails'
 import {
   DEFAULT_REGISTRY_PATH,
   getWorkspace,
@@ -106,9 +109,9 @@ test('saving only Overview keeps an explicit empty list after a restart', async 
 test('visitor API returns the reference, folder and resolved routing', async () => {
   const list = await (await api.request('/api/workspaces')).json()
   expect(list.find((entry: { id: string }) => entry.id === visitorId)).toMatchObject({
-    remote: { user_id: 'alice', workspace_id: ownerId },
-    name: ownerId
+    remote: { user_id: 'alice', workspace_id: ownerId }
   })
+  expect(list.find((entry: { id: string }) => entry.id === visitorId)).not.toHaveProperty('name')
   const layout = await (await api.request(local)).json()
   expect(layout).toMatchObject({
     cwd: visitor,
@@ -119,6 +122,66 @@ test('visitor API returns the reference, folder and resolved routing', async () 
   expect(layout.widgetGrid).toBeUndefined()
   expect(layout.tabs).toBeUndefined()
   expect((await api.request(`${base}/widgets`)).status).toBe(200)
+})
+
+test('the list includes up to three local captures and only routing for a remote row', async () => {
+  const theme = { font: 'sans', color: 'rose', radius: 'soft', agent: 'boxy' } as const
+  const ids = ['b', 'a', 'c', 'd']
+  await saveLayout(
+    {
+      ...createDefaultWorkspaceLayout(),
+      name: 'Board',
+      theme,
+      widgetGrid: ids.map((i, x) => ({ i, x, y: 0 }))
+    },
+    owner
+  )
+  await saveAppletThumbnails(
+    owner,
+    'widget',
+    ids.map(id => ({
+      id,
+      revision: '1',
+      image: 'data:image/webp;base64,' + Buffer.from(id).toString('base64')
+    }))
+  )
+  const list: WorkspaceEntry[] = await (await api.request('/api/workspaces')).json()
+  const local = list.find(row => row.id === ownerId)
+  expect(local).toMatchObject({ name: 'Board', theme })
+  const urls = local?.preview?.thumbnails ?? []
+  expect(urls).toHaveLength(3)
+  for (const [i, url] of urls.entries()) {
+    expect(url.startsWith(base + '/applet-thumbnails/widget/' + ids[i] + ':')).toBe(true)
+    expect(await (await api.request(url)).text()).toBe(ids[i])
+  }
+  const { thumbnails } = await (await api.request(base)).json()
+  expect(thumbnails.map((path: string) => base + '/applet-thumbnails/' + path)).toEqual(urls)
+  const remote = list.find(row => row.id === visitorId)
+  expect(remote?.remote).toEqual({ user_id: 'alice', workspace_id: ownerId })
+  expect(remote?.name).toBeUndefined()
+  expect(remote?.preview).toBeUndefined()
+})
+
+test('slow local chat history can finish after the workspace list', async () => {
+  const history = Promise.withResolvers<{ firstUserMessage: string; updatedAt: number }>()
+  const lookup = spyOn(harnessFor('claude-code'), 'workspacePreview').mockReturnValue(
+    history.promise
+  )
+  spies.push(lookup)
+  const list = async (): Promise<WorkspaceEntry[]> => (await api.request('/api/workspaces')).json()
+  try {
+    const rows = await list()
+    expect(rows.find(row => row.id === ownerId)?.preview).toEqual({ thumbnails: [] })
+    expect(lookup).toHaveBeenCalledTimes(1)
+  } finally {
+    history.resolve({ firstUserMessage: 'My first message', updatedAt: 42 })
+  }
+  const next = await list()
+  expect(next.find(row => row.id === ownerId)?.preview).toMatchObject({
+    firstUserMessage: 'My first message',
+    updatedAt: 42
+  })
+  expect(next.find(row => row.id === visitorId)?.preview).toBeUndefined()
 })
 
 test('local workspace info includes routing without persisting response metadata', async () => {
@@ -197,8 +260,6 @@ test('remote reference serves no shared content and keeps personal state local',
   // Chat state, the agent and what it runs with are the visitor's own and never leave this Moi.
   for (const path of ['/state', '/env', '/skills'])
     expect([path, (await api.request(local + path)).status]).toEqual([path, 200])
-  const previews = await (await api.request('/api/workspaces/previews')).json()
-  expect(previews[visitorId]).toEqual({ thumbnails: [] })
 })
 
 test('shared routes reject a remote reference before reading request data', async () => {

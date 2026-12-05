@@ -3,7 +3,6 @@ import { leaveRemoteWorkspace, syncRemoteWorkspaces } from '../workspaces/remote
 import { executeScratchOp } from '../scratchpad/executor'
 import type { ScratchOp, WorkspaceInfoResponse } from '@/lib/types'
 import { workspaceApiBase, parseRemoteWorkspaceTarget } from '@/lib/workspace-config'
-import { loadWorkspaceFileConfig } from '../workspaces/layout'
 import { resolveWorkspaceEnv } from '../workspaces/env'
 import { changeWorkspaceHarness } from '../workspaces/change-harness'
 import { HarnessTransitionError, reserveWorkspaceOperation } from '../workspaces/harness-transition'
@@ -12,8 +11,9 @@ import type { SpeedMode } from '@/lib/types'
 import { isSpeedMode } from '@/lib/speed-mode'
 import { isMessageAttachments } from '@/lib/message-attachments'
 import { Hono } from 'hono'
+import { workspaceThemeSchema } from '@/lib/workspace-theme-schema'
+import { listActivityPreview } from '../workspaces/list-activity-preview'
 import { z } from 'zod'
-import { AGENT_THEMES, COLOR_THEMES, FONT_THEMES, RADIUS_THEMES } from '@/lib/themes'
 import { serveStatic } from 'hono/bun'
 import { createMiddleware } from 'hono/factory'
 import { existsSync } from 'node:fs'
@@ -44,7 +44,13 @@ import { applyEnvChanged } from '../workspaces/env-apply'
 import { publishEvent } from '../events'
 import { callFunction, parseFunctionPath } from '../applets/functions'
 import { processIcon } from '../workspaces/icon'
-import { getWorkspacePreview, mergeLayoutForSave, updateLayout } from '../workspaces/layout'
+import {
+  getWorkspacePreview,
+  homeThumbnailPaths,
+  loadWorkspaceFileConfig,
+  mergeLayoutForSave,
+  updateLayout
+} from '../workspaces/layout'
 import {
   getAppletThumbnailRecords,
   isValidAppletId,
@@ -55,6 +61,7 @@ import { getClientFrameLog, getWireLog } from '../harness/debug'
 import { loginShellPath } from '../harness/shell-path'
 import { allHarnesses, harnessFor, isHarnessType } from '../harness/registry'
 import {
+  createWorkspaceDirectory,
   listWorkspaceSuggestions,
   getWorkspace,
   listWorkspaces,
@@ -85,7 +92,6 @@ import { MAX_UPLOAD_BYTES, addUpload, addWorkspaceFileUpload, getUpload } from '
 import { requiredEnvFor } from '../workspaces/required-env'
 import {
   deleteView,
-  listCompiledViews,
   getWorkspaceViews,
   listViews,
   serveView,
@@ -102,7 +108,7 @@ import { submitView, ViewStartupError } from '../sessions/view-sessions'
 import { AppletMutationError } from '../applets/applet-source'
 import { deleteWidget, listWidgets, serveWidget } from '../applets/widgets'
 import { getWorkspaceConfig, setWorkspaceConfig } from '../workspaces/config'
-import { createWorkspaceDirectory, provisionWorkspace } from '../workspaces/init'
+import { provisionWorkspace } from '../workspaces/init'
 import { validateWorkspaceName } from '@/lib/workspace-name'
 import { resolveWorkspaceImportMetadata } from '../workspaces/import'
 import type { WorkspaceImportMetadata } from '../workspaces/import'
@@ -949,6 +955,7 @@ one.get('/', personalWorkspace, async c => {
   const layout = config
   return c.json({
     ...layout,
+    thumbnails: await homeThumbnailPaths(ws.path, layout).catch(() => undefined),
     apiBase: workspaceApiBase(ws.id),
     isRemote: false,
     // Resolved display name: the settings override, or the folder name.
@@ -1006,20 +1013,9 @@ one.put('/applet-thumbnails', ownerWorkspace, async c => {
   return c.body(null, 204)
 })
 
-function themePreset<T extends string>(presets: Record<T, unknown>) {
-  return z.custom<T>(value => typeof value === 'string' && Object.hasOwn(presets, value))
-}
-
 const layoutPatchSchema = z
   .strictObject({
-    theme: z
-      .strictObject({
-        font: themePreset(FONT_THEMES),
-        color: themePreset(COLOR_THEMES),
-        radius: themePreset(RADIUS_THEMES),
-        agent: themePreset(AGENT_THEMES)
-      })
-      .optional(),
+    theme: workspaceThemeSchema.optional(),
     widgetGrid: z
       .array(
         z.object({
@@ -1087,18 +1083,20 @@ function visibleWorkspaces(entries: WorkspaceEntry[]) {
 async function mergeWorkspaceList(entries: WorkspaceEntry[]) {
   return Promise.all(
     entries.map(async e => {
-      const layout = await loadWorkspaceFileConfig(e.path).catch(() => null)
+      const layout = e.remote
+        ? { remote: e.remote }
+        : await loadWorkspaceFileConfig(e.path).catch(() => null)
       if (!layout) return e
-      if (layout.remote) {
-        return { ...e, remote: layout.remote, name: layout.remote.workspace_id }
-      }
-
-      return {
-        ...e,
-        name: layout.name ?? e.name,
-        icon: layout.icon,
-        theme: layout.theme
-      }
+      if (layout.remote)
+        return { ...e, remote: layout.remote, name: undefined, icon: undefined, theme: undefined }
+      const row = { ...e, name: layout.name ?? e.name, icon: layout.icon, theme: layout.theme }
+      if (e.trashedAt) return row
+      const preview = await getWorkspacePreview(e.path, {
+        layout,
+        getHarnessPreview: includeMessage => listActivityPreview(e, includeMessage),
+        apiBase: workspaceApiBase(e.id)
+      })
+      return { ...row, preview }
     })
   )
 }
@@ -1219,29 +1217,6 @@ workspaces.post('/trash/:id/restore', async c => {
   return c.json((await mergeWorkspaceList([result.entry]))[0])
 })
 
-// Home-card previews for every workspace in one request, keyed by id, so the
-// home page fetches them beside the list instead of one per card after it.
-workspaces.get('/previews', async c => {
-  const entries = await listWorkspaces()
-  const previews = await Promise.all(
-    entries.map(async ws => {
-      // A remote reference has no local content to preview.
-      if (ws.remote) return [ws.id, { thumbnails: [] }] as const
-      const views = await listCompiledViews(ws.path).catch(() => [])
-      const preview = await getWorkspacePreview(ws.path, {
-        getHarnessPreview: includeFirstUserMessage =>
-          harnessFor(ws).workspacePreview(ws, includeFirstUserMessage),
-        viewIds: views.map(view => view.id),
-        // Capture time in base36 keeps the versioned segment short and URL-safe.
-        thumbnailUrl: (kind, id, capturedAt) =>
-          `/api/workspaces/${ws.id}/applet-thumbnails/${kind}/${id}:${Date.parse(capturedAt).toString(36)}`
-      })
-      return [ws.id, preview] as const
-    })
-  )
-  return c.json(Object.fromEntries(previews))
-})
-
 // Backends the create dialog can provision from scratch. OpenClaw workspaces
 // belong to their agents and appear in workspace suggestions.
 const CREATABLE_HARNESSES = new Set<HarnessType>(['claude-code', 'codex'])
@@ -1284,7 +1259,7 @@ workspaces.post('/create', async c => {
   const entry = await registerWorkspace(path, { id: basename(path), harness, name })
   // Nudge every connected client (the sidebar list) to refetch.
   publishEvent({ type: 'workspaces-list:changed' })
-  return c.json(entry, 201)
+  return c.json((await mergeWorkspaceList([entry]))[0], 201)
 })
 
 // Register workspace IDs after the collection routes.

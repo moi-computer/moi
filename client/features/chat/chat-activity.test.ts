@@ -308,15 +308,15 @@ describe('session list changes', () => {
     expect(queryClient.getQueryState(sessionsKey)?.isInvalidated).toBe(true)
   })
 
-  test('invalidates the affected workspace session list and the previews', () => {
+  test('invalidates the affected session list and home cards', () => {
     const queryClient = new QueryClient()
     __setQueryClientForTests(queryClient)
     queryClient.setQueryData(workspaceKeys.sessions(WS), [])
-    queryClient.setQueryData(workspaceKeys.previews, {})
+    queryClient.setQueryData(workspaceKeys.all, {})
 
     handleFrame({ type: 'sessions:changed', workspaceId: WS, sessionId: SID })
 
     expect(queryClient.getQueryState(workspaceKeys.sessions(WS))?.isInvalidated).toBe(true)
-    expect(queryClient.getQueryState(workspaceKeys.previews)?.isInvalidated).toBe(true)
+    expect(queryClient.getQueryState(workspaceKeys.all)?.isInvalidated).toBe(true)
   })
 })

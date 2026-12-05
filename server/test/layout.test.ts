@@ -58,8 +58,9 @@ async function seedThumbnails(
   await Bun.write(join(cacheDir, 'index.json'), JSON.stringify(index))
 }
 
-// Deterministic URL shape for assertions; the real one is the API route.
-const thumbnailUrl = (kind: AppletKind, id: string) => `${kind}:${id}`
+const apiBase = '/api/workspaces/local'
+const image = (path: string) =>
+  `${apiBase}/applet-thumbnails/${path}:${Date.parse('2026-01-01').toString(36)}`
 
 describe('loadLayout', () => {
   test('new workspaces have shared widgets without personal layout', async () => {
@@ -108,27 +109,6 @@ test('layout edits update widgets and theme while preserving identity', () => {
 })
 
 describe('getWorkspacePreview', () => {
-  test('includes the persisted workspace theme', async () => {
-    const theme = {
-      font: 'sans' as const,
-      color: 'rose' as const,
-      radius: 'squishy' as const,
-      agent: 'pill' as const
-    }
-    await withWorkspaceFile(
-      {
-        ...base,
-        theme
-      },
-      async dir => {
-        expect(await getWorkspacePreview(dir, { thumbnailUrl })).toEqual({
-          thumbnails: [],
-          theme
-        })
-      }
-    )
-  })
-
   test('sorts thumbnails top-to-bottom and left-to-right, then caps the stack', async () => {
     await withWorkspaceFile(
       {
@@ -148,8 +128,8 @@ describe('getWorkspacePreview', () => {
           { kind: 'widget', id: 'fourth' },
           { kind: 'widget', id: 'left' }
         ])
-        expect(await getWorkspacePreview(dir, { thumbnailUrl })).toEqual({
-          thumbnails: ['widget:left', 'widget:right', 'widget:bottom']
+        expect(await getWorkspacePreview(dir, { apiBase })).toEqual({
+          thumbnails: [image('widget/left'), image('widget/right'), image('widget/bottom')]
         })
       }
     )
@@ -168,10 +148,10 @@ describe('getWorkspacePreview', () => {
           { kind: 'view', id: 'recent', viewedAt: '2026-01-03T00:00:00.000Z' },
           { kind: 'view', id: 'older', viewedAt: '2026-01-02T00:00:00.000Z' }
         ])
-        expect(
-          await getWorkspacePreview(dir, { viewIds: ['older', 'recent'], thumbnailUrl })
-        ).toEqual({
-          thumbnails: ['widget:widget', 'view:recent', 'view:older']
+        for (const id of ['older', 'recent'])
+          await Bun.write(join(dir, '.moi/.build/views', id, 'index.js'), '')
+        expect(await getWorkspacePreview(dir, { apiBase })).toEqual({
+          thumbnails: [image('widget/widget'), image('view/recent'), image('view/older')]
         })
       }
     )
@@ -188,8 +168,8 @@ describe('getWorkspacePreview', () => {
           { kind: 'widget', id: 'widget' },
           { kind: 'view', id: 'deleted' }
         ])
-        expect(await getWorkspacePreview(dir, { viewIds: [], thumbnailUrl })).toEqual({
-          thumbnails: ['widget:widget']
+        expect(await getWorkspacePreview(dir, { apiBase })).toEqual({
+          thumbnails: [image('widget/widget')]
         })
       }
     )
@@ -203,7 +183,7 @@ describe('getWorkspacePreview', () => {
           firstUserMessage: includeFirstUserMessage ? message : undefined,
           updatedAt: 900
         }),
-        thumbnailUrl
+        apiBase
       })
 
       expect(preview.thumbnails).toEqual([])
@@ -229,7 +209,7 @@ describe('getWorkspacePreview', () => {
               updatedAt: 900
             }
           },
-          thumbnailUrl
+          apiBase
         })
 
         expect(preview).toEqual({
@@ -257,10 +237,10 @@ describe('getWorkspacePreview', () => {
               updatedAt: 900
             }
           },
-          thumbnailUrl
+          apiBase
         })
 
-        expect(preview).toEqual({ thumbnails: ['widget:captured'], updatedAt: 900 })
+        expect(preview).toEqual({ thumbnails: [image('widget/captured')], updatedAt: 900 })
       }
     )
   })
@@ -270,7 +250,7 @@ describe('getWorkspacePreview', () => {
       expect(
         await getWorkspacePreview(dir, {
           getHarnessPreview: async () => ({ firstUserMessage: ' \n ' }),
-          thumbnailUrl
+          apiBase
         })
       ).toEqual({
         thumbnails: []
@@ -280,7 +260,7 @@ describe('getWorkspacePreview', () => {
           getHarnessPreview: async () => {
             throw new Error('unreadable session')
           },
-          thumbnailUrl
+          apiBase
         })
       ).toEqual({ thumbnails: [] })
     })

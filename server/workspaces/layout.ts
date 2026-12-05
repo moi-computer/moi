@@ -7,15 +7,11 @@ import {
 } from '@/lib/workspace-config'
 import { join } from 'path'
 
-import type {
-  AppletKind,
-  WorkspaceLayout,
-  WorkspaceLayoutPatch,
-  WorkspacePreview
-} from '@/lib/types'
+import type { WorkspaceLayout, WorkspaceLayoutPatch, WorkspacePreview } from '@/lib/types'
 import { createDefaultWorkspaceLayout } from '@/lib/workspace-layout'
 import { isWorkspaceIcon } from '@/lib/workspace-icon'
 
+import { getAppletPaths, listBuilt } from '../applets'
 import { getCapturedThumbnails } from '../applets/thumbnails'
 
 function normalizeLayout(parsed: Record<string, unknown>): WorkspaceLayout {
@@ -103,7 +99,7 @@ export function mergeLayoutForSave(
 
 // Thumbnails for the home screen's workspace card. Widgets take the front
 // slots in grid order, then recent views fill what remains.
-const PREVIEW_LIMIT = 3
+export const HOME_THUMBNAIL_LIMIT = 3
 const PREVIEW_MESSAGE_LIMIT = 240
 
 function normalizePreviewMessage(message: string | undefined): string | undefined {
@@ -114,64 +110,53 @@ function normalizePreviewMessage(message: string | undefined): string | undefine
 }
 
 export type WorkspacePreviewOptions = {
+  layout?: WorkspaceLayout
   getHarnessPreview?: (includeFirstUserMessage: boolean) => Promise<{
     firstUserMessage?: string
     updatedAt?: number
   }>
-  viewIds?: readonly string[]
-  // Maps a captured applet to the image URL the home card should render —
-  // the API layer owns the route shape (GET .../applet-thumbnails/:kind/:id).
-  // `version` changes with every capture, so the URL can be cached forever.
-  thumbnailUrl: (kind: AppletKind, id: string, version: string) => string
+  apiBase: string
+}
+
+// Both the local card and a visitor cache the same captures in the same order.
+export async function homeThumbnailPaths(workspacePath: string, layout: WorkspaceLayout) {
+  const captured = await getCapturedThumbnails(workspacePath)
+  if (!captured.length) return []
+  const widgets = new Map(
+    captured.filter(item => item.kind === 'widget').map(item => [item.id, item])
+  )
+  const grid = [...layout.widgetGrid].sort((a, b) => a.y - b.y || a.x - b.x)
+  const visibleViews = new Set(await listBuilt(getAppletPaths(workspacePath, 'view').buildDir))
+  const views = captured
+    .filter(item => item.kind === 'view' && visibleViews.has(item.id))
+    .sort((a, b) => Date.parse(b.viewedAt) - Date.parse(a.viewedAt))
+  const ordered = [...grid.flatMap(({ i }) => widgets.get(i) ?? []), ...views]
+  return [...new Set(ordered)]
+    .slice(0, HOME_THUMBNAIL_LIMIT)
+    .map(({ kind, id, capturedAt }) => `${kind}/${id}:${Date.parse(capturedAt).toString(36)}`)
 }
 
 export async function getWorkspacePreview(
   workspacePath: string,
-  { getHarnessPreview, viewIds = [], thumbnailUrl }: WorkspacePreviewOptions
+  { layout: knownLayout, getHarnessPreview, apiBase }: WorkspacePreviewOptions
 ): Promise<WorkspacePreview> {
   try {
-    const layout = await loadLayout(workspacePath)
-    const captured = await getCapturedThumbnails(workspacePath)
-    const validViewIds = new Set(viewIds)
-    const capturedWidgets = new Map(
-      captured
-        .filter(record => record.kind === 'widget')
-        .map(record => [record.id, record.capturedAt])
+    const layout = knownLayout ?? (await loadLayout(workspacePath))
+    const thumbnails = (await homeThumbnailPaths(workspacePath, layout)).map(
+      path => `${apiBase}/applet-thumbnails/${path}`
     )
-    const widgetImages = [...layout.widgetGrid]
-      .sort((a, b) => a.y - b.y || a.x - b.x)
-      .flatMap(item => {
-        const version = capturedWidgets.get(item.i)
-        return version === undefined ? [] : [thumbnailUrl('widget', item.i, version)]
-      })
-    const viewImages = captured
-      .filter(record => record.kind === 'view' && validViewIds.has(record.id))
-      .sort((a, b) => Date.parse(b.viewedAt) - Date.parse(a.viewedAt))
-      .map(record => thumbnailUrl('view', record.id, record.capturedAt))
-    const thumbnails = [...widgetImages, ...viewImages].slice(0, PREVIEW_LIMIT)
     // The message bubble is the card's fallback for "nothing to show": gate on
     // captured thumbnails, not grid emptiness — a workspace with widgets that
     // were never captured (never opened in a browser) still renders an empty
     // folder otherwise.
     const includeFirstUserMessage = thumbnails.length === 0
     const harnessPreview = await getHarnessPreview?.(includeFirstUserMessage).catch(() => undefined)
-    const updatedAt = harnessPreview?.updatedAt
-    const theme = layout.theme
-
-    if (includeFirstUserMessage) {
-      const firstUserMessage = normalizePreviewMessage(harnessPreview?.firstUserMessage)
-      return {
-        thumbnails,
-        ...(firstUserMessage ? { firstUserMessage } : {}),
-        ...(updatedAt !== undefined ? { updatedAt } : {}),
-        ...(theme ? { theme } : {})
-      }
-    }
-
+    const firstUserMessage =
+      includeFirstUserMessage && normalizePreviewMessage(harnessPreview?.firstUserMessage)
     return {
       thumbnails,
-      ...(updatedAt !== undefined ? { updatedAt } : {}),
-      ...(theme ? { theme } : {})
+      ...(firstUserMessage ? { firstUserMessage } : {}),
+      ...(harnessPreview?.updatedAt !== undefined ? { updatedAt: harnessPreview.updatedAt } : {})
     }
   } catch {
     return { thumbnails: [] }

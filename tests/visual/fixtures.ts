@@ -26,7 +26,6 @@ import type {
   WorkspaceEntry,
   WorkspaceHarness,
   WorkspaceLayoutResponse,
-  WorkspacePreview,
   WorkspaceState
 } from '@/lib/types'
 
@@ -172,18 +171,16 @@ export const API: Record<string, unknown> = {
   '/api/update': { runningVersion: '0.12.0', availableVersion: null } satisfies UpdateStatus,
   '/api/settings': { showOnboarding: false, autoUpdateSkills: false } satisfies AppSettings,
   '/api/harnesses/status': HARNESSES,
-  '/api/workspaces': workspaces,
+  '/api/workspaces': workspaces.map(ws => ({
+    ...ws,
+    preview:
+      ws.id === WORKSPACE
+        ? { thumbnails: [], firstUserMessage: sessions[0]?.summary, updatedAt: 1778578200000 }
+        : { thumbnails: [] }
+  })),
   '/cloud/api/workspaces/invitations': { invitations: [] },
   '/api/workspaces/suggestions': [],
   '/api/workspaces/trash': [],
-  '/api/workspaces/previews': {
-    [WORKSPACE]: {
-      thumbnails: [],
-      firstUserMessage: sessions[0]?.summary,
-      updatedAt: 1778578200000
-    },
-    'acme-store': { thumbnails: [] }
-  } satisfies Record<string, WorkspacePreview>,
   [`/api/workspaces/${WORKSPACE}`]: layout,
   [`/api/workspaces/${WORKSPACE}/harness`]: harness,
   [`/api/workspaces/${WORKSPACE}/state`]: {

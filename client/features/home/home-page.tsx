@@ -7,12 +7,7 @@ import type { WorkspaceEntry } from '@/lib/types'
 import { IconEggCracked, IconLoader2, IconPlus } from '@tabler/icons-react'
 import { Link } from 'wouter'
 
-import {
-  useWorkspacePreview,
-  useWorkspacePreviews,
-  useWorkspaces,
-  useWorkspaceMetadata
-} from './api'
+import { useWorkspaces } from './api'
 import { CreateWorkspaceDialog } from '@/client/features/workspace/add/create-workspace-dialog'
 import { HomeLogo } from './home-logo'
 import { useAppConfig } from '@/client/api/app-config'
@@ -30,10 +25,9 @@ import { WorkspacePreview } from './workspace-preview'
 export function HomePage() {
   usePreloadWorkspaceFonts()
   const workspacesQuery = useWorkspaces()
-  useWorkspacePreviews()
   const { demo, environment } = useAppConfig()
 
-  const workspaces = useWorkspaceMetadata(workspacesQuery.data ?? [])
+  const workspaces = workspacesQuery.data ?? []
 
   if (workspacesQuery.isPending) {
     return (
@@ -108,25 +102,25 @@ type WorkspaceCardProps = {
 
 function WorkspaceCard({ workspace }: WorkspaceCardProps) {
   const name = workspaceDisplayName(workspace)
-  const previewQuery = useWorkspacePreview(workspace.id)
-  const theme = workspace.theme ?? previewQuery.data?.theme
+  const preview = workspace.preview
+  const theme = workspace.theme
   const agent = resolveWorkspaceTheme(theme).agent
   const running = useLive(state => hasRunningWorkspaceActivity(state.activity, workspace.id))
   const updatedAt =
-    previewQuery.data?.updatedAt ??
-    (workspace.addedAt ? new Date(workspace.addedAt).getTime() : undefined)
+    preview?.updatedAt ?? (workspace.addedAt ? new Date(workspace.addedAt).getTime() : undefined)
+
   const workspaceHref = `/workspace/${workspace.id}`
 
   return (
     <div className="group flex min-w-0 flex-col gap-3">
       <div className="relative">
-        <WorkspacePreview workspaceId={workspace.id} />
+        <WorkspacePreview workspaceId={workspace.id} preview={preview} theme={theme} />
         <Link
           href={workspaceHref}
           aria-label={`Open ${name}`}
           className="absolute inset-0 rounded-2xl outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
         />
-        {previewQuery.data && !workspace.remote && (
+        {preview && !workspace.remote && (
           <Tooltip>
             <TooltipTrigger
               render={
