@@ -412,11 +412,6 @@
         {
           "path": "ui-components/map.tsx",
           "type": "registry:ui"
-        },
-        {
-          "path": "ui-components/map.css",
-          "type": "registry:file",
-          "target": ".moi/ui/map.css"
         }
       ],
       "title": "Map",

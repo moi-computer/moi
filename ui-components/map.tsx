@@ -27,7 +27,7 @@
 
 import type * as MapLibreGL from 'maplibre-gl'
 import type { PopupOptions, MarkerOptions } from 'maplibre-gl'
-import './map.css'
+import 'maplibre-gl/dist/maplibre-gl.css'
 import {
   createContext,
   forwardRef,
@@ -489,7 +489,16 @@ const Map = forwardRef<MapRef, MapProps>(function Map(
 
   return (
     <MapContext.Provider value={contextValue}>
-      <div ref={containerRef} className={cn('relative h-full w-full', className)}>
+      <div
+        ref={containerRef}
+        className={cn(
+          'relative h-full w-full',
+          '[&_.maplibregl-popup-content]:bg-transparent! [&_.maplibregl-popup-content]:p-0! [&_.maplibregl-popup-content]:shadow-none!',
+          '[&_.maplibregl-popup-tip]:hidden!',
+          '[&_.maplibregl-ctrl-attrib]:bg-background! [&_.maplibregl-ctrl-attrib]:text-muted-foreground! [&_.maplibregl-ctrl-attrib_a]:text-inherit!',
+          className
+        )}
+      >
         {(!isLoaded || loading) && <DefaultLoader />}
         {/* SSR-safe: children render only when map is loaded on client */}
         {mapInstance && children}
