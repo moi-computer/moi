@@ -1,4 +1,4 @@
-import { useEffect, useState, type ComponentType } from 'react'
+import { useState, type ComponentType, type PropsWithChildren } from 'react'
 
 import {
   IconBold,
@@ -139,9 +139,9 @@ import {
   MarkerContent,
   MarkerLabel,
   MarkerPopup,
+  MarkerTooltip,
   RouteMarker,
-  RouteProgress,
-  useMap
+  RouteProgress
 } from '@/ui-components/map'
 import {
   Pagination,
@@ -626,39 +626,7 @@ const points: GeoJSON.FeatureCollection<GeoJSON.Point> = {
   }))
 }
 
-// Wait for the first painted frame with data, including the worker-backed layers.
-function MapCamera() {
-  const { map, isLoaded } = useMap()
-  const [zoom, setZoom] = useState<number>()
-  useEffect(() => {
-    if (!map || !isLoaded) return
-    const update = () => setZoom(map.getZoom())
-    map.on('idle', update)
-    map.triggerRepaint()
-    return () => {
-      map.off('idle', update)
-    }
-  }, [map, isLoaded])
-  return (
-    <div className="absolute bottom-2 left-2 flex items-center gap-2 rounded-md bg-background p-1 shadow-sm">
-      <Button
-        size="xs"
-        variant="ghost"
-        disabled={zoom === undefined}
-        onClick={() => map?.flyTo({ center, zoom: 13 })}
-      >
-        Reset view
-      </Button>
-      {zoom !== undefined && (
-        <output aria-label="Map zoom" className="pr-1 text-xs tabular-nums">
-          {zoom.toFixed(1)}
-        </output>
-      )}
-    </div>
-  )
-}
-
-function MapPreview() {
+function MapPreview({ children }: PropsWithChildren) {
   const [example, setExample] = useState<Example>('Places')
   const [progress, setProgress] = useState(0.5)
   return (
@@ -678,12 +646,12 @@ function MapPreview() {
       </div>
       <div className="h-72 overflow-hidden rounded-lg">
         <Map key={example} center={center} zoom={13}>
-          <MapControls />
+          <MapControls position="top-right" showLocate showFullscreen />
           {example === 'Places' &&
             places.map(({ name, point }) => (
               <MapMarker key={name} longitude={point[0]} latitude={point[1]}>
                 <MarkerContent>
-                  <span className="block size-3 rounded-full bg-primary ring-2 ring-background" />
+                  <span className="box-content block size-3 rounded-full border-2 border-background bg-primary shadow-xs" />
                   <MarkerLabel>{name}</MarkerLabel>
                 </MarkerContent>
                 <MarkerPopup closeButton>{name}</MarkerPopup>
@@ -694,6 +662,7 @@ function MapPreview() {
               <RouteProgress color="#2266ad" />
               <RouteMarker at="progress">
                 <MarkerContent />
+                <MarkerTooltip>Route progress</MarkerTooltip>
               </RouteMarker>
             </MapRoute>
           )}
@@ -702,7 +671,7 @@ function MapPreview() {
             <MapGeoJSON data={area} fillPaint={{ 'fill-color': '#34847c', 'fill-opacity': 0.5 }} />
           )}
           {example === 'Clusters' && <MapClusterLayer data={points} clusterMaxZoom={14} />}
-          <MapCamera />
+          {children}
         </Map>
       </div>
       {example === 'Route' && (

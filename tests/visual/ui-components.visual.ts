@@ -21,16 +21,77 @@ type State = {
   shows: (page: Page) => Locator
 }
 
+const settledMap = (page: Page, zoom = 13) =>
+  page.locator(`[data-settled-zoom="${zoom.toFixed(1)}"]`)
+
 const open = (act: State['act'], shows: State['shows']): State => ({ name: 'open', act, shows })
 
 // The states a preview reaches by interaction, captured besides its resting
 // state: overlays opened, and controls switched to their other value.
 const STATES: Record<string, State[]> = {
   map: [
-    ...['Route', 'Arcs', 'Areas'].map(name => ({
+    {
+      name: 'control tooltip',
+      act: async page => {
+        const toggle = page.getByRole('button', { name: /fullscreen/i })
+        const zoomOut = page.getByRole('button', { name: 'Zoom out', exact: true })
+        await toggle.click()
+        await zoomOut.hover()
+        await expect(
+          page.locator(':fullscreen').getByText('Zoom out', { exact: true })
+        ).toBeVisible()
+        await toggle.click()
+        await expect(page.locator(':fullscreen')).not.toBeVisible()
+        await expect(page.getByText('Zoom out', { exact: true })).toHaveCount(0)
+        await zoomOut.hover()
+        await expect(page.getByText('Zoom out', { exact: true })).toBeVisible()
+        await expect(
+          page.locator('[data-slot="map"] [data-slot="tooltip-content"]')
+        ).not.toBeVisible()
+      },
+      shows: page => page.getByText('Zoom out', { exact: true })
+    },
+    {
+      name: 'fullscreen control tooltip',
+      act: async page => {
+        const toggle = page.getByRole('button', { name: /fullscreen/i })
+        const maximize = toggle.locator('.tabler-icon-maximize')
+        const minimize = toggle.locator('.tabler-icon-minimize')
+        await expect(maximize).toBeVisible()
+        await expect(minimize).not.toBeVisible()
+        await toggle.click()
+        await expect(page.locator(':fullscreen')).toBeVisible()
+        await expect(minimize).toBeVisible()
+        await expect(maximize).not.toBeVisible()
+        await page.getByRole('button', { name: 'Zoom in', exact: true }).hover()
+        await expect(page.getByText('Zoom in', { exact: true })).toBeVisible()
+      },
+      shows: page => page.locator(':fullscreen [data-slot="tooltip-content"]')
+    },
+    {
+      name: 'expanded attribution',
+      act: async page => {
+        const credit = page.getByRole('link', { name: 'OpenStreetMap', exact: true })
+        const toggle = page.getByLabel('Toggle attribution')
+        await expect(toggle).toBeVisible()
+        await expect(credit).not.toBeVisible()
+        await toggle.click()
+      },
+      shows: page => page.getByRole('link', { name: 'OpenStreetMap', exact: true })
+    },
+    {
+      name: 'marker tooltip',
+      act: async page => {
+        await page.getByRole('button', { name: 'Route', exact: true }).click()
+        await expect(settledMap(page)).toBeVisible()
+        await page.locator('.maplibregl-marker').hover()
+      },
+      shows: page => page.getByRole('tooltip', { name: 'Route progress' })
+    },
+    ...['Route', 'Arcs', 'Areas', 'Clusters'].map(name => ({
       name: name.toLowerCase(),
       act: (page: Page) => page.getByRole('button', { name, exact: true }).click(),
-      shows: (page: Page) => page.getByLabel('Map zoom')
+      shows: (page: Page) => settledMap(page)
     })),
     open(
       page => page.getByText('City Hall', { exact: true }).click(),
@@ -40,10 +101,13 @@ const STATES: Record<string, State[]> = {
       name: 'expanded cluster',
       act: async page => {
         await page.getByRole('button', { name: 'Clusters' }).click()
-        await expect(page.getByLabel('Map zoom')).toBeVisible()
+        await expect(settledMap(page)).toBeVisible()
+        await expect(settledMap(page).getByText('5', { exact: true })).toBeVisible()
         await page.locator('canvas.maplibregl-canvas').click()
+        await expect(settledMap(page, 14)).toBeVisible()
+        await expect(settledMap(page, 14).getByText('5', { exact: true })).not.toBeVisible()
       },
-      shows: page => page.getByText('14.0', { exact: true })
+      shows: page => settledMap(page, 14)
     }
   ],
   accordion: [
@@ -168,20 +232,65 @@ async function showComponent(page: Page, name: string) {
       route.fulfill({
         json: {
           version: 8,
-          sources: {},
+          sources: {
+            places: {
+              type: 'geojson',
+              data: { type: 'FeatureCollection', features: [] },
+              attribution: '<a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+            }
+          },
           layers: [
-            { id: 'background', type: 'background', paint: { 'background-color': '#e4e9e7' } }
+            { id: 'background', type: 'background', paint: { 'background-color': '#e4e9e7' } },
+            { id: 'places', type: 'circle', source: 'places' }
           ]
         }
       })
     )
   }
   await page.goto(`/#ui/${name}`)
-  if (name === 'map') await expect(page.getByLabel('Map zoom')).toBeVisible()
+  if (name === 'map') await expect(settledMap(page)).toBeVisible()
   await expect(page.locator('main > *').first()).toBeAttached()
 }
 
 describe('UI components', { viewports: { '': { width: 800, height: 600 } } }, () => {
+  test('Map, keyboard marker tooltip', async page => {
+    // The visual runner has no keyboard action. Drive focus and Escape in Chrome.
+    await page.addInitScript(() => {
+      document.addEventListener('DOMContentLoaded', () => {
+        const focus = document.createElement('button')
+        focus.textContent = 'Focus route marker'
+        focus.onclick = () => document.querySelector<HTMLElement>('.maplibregl-marker')?.focus()
+        const escape = document.createElement('button')
+        escape.textContent = 'Press Escape'
+        escape.onmousedown = event => event.preventDefault()
+        escape.onclick = () => {
+          document.activeElement?.dispatchEvent(
+            new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
+          )
+        }
+        document.body.prepend(focus, escape)
+      })
+    })
+    await showComponent(page, 'map')
+    await page.getByRole('button', { name: 'Route', exact: true }).click()
+    await expect(settledMap(page)).toBeVisible()
+
+    await page.getByRole('button', { name: 'Focus route marker' }).click()
+    const marker = page.locator('.maplibregl-marker:focus')
+    const tooltip = page.getByRole('tooltip', { name: 'Route progress' })
+    await expect(marker).toHaveAttribute('tabindex', '0')
+    await expect(tooltip).toBeVisible()
+    await marker.hover()
+    const escape = page.getByRole('button', { name: 'Press Escape' })
+    await escape.hover()
+    await expect(tooltip).toBeVisible()
+    await escape.click()
+    await expect(tooltip).not.toBeVisible()
+    await expect(marker).toBeVisible()
+    await page.getByRole('button', { name: 'Focus route marker' }).remove()
+    await page.getByRole('button', { name: 'Press Escape' }).remove()
+  })
+
   for (const component of components) {
     test(component.title, async page => {
       await showComponent(page, component.name)

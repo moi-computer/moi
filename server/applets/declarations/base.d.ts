@@ -1,6 +1,8 @@
 // Public moi contract, reused internally and installed as `.moi/base.d.ts`.
 // Editor/`tsc` only — the moi bundler needs no declarations.
 
+declare module '*.css' {}
+
 declare module 'moi' {
   export type JsonValue =
     | null
