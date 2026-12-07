@@ -344,20 +344,31 @@ const Map = forwardRef<MapRef, MapProps>(function Map(
         const { props, viewport, resolvedTheme, mapStyles } = initOptionsRef.current
         const initialStyle = resolvedTheme === 'dark' ? mapStyles.dark : mapStyles.light
         currentStyleRef.current = initialStyle
+        const { attributionControl = { compact: true } } = props
 
         // Create the map (no painter means WebGL2 is unavailable)
         const instance = new lib.Map({
           container: containerRef.current,
           style: initialStyle,
           renderWorldCopies: false,
-          attributionControl: {
-            compact: true
-          },
           ...props,
+          attributionControl,
           ...viewport
         })
         if (!instance.painter) throw new lib.GPUInitializationError({}, null)
         map = instance
+
+        // MapLibre normally opens compact attribution when the first source credits arrive.
+        if (attributionControl && attributionControl.compact) {
+          const credits = instance
+            .getContainer()
+            .querySelector<HTMLDetailsElement>('details.maplibregl-ctrl-attrib')
+          if (credits) {
+            credits.classList.add('maplibregl-compact')
+            credits.classList.remove('maplibregl-compact-show')
+            credits.open = false
+          }
+        }
 
         // Track load state
         instance.on('load', () => setIsLoaded(true))
@@ -465,12 +476,17 @@ const Map = forwardRef<MapRef, MapProps>(function Map(
   return (
     <MapContext.Provider value={contextValue}>
       <div
+        data-slot="map"
         ref={containerRef}
         className={cn(
           'relative h-full w-full',
           '[&_.maplibregl-popup-content]:bg-transparent! [&_.maplibregl-popup-content]:p-0! [&_.maplibregl-popup-content]:shadow-none!',
           '[&_.maplibregl-popup-tip]:hidden!',
-          '[&_.maplibregl-ctrl-attrib]:bg-background! [&_.maplibregl-ctrl-attrib]:text-muted-foreground! [&_.maplibregl-ctrl-attrib_a]:text-inherit!',
+          '[&_.maplibregl-ctrl-attrib]:rounded-md [&_.maplibregl-ctrl-attrib]:bg-background [&_.maplibregl-ctrl-attrib]:text-xs [&_.maplibregl-ctrl-attrib]:text-muted-foreground [&_.maplibregl-ctrl-attrib_a]:text-inherit',
+          '[&_.maplibregl-ctrl-attrib.maplibregl-compact]:m-2 [&_.maplibregl-ctrl-attrib.maplibregl-compact]:box-border [&_.maplibregl-ctrl-attrib.maplibregl-compact]:min-h-7 [&_.maplibregl-ctrl-attrib.maplibregl-compact]:min-w-7 [&_.maplibregl-ctrl-attrib.maplibregl-compact]:shadow-xs',
+          '[&_.maplibregl-compact-show]:py-1.5',
+          '[&_.maplibregl-ctrl-attrib-button]:size-7 [&_.maplibregl-ctrl-attrib-button]:rounded-md',
+          '[&_.maplibregl-ctrl-attrib-button:focus-visible]:ring-3 [&_.maplibregl-ctrl-attrib-button:focus-visible]:ring-ring/50 [&_.maplibregl-ctrl-attrib-button:focus:not(:focus-visible)]:shadow-none',
           className
         )}
       >
