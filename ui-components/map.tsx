@@ -23,12 +23,14 @@ import {
   IconPlus,
   IconCurrentLocation,
   IconMaximize,
-  IconNavigation
+  IconMinimize,
+  IconNavigationNorth
 } from '@tabler/icons-react'
 
 import { Button } from './button'
 import { ButtonGroup } from './button-group'
 import { Spinner } from './spinner'
+import { Tooltip, TooltipContent, TooltipTrigger } from './tooltip'
 import { cn } from './utils'
 
 import './map.css'
@@ -879,41 +881,34 @@ const positionClasses = {
   'bottom-right': 'bottom-10 right-2'
 }
 
-function ControlGroup({ children }: { children: React.ReactNode }) {
-  return (
-    <div className="flex flex-col overflow-hidden rounded-md border border-border bg-background shadow-sm [&>button:not(:last-child)]:border-b [&>button:not(:last-child)]:border-border">
-      {children}
-    </div>
-  )
-}
-
-function ControlButton({
-  onClick,
-  label,
-  children,
-  disabled = false
-}: {
+type ControlButtonProps = {
   onClick: () => void
   label: string
-  children: React.ReactNode
+  children: ReactNode
   disabled?: boolean
-}) {
+}
+
+function ControlButton({ onClick, label, children, disabled }: ControlButtonProps) {
   return (
-    <button
-      onClick={onClick}
-      aria-label={label}
-      type="button"
-      className={cn(
-        'flex size-8 items-center justify-center transition-colors',
-        'first:rounded-t-md last:rounded-b-md',
-        'hover:bg-accent',
-        'focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset',
-        'disabled:pointer-events-none disabled:opacity-50'
-      )}
-      disabled={disabled}
-    >
-      {children}
-    </button>
+    <Tooltip>
+      <TooltipTrigger
+        delay={500}
+        disabled={disabled}
+        render={
+          <Button
+            size="icon-sm"
+            variant="outline"
+            className="border-0"
+            onClick={onClick}
+            aria-label={label}
+            disabled={disabled}
+          >
+            {children}
+          </Button>
+        }
+      />
+      <TooltipContent side="left">{label}</TooltipContent>
+    </Tooltip>
   )
 }
 
@@ -971,8 +966,8 @@ function MapControls({
   const handleFullscreen = useCallback(() => {
     const container = map?.getContainer()
     if (!container) return
-    if (document.fullscreenElement) {
-      document.exitFullscreen()
+    if (container.matches(':fullscreen')) {
+      container.ownerDocument.exitFullscreen()
     } else {
       container.requestFullscreen()
     }
@@ -980,50 +975,49 @@ function MapControls({
 
   return (
     <div
-      className={cn('absolute z-10 flex flex-col gap-1.5', positionClasses[position], className)}
+      className={cn(
+        'absolute z-10 flex flex-col gap-1.5 *:shadow-xs',
+        positionClasses[position],
+        className
+      )}
     >
       {showZoom && (
-        <ControlGroup>
+        <ButtonGroup
+          orientation="vertical"
+          aria-label="Map zoom controls"
+          className="rounded-t-md rounded-b-lg [&>button:first-child]:border-b"
+        >
           <ControlButton onClick={handleZoomIn} label="Zoom in">
-            <IconPlus stroke={1.75} className="size-4" />
+            <IconPlus stroke={1.75} />
           </ControlButton>
           <ControlButton onClick={handleZoomOut} label="Zoom out">
-            <IconMinus stroke={1.75} className="size-4" />
+            <IconMinus stroke={1.75} />
           </ControlButton>
-        </ControlGroup>
+        </ButtonGroup>
       )}
-      {showCompass && (
-        <ControlGroup>
-          <CompassButton onClick={handleResetBearing} />
-        </ControlGroup>
-      )}
+      {showCompass && <CompassButton onClick={handleResetBearing} />}
       {showLocate && (
-        <ControlGroup>
-          <ControlButton
-            onClick={handleLocate}
-            label="Find my location"
-            disabled={waitingForLocation}
-          >
-            {waitingForLocation ? (
-              <IconLoader2 stroke={1.75} className="size-4 animate-spin" />
-            ) : (
-              <IconCurrentLocation stroke={1.75} className="size-4" />
-            )}
-          </ControlButton>
-        </ControlGroup>
+        <ControlButton onClick={handleLocate} label="Find me" disabled={waitingForLocation}>
+          {waitingForLocation ? (
+            <Spinner aria-label="Finding your location" />
+          ) : (
+            <IconCurrentLocation stroke={1.75} />
+          )}
+        </ControlButton>
       )}
       {showFullscreen && (
-        <ControlGroup>
-          <ControlButton onClick={handleFullscreen} label="Toggle fullscreen">
-            <IconMaximize stroke={1.75} className="size-4" />
-          </ControlButton>
-        </ControlGroup>
+        <ControlButton onClick={handleFullscreen} label="Toggle fullscreen">
+          <IconMaximize stroke={1.75} className="[[data-slot=map]:fullscreen_&]:hidden" />
+          <IconMinimize stroke={1.75} className="hidden [[data-slot=map]:fullscreen_&]:block" />
+        </ControlButton>
       )}
     </div>
   )
 }
 
-function CompassButton({ onClick }: { onClick: () => void }) {
+type CompassButtonProps = Pick<ControlButtonProps, 'onClick'>
+
+function CompassButton({ onClick }: CompassButtonProps) {
   const { map } = useMap()
   const compassRef = useRef<SVGSVGElement>(null)
 
@@ -1050,12 +1044,7 @@ function CompassButton({ onClick }: { onClick: () => void }) {
 
   return (
     <ControlButton onClick={onClick} label="Reset bearing to north">
-      <svg ref={compassRef} viewBox="0 0 24 24" className="size-5 transform-3d">
-        <path d="M12 2L16 12H12V2Z" className="fill-red-500" />
-        <path d="M12 2L8 12H12V2Z" className="fill-red-300" />
-        <path d="M12 22L16 12H12V22Z" className="fill-muted-foreground/60" />
-        <path d="M12 22L8 12H12V22Z" className="fill-muted-foreground/30" />
-      </svg>
+      <IconNavigationNorth ref={compassRef} stroke={1.75} />
     </ControlButton>
   )
 }
