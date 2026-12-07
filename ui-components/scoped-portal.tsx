@@ -1,6 +1,6 @@
 'use client'
 
-// Preserves the surrounding CSS scope across a portal.
+// Preserves the surrounding applet theme and fullscreen scope across a portal.
 import * as React from 'react'
 
 type ScopedPortalProps = {
@@ -9,17 +9,23 @@ type ScopedPortalProps = {
 } & Record<string, unknown>
 
 function ScopedPortal({ portal: Portal, children, ...props }: ScopedPortalProps) {
-  const [scope, setScope] = React.useState<string | undefined>(undefined)
-  const marker = React.useCallback((node: HTMLElement | null) => {
-    if (node) {
-      setScope(node.closest('[data-applet]')?.getAttribute('data-applet') ?? undefined)
-    }
-  }, [])
+  const [marker, setMarker] = React.useState<HTMLSpanElement | null>(null)
+  const scope = marker?.closest('[data-applet]')?.getAttribute('data-applet')
+  // Base UI reads this stable ref when the overlay mounts.
+  const fullscreenContainer = React.useMemo(
+    () => ({
+      get current() {
+        return marker?.closest(':fullscreen') ?? null
+      }
+    }),
+    [marker]
+  )
+  const { container = fullscreenContainer, ...portalProps } = props
 
   return (
     <>
-      <span hidden ref={marker} />
-      <Portal {...props}>
+      <span hidden ref={setMarker} />
+      <Portal {...portalProps} container={container}>
         <div data-applet={scope} className="contents">
           {children}
         </div>
