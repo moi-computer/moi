@@ -481,9 +481,9 @@ const Map = forwardRef<MapRef, MapProps>(function Map(
         data-slot="map"
         ref={containerRef}
         className={cn(
-          'relative h-full w-full',
-          '[&_.maplibregl-popup-content]:bg-transparent! [&_.maplibregl-popup-content]:p-0! [&_.maplibregl-popup-content]:shadow-none!',
-          '[&_.maplibregl-popup-tip]:hidden!',
+          'relative h-full w-full font-sans',
+          '[&_.maplibregl-popup-content]:bg-transparent [&_.maplibregl-popup-content]:p-0 [&_.maplibregl-popup-content]:shadow-none',
+          '[&_.maplibregl-popup-tip]:hidden',
           '[&_.maplibregl-ctrl-attrib]:rounded-md [&_.maplibregl-ctrl-attrib]:bg-background [&_.maplibregl-ctrl-attrib]:text-xs [&_.maplibregl-ctrl-attrib]:text-muted-foreground [&_.maplibregl-ctrl-attrib_a]:text-inherit',
           '[&_.maplibregl-ctrl-attrib.maplibregl-compact]:m-2 [&_.maplibregl-ctrl-attrib.maplibregl-compact]:box-border [&_.maplibregl-ctrl-attrib.maplibregl-compact]:min-h-7 [&_.maplibregl-ctrl-attrib.maplibregl-compact]:min-w-7 [&_.maplibregl-ctrl-attrib.maplibregl-compact]:shadow-xs',
           '[&_.maplibregl-compact-show]:py-1.5',
