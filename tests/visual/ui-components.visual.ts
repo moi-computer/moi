@@ -1,7 +1,6 @@
 import { join } from 'node:path'
 import { expect, type Locator, type Page, takeSnapshot } from '@uiverify/bun'
 
-import { serveMapLibreWorker } from '@/server/vendor'
 import registry from '@/registry.json' with { type: 'json' }
 
 import { suite } from './fixtures'
@@ -176,14 +175,6 @@ async function showComponent(page: Page, name: string) {
         }
       })
     )
-    page.route('**/vendor/maplibre/**', async route => {
-      const response = serveMapLibreWorker(new Request(route.request().url()))
-      route.fulfill({
-        status: response.status,
-        contentType: 'text/javascript',
-        body: await response.text()
-      })
-    })
   }
   await page.goto(`/#ui/${name}`)
   if (name === 'map') await expect(page.getByLabel('Map zoom')).toBeVisible()

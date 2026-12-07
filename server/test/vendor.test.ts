@@ -5,8 +5,7 @@ import reactDomPkg from 'react-dom/package.json'
 import reactPkg from 'react/package.json'
 
 import pkg from '../../package.json'
-import registry from '../../registry.json'
-import { serveMapLibreWorker, serveVendorEmojibase, serveVendorReact } from '../vendor'
+import { serveVendorEmojibase, serveVendorReact } from '../vendor'
 
 const VERSION = pkg.devDependencies.react
 const VENDOR = join(import.meta.dir, '..', '..', 'client', 'vendor', 'react', VERSION)
@@ -151,23 +150,5 @@ describe('React version is pinned and vendored consistently', () => {
         expect(header, name).toContain(`${spec}@${pinned[pin]} (${mode})`)
       }
     })
-  }
-})
-
-test('serves both matching worker modules for the MapLibre version installed into applets', async () => {
-  const dependency = registry.items
-    .find(item => item.name === 'map')
-    ?.dependencies?.find(spec => spec.startsWith('maplibre-gl@'))
-  const version = dependency?.slice('maplibre-gl@'.length)
-  expect(version).toBe(pkg.devDependencies['maplibre-gl'])
-  for (const name of ['maplibre-gl-worker.mjs', 'maplibre-gl-shared.mjs']) {
-    const res = serveMapLibreWorker(
-      new Request(`http://localhost/vendor/maplibre/${version}/${name}`)
-    )
-    expect(res.status).toBe(200)
-    expect(res.headers.get('Content-Type')).toContain('javascript')
-    expect(await res.text()).toBe(
-      await Bun.file(Bun.resolveSync(`maplibre-gl/dist/${name}`, import.meta.dir)).text()
-    )
   }
 })

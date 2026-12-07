@@ -1,6 +1,6 @@
 # Map
 
-Use a map for places, trips, regions, or groups of nearby points. The default street map loads from OpenFreeMap and follows the light or dark theme. It requires an internet connection and works without an account or API key. Keep attribution visible.
+Use a map for places, trips, regions, or groups of nearby points. The default street map loads from OpenFreeMap and follows the light or dark theme. The browser loads the matching MapLibre worker from UNPKG, including for blank maps. Both services work without an account or API key. Keep attribution visible.
 
 From the workspace root, run `moi ui-components add map --install`. Import from the installed file and give the map a height. This example fits in either a widget or a view.
 
