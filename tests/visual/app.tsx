@@ -7,6 +7,7 @@ import 'blobatar/motion.css'
 import '@/client/index.css'
 
 import { QueryClientProvider } from '@tanstack/react-query'
+import { useEffect } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Router } from 'wouter'
 import { memoryLocation } from 'wouter/memory-location'
@@ -27,6 +28,25 @@ import { setIdentity } from '@/client/features/identity/store'
 import type { Identity } from '@/client/features/identity/types'
 import { UI_COMPONENT_PREVIEWS } from '@/client/features/dev/ui-components/ui-component-previews'
 
+import { useMap } from '@/ui-components/map'
+
+// Wait for MapLibre to finish painting worker-backed layers and camera transitions.
+function MapSnapshotState() {
+  const { map, isLoaded } = useMap()
+  useEffect(() => {
+    if (!map || !isLoaded) return
+    const onIdle = () => {
+      map.getContainer().dataset.settledZoom = map.getZoom().toFixed(1)
+    }
+    map.on('idle', onIdle)
+    map.triggerRepaint()
+    return () => {
+      map.off('idle', onIdle)
+    }
+  }, [map, isLoaded])
+  return null
+}
+
 type VisualWindow = Window & {
   visualCloudHost?: { identity: Identity; members: WorkspaceMembersSnapshot[] }
 }
@@ -43,7 +63,11 @@ if (target.startsWith('ui/')) {
       data-applet="dev:ui-components"
       className="relative isolate flex min-h-dvh items-center justify-center overflow-hidden bg-muted p-10 font-sans text-foreground"
     >
-      {Preview ? <Preview /> : <p>No preview named {JSON.stringify(target)}</p>}
+      {Preview ? (
+        <Preview>{target === 'ui/map' && <MapSnapshotState />}</Preview>
+      ) : (
+        <p>No preview named {JSON.stringify(target)}</p>
+      )}
     </main>
   )
 } else {

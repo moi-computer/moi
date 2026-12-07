@@ -1,33 +1,7 @@
 'use client'
 
-/*
- * mapcn fd8ce8f7581a80376d7a9426364edeed17c99f35
- * MIT License
- *
- * Copyright (c) 2025 Anmoldeep Singh
- *
- * Permission is hereby granted, free of charge, to any person obtaining a copy
- * of this software and associated documentation files (the "Software"), to deal
- * in the Software without restriction, including without limitation the rights
- * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
- * copies of the Software, and to permit persons to whom the Software is
- * furnished to do so, subject to the following conditions:
- *
- * The above copyright notice and this permission notice shall be included in all
- * copies or substantial portions of the Software.
- *
- * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
- * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
- * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
- * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
- * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
- * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
- * SOFTWARE.
- */
-
 import type * as MapLibreGL from 'maplibre-gl'
 import type { PopupOptions, MarkerOptions } from 'maplibre-gl'
-import 'maplibre-gl/dist/maplibre-gl.css'
 import {
   createContext,
   forwardRef,
@@ -49,10 +23,15 @@ import {
   IconPlus,
   IconCurrentLocation,
   IconMaximize,
-  IconLoader2
+  IconNavigation
 } from '@tabler/icons-react'
 
+import { Button } from './button'
+import { ButtonGroup } from './button-group'
+import { Spinner } from './spinner'
 import { cn } from './utils'
+
+import './map.css'
 
 type MapLibreModule = typeof MapLibreGL
 
@@ -279,11 +258,7 @@ type MapProps = {
 function DefaultLoader() {
   return (
     <div className="absolute inset-0 z-10 flex items-center justify-center bg-background/50">
-      <div className="flex gap-1">
-        <span className="size-1.5 animate-pulse rounded-full bg-muted-foreground/60" />
-        <span className="size-1.5 animate-pulse rounded-full bg-muted-foreground/60 [animation-delay:150ms]" />
-        <span className="size-1.5 animate-pulse rounded-full bg-muted-foreground/60 [animation-delay:300ms]" />
-      </div>
+      <Spinner aria-label="Loading map" />
     </div>
   )
 }
@@ -388,7 +363,6 @@ const Map = forwardRef<MapRef, MapProps>(function Map(
         instance.on('load', () => setIsLoaded(true))
         instance.on('style.load', () => {
           styleSwapInFlightRef.current = false
-          setPendingStyle(null)
           setIsStyleLoaded(true)
         })
         // Skip viewport changes triggered by internal updates
@@ -464,6 +438,7 @@ const Map = forwardRef<MapRef, MapProps>(function Map(
   useEffect(() => {
     if (!mapInstance || !pendingStyle) return
 
+    setPendingStyle(null)
     styleSwapInFlightRef.current = true
     // Full reload (no diff) so `style.load` fires deterministically. A
     // successful diff would never fire it, leaving isStyleLoaded stuck false.
@@ -661,7 +636,7 @@ function MapMarker({
 }
 
 type MarkerContentProps = {
-  /** Custom marker content. Defaults to a blue dot if not provided */
+  /** Custom marker content. Defaults to a dot if not provided */
   children?: ReactNode
   /** Additional CSS classes for the marker container */
   className?: string
