@@ -93,12 +93,6 @@ export async function buildPackage(): Promise<void> {
     external: ['react', 'react-dom', 'react/jsx-runtime'],
     plugins: [noticesPlugin(packages)]
   })
-  const mapLibreRoot = dirname(Bun.resolveSync('maplibre-gl/package.json', root))
-  packages.add(mapLibreRoot)
-  await mkdir(join(outdir, 'assets', 'maplibre'), { recursive: true })
-  for (const name of ['maplibre-gl-worker.mjs', 'maplibre-gl-shared.mjs']) {
-    await copyFile(join(mapLibreRoot, 'dist', name), join(outdir, 'assets', 'maplibre', name))
-  }
   const styles = {
     'shadcn.css': Bun.resolveSync('shadcn/tailwind.css', root),
     'tw-animate.css': join(

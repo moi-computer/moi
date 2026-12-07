@@ -62,7 +62,9 @@ function loadMapLibre() {
   maplibrePromise ??= import('maplibre-gl')
     .then(lib => {
       if (!lib.getWorkerUrl()) {
-        lib.setWorkerUrl(`/vendor/maplibre/${lib.getVersion()}/maplibre-gl-worker.mjs`)
+        lib.setWorkerUrl(
+          `https://unpkg.com/maplibre-gl@${lib.getVersion()}/dist/maplibre-gl-worker.mjs`
+        )
       }
       return lib
     })

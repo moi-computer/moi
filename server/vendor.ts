@@ -13,9 +13,7 @@
 // resolves in a global install too.
 import { join } from 'node:path'
 
-import { version as mapLibreVersion } from 'maplibre-gl/package.json'
-
-import { isBundled, packagePath } from './package-paths'
+import { packagePath } from './package-paths'
 
 const VENDOR_DIR = packagePath('client', 'vendor', 'react')
 const EMOJIBASE_DIR = packagePath('client', 'vendor', 'emojibase')
@@ -62,28 +60,6 @@ export async function serveVendorEmojibase(req: Request): Promise<Response> {
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
       'Cache-Control': 'public, max-age=3600'
-    }
-  })
-}
-
-// MapLibre's module worker imports the shared module by its sibling filename.
-export function serveMapLibreWorker(req: Request): Response {
-  const prefix = `/vendor/maplibre/${mapLibreVersion}/`
-  const pathname = new URL(req.url).pathname
-  const name = pathname.slice(prefix.length)
-  if (
-    !pathname.startsWith(prefix) ||
-    !['maplibre-gl-worker.mjs', 'maplibre-gl-shared.mjs'].includes(name)
-  ) {
-    return new Response('Not found', { status: 404 })
-  }
-  const path = isBundled
-    ? packagePath('runtime', 'assets', 'maplibre', name)
-    : Bun.resolveSync(`maplibre-gl/dist/${name}`, import.meta.dir)
-  return new Response(Bun.file(path), {
-    headers: {
-      'Content-Type': 'text/javascript',
-      'Cache-Control': 'public, max-age=31536000, immutable'
     }
   })
 }
