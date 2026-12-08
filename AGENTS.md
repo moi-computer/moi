@@ -86,14 +86,7 @@ For OpenClaw protocol details and replay-test conventions, see `server/harness/o
 
 ## Live agents on Capy machines
 
-Capy machines for this project have Claude Code and Codex installed and pointed at the Vercel AI Gateway through a shared `AI_GATEWAY_API_KEY`. The dev server started by Capy's Setup exports the Claude Code gateway variables (default model `anthropic/claude-sonnet-5.5`); Codex reads `~/.codex/config.toml` (default model `openai/gpt-6.2-sol`).
-
-Every live turn spends real money from a capped key. Even a one-word Claude Code reply costs about $0.04 because of the system prompt.
-
-- Prefer unit tests, replay fixtures, and visual tests. Send a live message only when the change cannot be verified without a real harness response.
-- Keep live checks to a few short turns, and keep the default model unless the task is about a specific model.
-- Never print, log, or commit the key, and never write it to a file.
-- If the key is missing, the harness shows as signed out. Report that instead of trying other credentials.
+In the Capy dev environment Codex and Claude Code are available, but their configs are modified so requests go through the Vercel AI Gateway.
 
 ## Session Storage Notes
 
