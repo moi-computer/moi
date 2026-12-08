@@ -99,10 +99,7 @@ export function HarnessLoginPanel({
     <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col items-center justify-center p-6 text-center">
       <img src={harnessIcon[harness]} alt="" className="mb-4 size-10" />
       <h1 className="text-center text-xl font-medium">Set up {name}</h1>
-      <section
-        className={cn('flex w-full flex-col items-center', !pending?.userCode && 'max-w-xs')}
-        aria-label={name}
-      >
+      <section className="flex w-full max-w-xs flex-col items-center" aria-label={name}>
         {renderContent()}
         {failure && (
           <p role="alert" className="mt-6 text-sm text-destructive">
@@ -164,7 +161,7 @@ function PendingLoginState({
 
   if (showCodeForm) {
     return (
-      <LoginSteps count={2} className="mt-6">
+      <LoginSteps className="mt-6">
         <LoginStep number={1}>
           <p>Log in to {name} to get your authorization code</p>
           <a

@@ -42,7 +42,7 @@ function render(
 }
 const signedOut = { status: 'login-required', reason: 'Sign in' } as const
 
-test('cloud Codex explains the setting and displays a code to enter on the provider page', () => {
+test('cloud Codex shows only the copy-code and provider sign-in steps', () => {
   const html = render('codex', 'cloud', {
     availability: signedOut,
     login: {
@@ -52,11 +52,10 @@ test('cloud Codex explains the setting and displays a code to enter on the provi
       userCode: 'ABCD-1234'
     }
   })
-  expect(html).toContain('Enable device code sign-in for Codex')
-  expect(html).toContain(
-    'href="https://chatgpt.com/settings/security#security-device-code-sign-in"'
-  )
-  expect(html).toContain('https://auth.openai.com/codex/device')
+  expect((html.match(/<li /g) ?? []).length).toBe(2)
+  expect(html).not.toContain('https://chatgpt.com/settings/security')
+  expect(html).toContain('href="https://auth.openai.com/codex/device"')
+  expect(html).toContain('Open ChatGPT')
   expect(html).toContain('ABCD-1234')
   expect(html).not.toContain('Cancel sign-in')
   expect(html).toContain('Copy code')

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 
-import { IconChevronRight, IconCopy, IconCheck } from '@tabler/icons-react'
+import { IconCopy, IconCheck } from '@tabler/icons-react'
 
 import { buttonVariants } from '@/client/components/ui/button'
 import { LoginSteps, LoginStep } from './login-steps'
@@ -29,21 +29,8 @@ export function DeviceLoginSteps({ code, url, className }: DeviceLoginStepsProps
   }
 
   return (
-    <LoginSteps count={3} className={className}>
+    <LoginSteps className={className}>
       <LoginStep number={1}>
-        <p>Enable device code sign-in for Codex in ChatGPT settings</p>
-        <a
-          href="https://chatgpt.com/settings/security#security-device-code-sign-in"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex h-8 flex-wrap items-center gap-1 font-semibold focus-visible:ring-3 focus-visible:ring-ring/50"
-        >
-          Settings
-          <IconChevronRight size={16} stroke={2} aria-hidden="true" />
-          Security and login
-        </a>
-      </LoginStep>
-      <LoginStep number={2}>
         <p>Copy the one-time device code provided below</p>
         <div className="flex h-8 items-center gap-2 rounded-lg border border-input bg-accent pr-2 pl-3">
           <code className="cursor-text text-sm font-medium select-text">{code}</code>
@@ -72,7 +59,7 @@ export function DeviceLoginSteps({ code, url, className }: DeviceLoginStepsProps
           </button>
         </div>
       </LoginStep>
-      <LoginStep number={3}>
+      <LoginStep number={2}>
         <p>Log in to ChatGPT, paste the code, then come back to Moi</p>
         <a href={url} target="_blank" rel="noopener noreferrer" className={buttonVariants()}>
           Open ChatGPT

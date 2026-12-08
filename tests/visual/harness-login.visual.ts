@@ -17,8 +17,9 @@ for (const type of ['claude-code', 'codex'] as const) {
         await expect(page.getByRole('button', { name: 'Continue' })).toBeDisabled()
       } else {
         await expect(page.getByRole('button', { name: 'Copy code' })).toBeVisible()
+        await expect(page.getByRole('link', { name: 'Open ChatGPT' })).toBeVisible()
       }
-      await expect(page.getByRole('listitem')).toHaveCount(type === 'claude-code' ? 2 : 3)
+      await expect(page.getByRole('listitem')).toHaveCount(2)
     },
     {
       viewports: { desktop: { width: 1280, height: 800 }, mobile: { width: 390, height: 844 } },
