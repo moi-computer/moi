@@ -84,6 +84,10 @@ To drive the app in a browser inside Claude Code on the web, use the vendored **
 
 For OpenClaw protocol details and replay-test conventions, see `server/harness/openclaw/NOTES.md`. The old sandbox setup guide is no longer included; verify the installed OpenClaw runtime and gateway configuration before attempting a live test.
 
+## Live agents on Capy machines
+
+In the Capy dev environment Codex and Claude Code are available, but their configs are modified so requests go through the Vercel AI Gateway.
+
 ## Session Storage Notes
 
 Claude Code stores sessions as `.jsonl` files under:
