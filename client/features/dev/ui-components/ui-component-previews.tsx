@@ -129,6 +129,7 @@ import { Input } from '@/ui-components/input'
 import { Kbd, KbdGroup } from '@/ui-components/kbd'
 import { Label } from '@/ui-components/label'
 import {
+  DefaultMarkerIcon,
   Map,
   MapArc,
   MapClusterLayer,
@@ -651,7 +652,7 @@ function MapPreview({ children }: PropsWithChildren) {
             places.map(({ name, point }) => (
               <MapMarker key={name} longitude={point[0]} latitude={point[1]}>
                 <MarkerContent>
-                  <span className="box-content block size-3 rounded-full border-2 border-background bg-primary shadow-xs" />
+                  <DefaultMarkerIcon />
                   <MarkerLabel>{name}</MarkerLabel>
                 </MarkerContent>
                 <MarkerPopup closeButton>{name}</MarkerPopup>
