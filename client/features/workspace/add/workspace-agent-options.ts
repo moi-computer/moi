@@ -1,13 +1,13 @@
-import { harnessDescription } from '@/client/features/harness/harness-presentation'
+import { harnessDescription } from '@/client/lib/harness-presentation'
 import { HARNESS_INSTRUCTIONS } from '@/lib/harness-instructions'
-import type { HarnessStatuses, HarnessType } from '@/lib/types'
-import { HARNESS_ORDER } from '@/lib/harness-types'
+import type { BuiltinHarnessType, HarnessStatuses, HarnessType } from '@/lib/types'
+import { HARNESS_ORDER, isAcpHarness, orderHarnesses } from '@/lib/harness-types'
 
 type WorkspaceAgentConfig = {
   importOnly: boolean
 }
 
-const workspaceAgents: Record<HarnessType, WorkspaceAgentConfig> = {
+const workspaceAgents: Record<BuiltinHarnessType, WorkspaceAgentConfig> = {
   'claude-code': { importOnly: false },
   codex: { importOnly: false },
   openclaw: { importOnly: true },
@@ -23,10 +23,13 @@ export function getWorkspaceAgentOptions(
 ): WorkspaceAgentOption[] {
   if (!statuses) return []
   const installed = (harness: HarnessType) => {
-    const availability = statuses[harness].availability
-    return availability.status !== 'unavailable' || availability.code !== 'not-installed'
+    const availability = statuses[harness]?.availability
+    return (
+      !!availability &&
+      (availability.status !== 'unavailable' || availability.code !== 'not-installed')
+    )
   }
-  return HARNESS_ORDER.filter(
+  const builtins = HARNESS_ORDER.filter(
     harness => installed(harness) || !workspaceAgents[harness].importOnly
   ).map(harness => {
     const config = workspaceAgents[harness]
@@ -35,12 +38,26 @@ export function getWorkspaceAgentOptions(
       !installed(harness) || (config.importOnly && !detectedHarnesses.includes(harness))
     return {
       harness,
-      description: harnessDescription[harness],
+      description: harnessDescription(harness),
       disabled,
       disabledReason: disabled ? instruction.reason : undefined,
       disabledCommand: disabled ? instruction.command : undefined
     }
   })
+  // ACP agents are the user's own list, so each one shows, with the reason it
+  // cannot run when its command is missing.
+  const acp = orderHarnesses(Object.keys(statuses).filter(isAcpHarness)).map(harness => {
+    const availability = statuses[harness]?.availability
+    const disabled = !installed(harness)
+    return {
+      harness,
+      description: harnessDescription(harness),
+      disabled,
+      disabledReason:
+        disabled && availability?.status === 'unavailable' ? availability.reason : undefined
+    }
+  })
+  return [...builtins, ...acp]
 }
 
 export function resolveWorkspaceHarnessSelection(
@@ -53,11 +70,10 @@ export function resolveWorkspaceHarnessSelection(
   if (selectedHarness && selectable.includes(selectedHarness)) return selectedHarness
 
   const connected = selectable.filter(
-    harness => statuses?.[harness].availability.status === 'available'
+    harness => statuses?.[harness]?.availability.status === 'available'
   )
   const candidates = connected.length ? connected : selectable
   return (
-    detectedHarnesses.find(harness => candidates.includes(harness)) ??
-    HARNESS_ORDER.find(harness => candidates.includes(harness))
+    detectedHarnesses.find(harness => candidates.includes(harness)) ?? orderHarnesses(candidates)[0]
   )
 }

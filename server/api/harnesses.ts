@@ -5,7 +5,9 @@ import type { HarnessType } from '@/lib/types'
 import { loginShellPath } from '../harness/shell-path'
 import { installHarness } from '../harness/install'
 import { harnessStore } from '../harness/auth'
-import { allHarnesses, harnessFor, isHarnessType } from '../harness/registry'
+import { isAcpHarness } from '@/lib/harness-types'
+
+import { acpAgentFor, allHarnesses, harnessFor, isHarnessType } from '../harness/registry'
 
 export const harnesses = new Hono<{ Variables: { harnessType: HarnessType } }>()
 
@@ -14,13 +16,23 @@ harnesses.get('/status', async c => {
   const fresh = c.req.query('refresh') === 'true'
   if (fresh) await loginShellPath({ refresh: true })
   const statuses = await Promise.all(
-    allHarnesses().map(async ({ id }) => [
-      id,
-      {
-        availability: await harnessStore.getAvailability(id, fresh),
-        login: harnessStore.getLogin(id)
-      }
-    ])
+    allHarnesses().map(async ({ id }) => {
+      const agent = isAcpHarness(id) ? acpAgentFor(id) : undefined
+      return [
+        id,
+        {
+          availability: await harnessStore.getAvailability(id, fresh),
+          login: harnessStore.getLogin(id),
+          ...(agent && {
+            agent: {
+              name: agent.name,
+              ...(agent.description && { description: agent.description }),
+              ...(agent.icon && { icon: agent.icon })
+            }
+          })
+        }
+      ]
+    })
   )
   return c.json(Object.fromEntries(statuses))
 })

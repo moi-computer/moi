@@ -10,7 +10,7 @@ import type { DetectedAgent } from '../../harness/detect'
 import {
   agentBindingFor,
   detectHarness,
-  HARNESS_TYPES,
+  harnessNames,
   harnessLabel,
   isHarnessName
 } from '../../harness/detect'
@@ -42,7 +42,7 @@ async function resolveInitHarness(
     const value = requested.trim()
     if (!isHarnessName(value)) {
       console.error('\n' + pc.red('✗') + ' Unknown harness: ' + pc.bold(requested))
-      console.error(pc.dim('  Valid values: ' + HARNESS_TYPES.join(', ')) + '\n')
+      console.error(pc.dim('  Valid values: ' + harnessNames().join(', ')) + '\n')
       process.exit(1)
     }
     // An explicit choice still picks up the agent binding when the provider
@@ -55,13 +55,13 @@ async function resolveInitHarness(
         '\n' +
           pc.yellow('⚠') +
           ' No ' +
-          harnessLabel[value] +
+          harnessLabel(value) +
           ' ' +
           noun +
           ' found at this path — registering without one.\n' +
           pc.dim('  Run ') +
           pc.bold('moi ' + value + ' init') +
-          pc.dim(' to bind it once ' + harnessLabel[value] + ' can see the workspace.')
+          pc.dim(' to bind it once ' + harnessLabel(value) + ' can see the workspace.')
       )
     }
     return { harness: value, agent }
@@ -75,7 +75,7 @@ async function resolveInitHarness(
   if (known) {
     const harness = known.harness ?? 'claude-code'
     console.log(
-      '\n' + pc.dim('  Already registered — initializing for ') + pc.bold(harnessLabel[harness])
+      '\n' + pc.dim('  Already registered — initializing for ') + pc.bold(harnessLabel(harness))
     )
     return {
       harness,
@@ -98,7 +98,7 @@ async function resolveInitHarness(
         ' Detected ' +
         detected.reason +
         ' — initializing for ' +
-        pc.bold(harnessLabel[detected.harness]) +
+        pc.bold(harnessLabel(detected.harness)) +
         '.'
     )
     return { harness: detected.harness, agent: detected.agent ?? null }
@@ -111,7 +111,7 @@ async function resolveInitHarness(
   console.error('  Pick one:\n')
   console.error(
     keyValue(
-      HARNESS_TYPES.map(t => [pc.bold('moi init --harness=' + t), harnessLabel[t]]),
+      harnessNames().map(t => [pc.bold('moi init --harness=' + t), harnessLabel(t)]),
       '    '
     )
   )
@@ -134,7 +134,7 @@ export const init = defineCommand({
     },
     harness: {
       type: 'string',
-      description: 'Agent harness: ' + HARNESS_TYPES.join(', ') + ' (default: auto-detect)'
+      description: 'Agent harness: ' + harnessNames().join(', ') + ' (default: auto-detect)'
     },
     web: {
       type: 'boolean',

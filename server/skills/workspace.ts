@@ -1,6 +1,7 @@
 import { lstat, mkdir, mkdtemp, readlink, realpath, rename, rm, symlink } from 'node:fs/promises'
 import { dirname, join, relative, resolve } from 'node:path'
 
+import { isAcpHarness } from '@/lib/harness-types'
 import type { HarnessType } from '@/lib/types'
 
 import { installBundledSkill, installBundledSkills, matchesBundledSkill } from './template'
@@ -9,8 +10,14 @@ import { withSkillLock } from './lock'
 
 const SKILL_NAME = 'moi-workspace'
 
+// ACP agents from the agent list read `.agents/skills` like Codex.
 export function usesSharedWorkspaceSkill(harness?: HarnessType): boolean {
-  return harness === undefined || harness === 'claude-code' || harness === 'codex'
+  return (
+    harness === undefined ||
+    harness === 'claude-code' ||
+    harness === 'codex' ||
+    isAcpHarness(harness)
+  )
 }
 
 async function entryAt(path: string) {

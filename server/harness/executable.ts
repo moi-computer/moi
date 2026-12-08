@@ -4,7 +4,10 @@ import { homedir } from 'node:os'
 import { delimiter, join, resolve } from 'node:path'
 
 import { harnessInstructionMessage } from '@/lib/harness-instructions'
-import type { HarnessAvailability, HarnessInstallations, HarnessType } from '@/lib/types'
+import { acpHarness } from '@/lib/harness-types'
+import type { BuiltinHarnessType, HarnessAvailability, HarnessInstallations } from '@/lib/types'
+
+import { listAcpAgents } from './acp/agents'
 
 import { cachedLoginShellPath, loginShellPath, mergeSearchPaths } from './shell-path'
 
@@ -18,7 +21,7 @@ type ExecutableConfig = {
   fallbackPaths?: readonly string[]
 }
 
-const executableConfig: Record<HarnessType, ExecutableConfig> = {
+const executableConfig: Record<BuiltinHarnessType, ExecutableConfig> = {
   'claude-code': {
     command: 'claude',
     fallbackPaths: [
@@ -77,27 +80,39 @@ export function firstExecutable(paths: readonly string[]): string | null {
 
 // `path` is a test seam: when given, only that PATH is searched — no
 // login-shell merge, no bundle fallbacks.
-export function findHarnessExecutable(harness: HarnessType, path?: string): string | null {
+export function findHarnessExecutable(harness: BuiltinHarnessType, path?: string): string | null {
   const config = executableConfig[harness]
+  return findCommand(config.command, config.fallbackPaths, path)
+}
+
+// Resolve a command name (or path) through the login-shell PATH, then the
+// fallback locations. Also used for ACP agents, whose command comes from config.
+export function findCommand(
+  command: string,
+  fallbackPaths: readonly string[] = [],
+  path?: string
+): string | null {
   // bun run adds our dependency commands to PATH; those are not user installs.
   const searchPath = (path ?? mergeSearchPaths(cachedLoginShellPath(), process.env.PATH))
     .split(delimiter)
     .filter(directory => directory && resolve(directory) !== MOI_BIN_DIR)
     .join(delimiter)
-  const executable = Bun.which(config.command, { PATH: searchPath })
-  return path !== undefined
-    ? executable
-    : (executable ?? firstExecutable(config.fallbackPaths ?? []))
+  const executable = Bun.which(command, { PATH: searchPath })
+  return path !== undefined ? executable : (executable ?? firstExecutable(fallbackPaths))
 }
 
-export function requireHarnessExecutable(harness: HarnessType, path?: string): string {
+export function harnessUnavailableReason(harness: BuiltinHarnessType): string {
+  return executableConfig[harness].unavailableReason
+}
+
+export function requireHarnessExecutable(harness: BuiltinHarnessType, path?: string): string {
   const executable = findHarnessExecutable(harness, path)
   if (!executable) throw new Error(executableConfig[harness].unavailableReason)
   return executable
 }
 
 export async function pathHarnessAvailability(
-  harness: HarnessType,
+  harness: BuiltinHarnessType,
   path?: string
 ): Promise<HarnessAvailability> {
   // Availability is asked per request (and long after startup), but await the
@@ -121,6 +136,12 @@ export async function detectInstalledHarnesses(path?: string): Promise<HarnessIn
     'claude-code': Boolean(findHarnessExecutable('claude-code', path)),
     codex: Boolean(findHarnessExecutable('codex', path)),
     openclaw: Boolean(findHarnessExecutable('openclaw', path)),
-    hermes: Boolean(findHarnessExecutable('hermes', path))
+    hermes: Boolean(findHarnessExecutable('hermes', path)),
+    ...Object.fromEntries(
+      listAcpAgents().map(agent => [
+        acpHarness(agent.id),
+        Boolean(findCommand(agent.command, [], path))
+      ])
+    )
   }
 }

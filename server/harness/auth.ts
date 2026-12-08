@@ -1,6 +1,7 @@
 import { pathHarnessAvailability } from './executable'
 // Login is global per harness. Workspace readiness is checked independently
 // using each workspace’s environment.
+import { isAcpHarness } from '@/lib/harness-types'
 import type { HarnessLoginState, HarnessAvailability, HarnessLogin, HarnessType } from '@/lib/types'
 
 import { publishEvent } from '../events'
@@ -258,7 +259,13 @@ export const harnessStore = createHarnessStore({
     if (typeof context !== 'string') {
       return (await harness.availability?.(context)) ?? { status: 'available' }
     }
-    if (!harness.authStatus) return pathHarnessAvailability(harness.id)
+    if (!harness.authStatus) {
+      // ACP agents from the agent list have no fixed executable entry; their
+      // availability is the configured command's.
+      return isAcpHarness(harness.id)
+        ? ((await harness.availability?.()) ?? { status: 'available' })
+        : pathHarnessAvailability(harness.id)
+    }
     const runtime = await harness.availability?.()
     if (runtime && runtime.status !== 'available') return runtime
     return harness.authStatus()

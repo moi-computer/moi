@@ -1,8 +1,48 @@
-import { expect, test } from 'bun:test'
-import { harnessFor } from './registry'
+import { afterEach, expect, test } from 'bun:test'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { allHarnesses, harnessFor, isHarnessType } from './registry'
+import { acpAgentsPath, setAcpAgentsPath } from './acp/agents'
 import { runClaudeAction } from './claude-code/run-action'
 import { runCodexAction } from './codex/run-action'
 import { z } from 'zod'
+
+const defaultAgentsPath = acpAgentsPath()
+afterEach(() => setAcpAgentsPath(defaultAgentsPath))
+
+test('ACP agents from the agent list register as acp:<id> harnesses', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'acp-agents-'))
+  try {
+    setAcpAgentsPath(join(dir, 'acp-agents.json'))
+    await writeFile(
+      acpAgentsPath(),
+      JSON.stringify({
+        agents: [
+          { id: 'sh-agent', name: 'Shell agent', command: 'sh', args: ['-c', 'true'] },
+          { id: 'gone', command: 'moi-test-command-that-does-not-exist' },
+          { id: 'Bad Id', command: 'sh' }
+        ]
+      })
+    )
+
+    expect(isHarnessType('acp:sh-agent')).toBe(true)
+    expect(isHarnessType('acp:Bad Id')).toBe(false)
+    expect(isHarnessType('acp:unknown')).toBe(false)
+    expect(allHarnesses().map(h => h.id)).toEqual(
+      expect.arrayContaining(['claude-code', 'acp:sh-agent', 'acp:gone'])
+    )
+    expect(await harnessFor('acp:sh-agent').availability!()).toEqual({ status: 'available' })
+    expect(await harnessFor('acp:gone').availability!()).toMatchObject({
+      status: 'unavailable',
+      code: 'not-installed'
+    })
+    // A workspace whose agent left the list keeps its id and says it cannot run.
+    expect(harnessFor('acp:unknown').id).toBe('acp:unknown')
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
 
 test('only Claude and Codex expose ephemeral actions through the registry', () => {
   expect(harnessFor('claude-code').runAction).toBe(runClaudeAction)

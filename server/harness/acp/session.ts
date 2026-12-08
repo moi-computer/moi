@@ -43,6 +43,7 @@ import {
   type AcpModelState,
   type AcpNewSessionResult,
   type AcpPromptBlock,
+  acpModelState,
   type ContentChunk,
   type PromptResponse,
   type SessionUpdate,
@@ -68,7 +69,8 @@ export type AcpProviderConfig = {
   // Session mode that disables approval prompts, matching moi's
   // bypass-permissions trust model. Applied to every new and resumed session.
   noPromptModeId?: string
-  // Does the backend send images as base64 content blocks?
+  // Does the backend take images as base64 content blocks? Unset reads the
+  // agent's `promptCapabilities.image` from initialize.
   supportsImages?: boolean
   // How the backend's model state becomes picker rows. ACP says nothing about
   // how `name`/`description` are formatted, so a backend that packs extra
@@ -120,6 +122,9 @@ type SessionRecord = {
   // no-op there.
   toolCallSeq: Map<string, number>
   model?: string
+  // Config option id for model switches (`session/set_config_option`). Unset
+  // falls back to the pre-1.0 `session/set_model`.
+  modelConfigId?: string
   queue: QueuedSend[]
   unsubscribe?: () => void
 }
@@ -376,6 +381,7 @@ function createRecord(input: {
   client: AcpClient
   config: AcpProviderConfig
   model?: string
+  modelConfigId?: string
 }): SessionRecord {
   const rec: SessionRecord = {
     workspaceId: input.workspaceId,
@@ -392,6 +398,7 @@ function createRecord(input: {
     openToolCalls: new Set(),
     toolCallSeq: new Map(),
     model: input.model,
+    modelConfigId: input.modelConfigId,
     queue: []
   }
   rec.unsubscribe = input.client.onNotification((method, params) =>
@@ -426,11 +433,17 @@ async function resumeSession(
   // so flag the record as replaying to suppress previews and title events.
   rec.replaying = true
   try {
-    await client.rpc('session/load', {
+    const loaded = await client.rpc<AcpNewSessionResult | null>('session/load', {
       sessionId: input.sessionId,
       cwd: input.workspacePath,
       mcpServers: []
     })
+    const state = acpModelState(loaded)
+    if (state?.configId) rec.modelConfigId = state.configId
+    if (state?.currentModelId) {
+      rec.model = state.currentModelId
+      rec.acc.setModel(state.currentModelId)
+    }
   } catch (err) {
     // The record is already registered, and a live record makes every later
     // send skip `session/load` and prompt a session this process never
@@ -568,14 +581,15 @@ export async function sendAcpMessage(
     context?: MoiContext
   }
 ): Promise<void> {
-  if (config.supportsImages === false) {
+  const images = config.supportsImages ?? (await agentTakesImages(config, input))
+  if (!images) {
     await materializeAttachmentPaths(input.workspaceId, input.attachments)
   }
   const prepared = prepareAttachmentMessage(
     input.workspaceId,
     input.content,
     input.attachments,
-    config.supportsImages !== false
+    images
   )
   if (!prepared.text) return
   const blocks = buildPrompt(prepared)
@@ -603,9 +617,10 @@ export async function sendAcpMessage(
       })
       // A real session start carries the same model state the picker would
       // otherwise open a throwaway session for — keep the cache current.
-      cacheAcpModelState(input.workspacePath, created.models, fingerprint)
+      const modelState = acpModelState(created)
+      cacheAcpModelState(input.workspacePath, modelState, fingerprint)
       const realId = created.sessionId
-      const model = input.model ?? created.models?.currentModelId
+      const model = input.model ?? modelState?.currentModelId
       if (realId !== input.sessionId) {
         aliases.set(recKey(input.workspaceId, input.sessionId), realId)
         await renameSessionReferences(
@@ -621,7 +636,8 @@ export async function sendAcpMessage(
         sessionId: realId,
         client,
         config,
-        model
+        model,
+        modelConfigId: modelState?.configId
       })
       await applyNoPromptMode(client, config, realId)
       if (input.model) await setSessionModel(config, rec, client, input.model)
@@ -684,6 +700,17 @@ export async function sendAcpMessage(
   await runPrompt(config, rec, blocks)
 }
 
+// Starting the agent fails again inside the send, where the error reaches the
+// chat, so a failure here only picks the image default.
+async function agentTakesImages(config: AcpProviderConfig, ctx: AcpSpawnContext): Promise<boolean> {
+  try {
+    const client = await getAcpClient(await config.spawn(ctx))
+    return client.initializeResult?.agentCapabilities?.promptCapabilities?.image === true
+  } catch {
+    return true
+  }
+}
+
 // Model switches rebuild the agent on some backends; providers that need a
 // post-switch fixup (e.g. re-registering MCP servers) do it in their own
 // folder by wrapping this.
@@ -694,7 +721,15 @@ async function setSessionModel(
   modelId: string
 ): Promise<void> {
   try {
-    await client.rpc('session/set_model', { sessionId: rec.sessionId, modelId })
+    if (rec.modelConfigId) {
+      await client.rpc('session/set_config_option', {
+        sessionId: rec.sessionId,
+        configId: rec.modelConfigId,
+        value: modelId
+      })
+    } else {
+      await client.rpc('session/set_model', { sessionId: rec.sessionId, modelId })
+    }
     rec.model = modelId
     rec.acc.setModel(modelId)
   } catch (err) {

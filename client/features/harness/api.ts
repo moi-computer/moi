@@ -1,6 +1,7 @@
 import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { jsonRequest, requestJson, requestVoid } from '@/client/api/http'
 import type { HarnessStatuses, HarnessLogin, HarnessType } from '@/lib/types'
+import { rememberAcpAgents } from '@/client/lib/harness-presentation'
 
 export function startHarnessLogin(harness: HarnessType): Promise<HarnessLogin> {
   return requestJson(
@@ -16,13 +17,14 @@ export type { HarnessStatus } from '@/lib/types'
 
 const harnessStatusOptions = queryOptions({
   queryKey: ['harness-status'],
-  queryFn: ({ signal }) => requestJson<HarnessStatuses>('/api/harnesses/status', { signal }),
+  queryFn: async ({ signal }) =>
+    rememberAcpAgents(await requestJson<HarnessStatuses>('/api/harnesses/status', { signal })),
   staleTime: Infinity,
   gcTime: Infinity,
   refetchOnWindowFocus: 'always',
   refetchInterval: query =>
     Object.values(query.state.data ?? {}).some(
-      status => status.login?.state === 'starting' || status.login?.state === 'pending'
+      status => status?.login?.state === 'starting' || status?.login?.state === 'pending'
     )
       ? 2_000
       : false
@@ -32,7 +34,8 @@ const harnessStatusOptions = queryOptions({
 export function useRetryHarnessStatus() {
   const client = useQueryClient()
   return useMutation({
-    mutationFn: () => requestJson<HarnessStatuses>('/api/harnesses/status?refresh=true'),
+    mutationFn: async () =>
+      rememberAcpAgents(await requestJson<HarnessStatuses>('/api/harnesses/status?refresh=true')),
     onMutate: async () => {
       await client.cancelQueries({ queryKey: harnessStatusOptions.queryKey })
       return client.getQueryData(harnessStatusOptions.queryKey)

@@ -31,7 +31,7 @@ test('workspace icon renders uploads and provider fallbacks as images', () => {
   const provider = renderToStaticMarkup(<WorkspaceIcon harness="codex" />)
 
   expect(upload).toContain('src="data:image/webp;base64,upload"')
-  expect(provider).toContain(`src="${harnessIcon.codex}"`)
+  expect(provider).toContain(`src="${harnessIcon('codex')}"`)
 })
 
 test('renders a chosen glyph or emoji without falling back to the provider image', () => {

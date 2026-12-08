@@ -12,7 +12,7 @@ export function WorkspaceTabMetadata() {
   const svg = useRef<SVGSVGElement>(null)
   const Glyph = icon?.type === 'glyph' ? resolveIdentityIcon(icon.value) : null
   const colors = workspaceIconColors(icon, theme)
-  const image = icon?.type === 'upload' ? icon.value : harnessIcon[harness ?? 'claude-code']
+  const image = icon?.type === 'upload' ? icon.value : harnessIcon(harness ?? 'claude-code')
 
   useLayoutEffect(() => {
     const originalIcon = document.querySelector<HTMLLinkElement>('link[rel="icon"]')

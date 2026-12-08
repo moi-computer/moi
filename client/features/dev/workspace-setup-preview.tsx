@@ -24,7 +24,7 @@ import { createDefaultWorkspaceLayout } from '@/lib/workspace-layout'
 import { useWorkspaceSetup } from '@/client/features/workspace/setup/workspace-setup'
 import { WorkspaceWelcomeState } from '@/client/features/workspace/setup/workspace-welcome-state'
 import type { AppEnvironment } from '@/lib/types'
-import { harnessLabel } from '@/client/features/harness/harness-presentation'
+import { harnessLabel } from '@/client/lib/harness-presentation'
 import { useHarnessStatus, type LoginHarness } from '@/client/features/harness/api'
 import {
   createSetupMocks,
@@ -106,7 +106,7 @@ function SetupPreview({ mocks, client, environment, harness, scenario }: SetupPr
               variant={harness === value ? 'default' : 'secondary'}
               onClick={() => restart({ harness: value })}
             >
-              {harnessLabel[value]}
+              {harnessLabel(value)}
             </Button>
           ))}
         </div>

@@ -42,6 +42,9 @@ export type AcpSpawnSpec = {
   workspacePath: string
   // Extra env layered over process env + the workspace env.
   env?: Record<string, string>
+  // ACP auth method sent with `authenticate` after initialize, for agents
+  // that need one picked before they open sessions.
+  authMethod?: string
 }
 
 export type AcpClient = {
@@ -173,8 +176,7 @@ async function startClient(spec: AcpSpawnSpec): Promise<ClientRecord> {
       pending.delete(msg.id as number)
       if (p.timer) clearTimeout(p.timer)
       if ('error' in msg) {
-        const e = msg.error as { message?: string } | undefined
-        p.reject(new Error(e?.message ?? JSON.stringify(msg.error)))
+        p.reject(new Error(rpcErrorMessage(msg.error)))
       } else {
         p.resolve(msg.result)
       }
@@ -249,6 +251,7 @@ async function startClient(spec: AcpSpawnSpec): Promise<ClientRecord> {
       protocolVersion: 1,
       clientCapabilities: CLIENT_CAPABILITIES
     })
+    if (spec.authMethod) await rpc('authenticate', { methodId: spec.authMethod })
   } catch (err) {
     proc.kill()
     throw err
@@ -258,6 +261,15 @@ async function startClient(spec: AcpSpawnSpec): Promise<ClientRecord> {
     `${provider} acp started ws=${workspacePath} bin=${command} agent=${info?.name ?? '?'}/${info?.version ?? '?'}`
   )
   return record
+}
+
+// The error message, with the agent's own detail when it sends one: ACP agents
+// put the actionable part (which auth method to pick, say) in `data.message`.
+export function rpcErrorMessage(error: unknown): string {
+  const e = error as { message?: string; data?: { message?: unknown } } | undefined
+  if (!e?.message) return JSON.stringify(error)
+  const detail = typeof e.data?.message === 'string' ? e.data.message : ''
+  return detail && detail !== e.message ? `${e.message}: ${detail}` : e.message
 }
 
 export async function getAcpClient(spec: AcpSpawnSpec): Promise<AcpClient> {

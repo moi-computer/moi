@@ -18,7 +18,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/client/components/ui/
 import { WorkspaceIcon } from '@/client/components/shared/workspace-icon'
 import { useDeleteWorkspace } from '@/client/features/home/api'
 import { useWorkspaceLayoutCtx } from '@/client/features/workspace/workspace-layout-context'
-import { harnessIcon, harnessLabel } from '@/client/features/harness/harness-presentation'
+import { harnessIcon, harnessLabel } from '@/client/lib/harness-presentation'
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -245,8 +245,8 @@ function WorkspaceHarnessSetting() {
                   disabled={Boolean(reason) || change.isPending}
                   aria-label="Agent"
                 >
-                  <img src={harnessIcon[current]} alt="" className="size-4 shrink-0" />
-                  {harnessLabel[current]}
+                  <img src={harnessIcon(current)} alt="" className="size-4 shrink-0" />
+                  {harnessLabel(current)}
                   <IconChevronDown stroke={1.5} />
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="min-w-44">
@@ -256,8 +256,8 @@ function WorkspaceHarnessSetting() {
                   >
                     {(['claude-code', 'codex'] as const).map(option => (
                       <DropdownMenuRadioItem key={option} value={option}>
-                        <img src={harnessIcon[option]} alt="" className="size-4 shrink-0" />
-                        {harnessLabel[option]}
+                        <img src={harnessIcon(option)} alt="" className="size-4 shrink-0" />
+                        {harnessLabel(option)}
                       </DropdownMenuRadioItem>
                     ))}
                   </DropdownMenuRadioGroup>
