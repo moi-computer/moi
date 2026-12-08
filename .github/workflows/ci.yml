@@ -51,7 +51,8 @@ jobs:
         # Avoid loading Linux keychain libraries into the Sharp test process.
         env:
           MOI_SECRET_BACKEND: file
-        run: bun test --parallel=2
+        # The suite is CPU-bound on a runner, so the second half runs in its own job.
+        run: bun test --parallel=2 --shard=1/2
 
       - name: Pack and inspect package
         run: |
@@ -63,6 +64,30 @@ jobs:
             exit 1
           fi
           grep -q '^package/runtime/cli.js$' "$RUNNER_TEMP/package-files.txt"
+
+  linux-tests:
+    name: Tests (Linux, second half)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Test
+        # Avoid loading Linux keychain libraries into the Sharp test process.
+        env:
+          MOI_SECRET_BACKEND: file
+        run: bun test --parallel=2 --shard=2/2
 
   windows-tests:
     name: Tests (Windows)

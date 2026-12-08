@@ -116,7 +116,7 @@ test('human CLI login, status, workspaces, invitations, acceptance and logout', 
           user_code: 'ABCD',
           verification_uri_complete: server.url.origin + '/cloud/device?user_code=ABCD',
           expires_in: 30,
-          interval: 1
+          interval: 0.02
         })
       }
       if (path.endsWith('/oauth2/token'))

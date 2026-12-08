@@ -1,6 +1,7 @@
 import { splitAttachments } from '@/lib/moi-attachments'
 import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test'
 import * as sdk from '@anthropic-ai/claude-agent-sdk'
+import { holdTimers } from '@/lib/testing/held-timers'
 import type { Options, Query, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 
 import * as state from '../../state'
@@ -639,7 +640,16 @@ describe('Claude session message queue', () => {
   test('Stop times out if the CLI acknowledges without ever finishing its turn', async () => {
     await send()
     const old = drivers[0]!
-    await interruptCCSession(input.workspaceId, input.sessionId)
+    const timers = holdTimers()
+    try {
+      const stopping = interruptCCSession(input.workspaceId, input.sessionId)
+      await timers.advance(4999)
+      expect(old.closed).toBe(false)
+      await timers.advance(1)
+      await stopping
+    } finally {
+      timers.restore()
+    }
     expect(old.closed).toBe(true)
     expect(getCCActiveSessions()).toHaveLength(0)
     await send({ content: 'recover' })

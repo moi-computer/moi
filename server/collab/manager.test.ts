@@ -326,7 +326,7 @@ describe('collab process and socket integration', () => {
   })
 
   test('heartbeats keep active sockets live and silent connections time out', async () => {
-    const runtime = manager({ livenessTimeoutMs: 500 })
+    const runtime = manager({ livenessTimeoutMs: 500, livenessCheckMs: 50 })
     const url = serve(runtime, directory())
     const active = await connect(url, 'anna')
     const silent = await connect(url, 'boris')
@@ -344,7 +344,7 @@ describe('collab process and socket integration', () => {
   test('a child that never becomes ready closes its clients and is reaped', async () => {
     const workerPath = join(directory(), 'stalled.ts')
     await Bun.write(workerPath, 'process.on("message", () => {}); setInterval(() => {}, 1000)')
-    const runtime = manager({ workerPath, startupTimeoutMs: 30 })
+    const runtime = manager({ workerPath, startupTimeoutMs: 30, shutdownGraceMs: 50 })
     const client = localSocket()
     runtime.open(client.socket, directory())
     joinLocal(runtime, client.socket)

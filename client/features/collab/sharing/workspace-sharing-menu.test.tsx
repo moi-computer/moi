@@ -21,6 +21,7 @@ import { Popover } from '@/client/components/ui/popover'
 import { createFakeEngine } from '../testing/fake-engine'
 import type { FakeEngineOptions } from '../testing/fake-engine'
 import { CollabContext, CollabProvider } from '../presence/provider'
+import { holdTimers } from '@/lib/testing/held-timers'
 
 const self = { type: 'user', id: 'self', name: 'Self', color: 'emerald' } as const
 const active = { type: 'user', id: 'active', name: 'Active colleague', color: 'blue' } as const
@@ -196,6 +197,7 @@ describe('workspace sharing', () => {
     seedWorkspaceInfo('one', { user_id: 'alice', workspace_id: 'board' }, ui.qc)
     const copied: string[] = []
     const notification = spyOn(toast, 'add')
+    const timers = holdTimers()
     const original = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
     Object.defineProperty(navigator, 'clipboard', {
       configurable: true,
@@ -235,17 +237,14 @@ describe('workspace sharing', () => {
       expect(button.disabled).toBe(true)
       button.click()
       expect(notification).toHaveBeenCalledTimes(1)
-      await act(async () => {
-        await Bun.sleep(1550)
-      })
+      await act(() => timers.advance(1550))
       expect(button.textContent).toBe('Copied')
-      await act(async () => {
-        await Bun.sleep(1500)
-      })
+      await act(() => timers.advance(1500))
       expect(button.textContent).toBe('Copy prompt')
       expect(button.disabled).toBe(false)
       expect(ui.calls.filter(call => call.path === path)).toHaveLength(2)
     } finally {
+      timers.restore()
       notification.mockRestore()
       if (original) Object.defineProperty(navigator, 'clipboard', original)
       else Reflect.deleteProperty(navigator, 'clipboard')

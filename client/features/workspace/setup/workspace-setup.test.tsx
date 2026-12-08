@@ -21,6 +21,7 @@ import * as workspaceFrame from '../workspace-frame'
 import { WorkspaceLayoutContext } from '../workspace-layout-context'
 import { createDefaultWorkspaceLayout } from '@/lib/workspace-layout'
 import { welcomeNewWorkspace } from './workspace-welcome-state'
+import { holdTimers } from '@/lib/testing/held-timers'
 
 type ScreenFixtureProps = {
   workspaceId?: string
@@ -48,7 +49,11 @@ function ScreenFixture({ workspaceId = 'test', contentPending = false }: ScreenF
 }
 
 let cleanup = async () => {}
-afterEach(() => cleanup())
+afterEach(async () => {
+  await cleanup()
+  timers?.restore()
+  timers = undefined
+})
 
 async function mount(
   status: HarnessAvailability = { status: 'login-required', reason: 'Sign in' },
@@ -515,38 +520,46 @@ test('an older response cannot overwrite a newer auth event and reopen login', a
   expect(document.querySelector('[data-content]')).not.toBeNull()
 })
 
-async function finishWelcome() {
+// The welcome runs on timers of 500 ms and more. Hold them and advance the
+// clock by hand so these tests do not wait three real seconds each.
+let timers: ReturnType<typeof holdTimers> | undefined
+
+function startWelcome() {
+  timers = holdTimers()
+  welcomeNewWorkspace('test')
+}
+
+async function advanceWelcome(elapsed: number) {
   await act(async () => {
-    await Bun.sleep(3050)
+    await timers!.advance(elapsed)
+    await Bun.sleep(20)
   })
 }
+
+const finishWelcome = () => advanceWelcome(3000)
 
 function chatHidden(document: Document) {
   return document.querySelector('[data-content]') === null
 }
 
 test('creation shows welcome for three seconds before revealing a ready workspace and chat', async () => {
-  welcomeNewWorkspace('test')
+  startWelcome()
   const { document } = await mount({ status: 'available' })
   expect(document.querySelector('[aria-label="Workspace welcome"]')).not.toBeNull()
   expect(document.querySelector('[data-content]')).toBeNull()
   expect(chatHidden(document)).toBe(true)
   expect(document.querySelector('[aria-label="Workspace welcome"] svg')).not.toBeNull()
-  await act(async () => {
-    await Bun.sleep(2100)
-  })
+  await advanceWelcome(2100)
   expect(document.querySelector('[aria-label="Workspace welcome"]')).not.toBeNull()
   expect(document.querySelector('[aria-label="Workspace welcome"] svg')).toBeNull()
-  await act(async () => {
-    await Bun.sleep(1100)
-  })
+  await advanceWelcome(1000)
   expect(document.querySelector('[aria-label="Workspace welcome"]')).toBeNull()
   expect(document.querySelector('[data-content]')).not.toBeNull()
   expect(chatHidden(document)).toBe(false)
 })
 
 test('welcome precedes login and chat stays hidden until login is verified', async () => {
-  welcomeNewWorkspace('test')
+  startWelcome()
   const { document, update, requests } = await mount()
   expect(document.querySelector('[aria-label="Workspace welcome"]')).not.toBeNull()
   expect(document.body.textContent).not.toContain('Set up ChatGPT')
@@ -560,7 +573,7 @@ test('welcome precedes login and chat stays hidden until login is verified', asy
 })
 
 test('slow content keeps workspace content unmounted until ready', async () => {
-  welcomeNewWorkspace('test')
+  startWelcome()
   const { document, setContentPending } = await mount({ status: 'available' }, false, false, true)
   await finishWelcome()
   expect(document.querySelector('[aria-label="Workspace welcome"]')).toBeNull()
@@ -574,7 +587,7 @@ test('slow content keeps workspace content unmounted until ready', async () => {
 })
 
 test('leaving during welcome consumes the handoff and cancels its timer', async () => {
-  welcomeNewWorkspace('test')
+  startWelcome()
   const first = await mount({ status: 'available' })
   expect(first.document.querySelector('[aria-label="Workspace welcome"]')).not.toBeNull()
   await cleanup()
@@ -587,7 +600,7 @@ test('leaving during welcome consumes the handoff and cancels its timer', async 
 })
 
 test('welcome finishes while readiness is pending without opening chat', async () => {
-  welcomeNewWorkspace('test')
+  startWelcome()
   let resolve!: (status: HarnessAvailability) => void
   const check = new Promise<HarnessAvailability>(done => {
     resolve = done
@@ -611,7 +624,7 @@ test('welcome finishes while readiness is pending without opening chat', async (
 })
 
 test('unavailable agent replaces welcome and keeps chat hidden', async () => {
-  welcomeNewWorkspace('test')
+  startWelcome()
   const { document } = await mount({ status: 'unavailable', reason: 'Agent is missing' })
   expect(document.querySelector('[aria-label="Workspace welcome"]')).not.toBeNull()
   await finishWelcome()

@@ -1,10 +1,19 @@
-import { expect, test } from 'bun:test'
+import { afterEach, beforeEach, expect, test } from 'bun:test'
+
+import { holdTimers } from '@/lib/testing/held-timers'
 import {
   createSetupMocks,
   MOCK_CODE_SIGN_IN_URL,
   MOCK_SIGN_IN_URL,
   PREVIEW_WORKSPACE_ID
 } from './workspace-setup-mocks'
+
+// The mocks pause like a real installer and sign-in. Skip those pauses here.
+let timers: ReturnType<typeof holdTimers>
+beforeEach(() => {
+  timers = holdTimers()
+})
+afterEach(() => timers.restore())
 
 for (const environment of ['local', 'cloud'] as const) {
   for (const harness of ['claude-code', 'codex'] as const) {
@@ -15,6 +24,7 @@ for (const environment of ['local', 'cloud'] as const) {
       expect(
         (await (await mocks.request('/api/harnesses/status?refresh=true')).json())[harness].login
       ).toEqual({ state: 'starting' })
+      await timers.advance(500)
       const login = await (await starting).json()
       expect(login.url).toBe(
         harness === 'claude-code' && environment === 'cloud'
@@ -88,14 +98,15 @@ for (const harness of ['claude-code', 'codex'] as const) {
       (await (await mocks.request('/api/harnesses/status?refresh=true')).json())[harness]
         .availability.code
     ).toBe('not-installed')
+    await timers.advance(2000)
     expect((await installing).ok).toBe(true)
     expect(
       (await (await mocks.request('/api/harnesses/status?refresh=true')).json())[harness]
         .availability.status
     ).toBe('login-required')
-    expect((await (await mocks.request(`${base}/login`, { method: 'POST' })).json()).url).toBe(
-      MOCK_SIGN_IN_URL
-    )
+    const starting = mocks.request(`${base}/login`, { method: 'POST' })
+    await timers.advance(500)
+    expect((await (await starting).json()).url).toBe(MOCK_SIGN_IN_URL)
     mocks.complete()
     expect(
       (await (await mocks.request('/api/harnesses/status?refresh=true')).json())[harness]
