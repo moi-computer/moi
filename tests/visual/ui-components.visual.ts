@@ -94,7 +94,13 @@ const STATES: Record<string, State[]> = {
       shows: (page: Page) => settledMap(page)
     })),
     open(
-      page => page.getByText('City Hall', { exact: true }).click(),
+      async page => {
+        const label = page.getByText('City Hall', { exact: true })
+        await expect(label).not.toBeVisible()
+        await page.getByRole('button', { name: 'Zoom in', exact: true }).click()
+        await expect(settledMap(page, 14)).toBeVisible()
+        await label.click()
+      },
       page => page.getByRole('button', { name: 'Close popup' })
     ),
     {

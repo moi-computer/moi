@@ -177,10 +177,13 @@ function useResolvedTheme(themeProp?: 'light' | 'dark'): Theme {
   return themeProp ?? detectedTheme
 }
 
+const MARKER_LABEL_MIN_ZOOM = 14
+
 type MapContextValue = {
   map: MapLibreGL.Map | null
   mapLib: MapLibreModule | null
   isLoaded: boolean
+  showMarkerLabels: boolean
   resolvedTheme: Theme
 }
 
@@ -295,6 +298,7 @@ const Map = forwardRef<MapRef, MapProps>(function Map(
   const [mapInstance, setMapInstance] = useState<MapLibreGL.Map | null>(null)
   const [isLoaded, setIsLoaded] = useState(false)
   const [isStyleLoaded, setIsStyleLoaded] = useState(false)
+  const [showMarkerLabels, setShowMarkerLabels] = useState(false)
   const [pendingStyle, setPendingStyle] = useState<MapStyleOption | null>(null)
   const currentStyleRef = useRef<MapStyleOption | null>(null)
   const styleSwapInFlightRef = useRef(false)
@@ -406,6 +410,13 @@ const Map = forwardRef<MapRef, MapProps>(function Map(
     }
   }, [])
 
+  useLayoutEffect(() => {
+    if (!mapInstance) return
+    const update = () => setShowMarkerLabels(mapInstance.getZoom() >= MARKER_LABEL_MIN_ZOOM)
+    update()
+    return mapInstance.on('zoom', update).unsubscribe
+  }, [mapInstance])
+
   // Sync controlled viewport to map
   useEffect(() => {
     if (!mapInstance || !isControlled || !viewport) return
@@ -470,9 +481,10 @@ const Map = forwardRef<MapRef, MapProps>(function Map(
       map: mapInstance,
       mapLib,
       isLoaded: isLoaded && isStyleLoaded,
+      showMarkerLabels,
       resolvedTheme
     }),
-    [mapInstance, mapLib, isLoaded, isStyleLoaded, resolvedTheme]
+    [mapInstance, mapLib, isLoaded, isStyleLoaded, showMarkerLabels, resolvedTheme]
   )
 
   return (
@@ -673,7 +685,14 @@ function MarkerContent({ children, className }: MarkerContentProps) {
 
 function DefaultMarkerIcon() {
   return (
-    <div className="relative h-4 w-4 rounded-full border-2 border-white bg-blue-500 shadow-lg" />
+    <span
+      aria-hidden="true"
+      className="grid size-4.5 place-items-center rounded-full bg-white shadow-[0_4px_8px_-2px] shadow-black/20"
+    >
+      <span className="grid size-3 rounded-full bg-[rgb(from_var(--accent)_r_g_b/1)] bg-linear-to-b from-white/30 via-transparent to-black/20 p-px shadow-[0_1px_4px] shadow-black/20">
+        <span className="rounded-full bg-linear-to-b from-black/30 mask-radial-from-50% mask-radial-to-70%" />
+      </span>
+    </span>
   )
 }
 
@@ -838,6 +857,10 @@ type MarkerLabelProps = {
 }
 
 function MarkerLabel({ children, className, position = 'top' }: MarkerLabelProps) {
+  const { showMarkerLabels } = useMap()
+
+  if (!showMarkerLabels) return null
+
   const positionClasses = {
     top: 'bottom-full mb-1',
     bottom: 'top-full mt-1'
@@ -847,7 +870,7 @@ function MarkerLabel({ children, className, position = 'top' }: MarkerLabelProps
     <div
       className={cn(
         'absolute left-1/2 -translate-x-1/2 whitespace-nowrap',
-        'text-[10px] font-medium text-foreground',
+        'text-xs font-medium text-foreground',
         positionClasses[position],
         className
       )}
@@ -2578,6 +2601,7 @@ export {
   useMap,
   MapMarker,
   MarkerContent,
+  DefaultMarkerIcon,
   MarkerPopup,
   MarkerTooltip,
   MarkerLabel,
