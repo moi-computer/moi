@@ -43,8 +43,21 @@ const ENTRY_ROUTE = 'module'
 // The cache-busting import URL for an applet's entry at its current version.
 // Assets + chunks resolve module-relative from the entry (via import.meta.url),
 // so they don't inherit `?v` and aren't re-fetched needlessly.
-export function appletUrl(segment: AppletSegment, workspaceId: string, name: string): string {
-  return `${getWorkspaceApiBase(workspaceId)}/${segment}/${name}/${ENTRY_ROUTE}?v=${appletVersion(segment, workspaceId, name)}`
+//
+// `?v` only tells this page's module map apart from a rebuild; it starts at 0
+// on every load, so on its own the url names no particular build and the server
+// can only let the browser revalidate it. `revision` (from the widgets/views
+// list) names the build: the server answers that url as immutable, and a
+// reload of an unchanged applet costs no request at all. A revision the server
+// no longer has on disk is harmless — it falls back to revalidating.
+export function appletUrl(
+  segment: AppletSegment,
+  workspaceId: string,
+  name: string,
+  revision?: string
+): string {
+  const url = `${getWorkspaceApiBase(workspaceId)}/${segment}/${name}/${ENTRY_ROUTE}?v=${appletVersion(segment, workspaceId, name)}`
+  return revision ? `${url}&r=${encodeURIComponent(revision)}` : url
 }
 
 // The key an applet bundle registers its CSS under (`window.__moiAppletCss`):

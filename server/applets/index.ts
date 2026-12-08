@@ -21,6 +21,7 @@ import { analyzeDependencies, resolveSource, scanSources } from './dependencies'
 import type { AppletKind } from './build-applet'
 import { buildAppletsInChild } from './build-worker'
 import { APPLET_API_BASE_SENTINEL } from './api-base'
+import { etagMatches } from '../etag'
 import { pruneAppletThumbnails } from './thumbnails'
 
 export { scanSources } from './dependencies'
@@ -41,6 +42,15 @@ export function getAppletPaths(workspacePath: string, kind: AppletKind): AppletP
   return { moiRoot, sourceDir, buildDir, manifestPath }
 }
 
+// What the served entry is made from besides `index.js`: the API-base swap in
+// `serveApplet`. Bump this whenever the swap's output changes — a revision
+// names the bytes a browser may keep without asking again, so an old format
+// must never answer to a current revision.
+const ENTRY_FORMAT = 'url-base-v2'
+
+// Names one build of an applet as it is served. The client sends it back on
+// the entry url (`…/module?r=<revision>`), which is what lets `serveApplet`
+// hand the entry out as immutable.
 export function getAppletRevision(
   workspacePath: string,
   kind: AppletKind,
@@ -49,7 +59,7 @@ export function getAppletRevision(
   try {
     const { buildDir } = getAppletPaths(workspacePath, kind)
     const stat = statSync(join(buildDir, id, 'index.js'))
-    return `${stat.size}-${Math.trunc(stat.mtimeMs)}`
+    return `${stat.size}-${Math.trunc(stat.mtimeMs)}-${ENTRY_FORMAT}`
   } catch {
     return undefined
   }
@@ -122,6 +132,10 @@ const JS_CONTENT_TYPE = 'text/javascript; charset=utf-8'
 // inference ever misfires, a wrongly-pinned copy self-heals within a week at the
 // edge and in the browser, rather than sticking around for a year.
 const IMMUTABLE_CACHE = 'public, max-age=604800, immutable'
+// The entry asked for by its current revision. Same week-long cap, but
+// `private`: the url has no extension to make a CDN store it (see
+// `ENTRY_ROUTE_FILE`), and a shared cache has no business holding it.
+const ENTRY_IMMUTABLE_CACHE = 'private, max-age=604800, immutable'
 
 // Which build-dir files are safe to serve `immutable`. The build emits exactly
 // two content-hashed shapes — Bun's `chunk-<hash>.js` and the runtime plugin's
@@ -154,13 +168,21 @@ const HASHED_FILE_RE = /^chunk-[0-9a-z]+\.\w+$|-[0-9a-f]{6,}\.\w+$/i
 // one busts. `private` keeps it out of any shared cache that would store it
 // anyway, and is the one directive Cloudflare preserves when its Browser Cache
 // TTL rewrites the header (see `ENTRY_ROUTE_FILE` for the rest of that story).
+//
+// A 304 is still a round trip per applet on every page load, and behind a
+// cloud proxy that trip reaches all the way to the user's machine. So the
+// client names the build it wants (`?r=<revision>`, from the widgets/views
+// list): when that is the build on disk, the url identifies its bytes and the
+// entry is immutable too. Any other `revision` — stale, or none — keeps the
+// revalidating answer, so a url can never pin bytes it does not name.
 export async function serveApplet(
   kind: AppletKind,
   name: string,
   file: string,
   workspacePath: string,
   apiBase: string,
-  ifNoneMatch?: string | null
+  ifNoneMatch?: string | null,
+  revision?: string | null
 ): Promise<Response> {
   if (!/^[a-zA-Z0-9_-]+$/.test(name)) {
     return new Response('Invalid name', { status: 400 })
@@ -176,21 +198,32 @@ export async function serveApplet(
     return new Response(`"${name}" not built. Run: moi bundle`, { status: 404 })
   }
 
-  // Content-hashed → immutable. Everything else → revalidate (ETag + no-cache),
-  // short-circuiting to a bodyless 304 when the client's ETag still matches.
+  // Content-hashed, or the entry at its current revision → immutable.
+  // Everything else → revalidate (ETag + no-cache), short-circuiting to a
+  // bodyless 304 when the client's ETag still matches.
   let cache: Record<string, string>
+  const isCurrentEntry = () =>
+    Boolean(revision) &&
+    file === ENTRY_DISK_FILE &&
+    getAppletRevision(workspacePath, kind, name) === revision
+  let pinned = false
   if (HASHED_FILE_RE.test(file)) {
     cache = { 'Cache-Control': IMMUTABLE_CACHE }
   } else {
+    pinned = isCurrentEntry()
     // The served representation also depends on the API-base substitution format.
-    const etag = `"${bunFile.size}-${Math.trunc(bunFile.lastModified)}-${Bun.hash(apiBase)}-url-base-v2"`
-    cache = { ETag: etag, 'Cache-Control': 'private, no-cache' }
-    if (ifNoneMatch === etag) return new Response(null, { status: 304, headers: cache })
+    const etag = `"${bunFile.size}-${Math.trunc(bunFile.lastModified)}-${Bun.hash(apiBase)}-${ENTRY_FORMAT}"`
+    cache = { ETag: etag, 'Cache-Control': pinned ? ENTRY_IMMUTABLE_CACHE : 'private, no-cache' }
+    if (etagMatches(ifNoneMatch, etag)) return new Response(null, { status: 304, headers: cache })
   }
 
   if (CODE_FILE_RE.test(file)) {
+    const source = await bunFile.text()
+    // A rebuild that landed between the check and the read must not be kept
+    // under the previous build's url.
+    if (pinned && !isCurrentEntry()) cache = { 'Cache-Control': 'private, no-cache' }
     const runtimeBase = `(new URL(import.meta.url).pathname.match(/^\\/api\\/workspaces\\/[^/]+/)?.[0] ?? ${JSON.stringify(apiBase)})`
-    const swapped = (await bunFile.text()).replace(
+    const swapped = source.replace(
       /(["'])([^"'\n]*%%MOI_APPLET_API_BASE%%[^"'\n]*)\1/g,
       (_match, _quote: string, value: string) =>
         '(' +
@@ -359,7 +392,7 @@ export async function serveWorkspaceFile(
   // it's not worth re-reading a video per request when agents rewrite normally.
   const etag = `"${size}-${stat.mtimeNs}"`
   const cache = { ETag: etag, 'Cache-Control': 'private, no-cache' }
-  if (ifNoneMatch === etag) return new Response(null, { status: 304, headers: cache })
+  if (etagMatches(ifNoneMatch, etag)) return new Response(null, { status: 304, headers: cache })
 
   const parsed = range ? parseByteRange(range, size) : null
 

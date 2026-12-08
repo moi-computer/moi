@@ -5,6 +5,7 @@ import { dirname, join } from 'path'
 import {
   buildApplets,
   getAppletPaths,
+  getAppletRevision,
   parseAppletTail,
   serveApplet,
   serveWorkspaceFile
@@ -90,6 +91,48 @@ describe('serveApplet', () => {
     expect(revalidated.status).toBe(304)
     expect(revalidated.headers.get('etag')).toBe(etag)
     expect(await revalidated.text()).toBe('')
+  })
+
+  test('a proxy-weakened ETag on the entry still revalidates to 304', async () => {
+    // Cloudflare rewrites a strong ETag as `W/"…"` when it compresses the body,
+    // and the browser echoes that form back. An exact compare never matched it,
+    // so every load behind the proxy was a full download.
+    seedApplet('views', 'editor', { 'index.js': 'export default 1' })
+    const etag = (await serveApplet('view', 'editor', 'index.js', WS, BASE)).headers.get('etag')!
+    const revalidated = await serveApplet('view', 'editor', 'index.js', WS, BASE, `W/${etag}`)
+    expect(revalidated.status).toBe(304)
+  })
+
+  test('the entry asked for by its current revision is immutable', async () => {
+    seedApplet('views', 'editor', { 'index.js': 'export default 1' })
+    const revision = getAppletRevision(WS, 'view', 'editor')!
+    const res = await serveApplet('view', 'editor', 'index.js', WS, BASE, null, revision)
+    expect(res.status).toBe(200)
+    expect(res.headers.get('cache-control')).toBe('private, max-age=604800, immutable')
+    expect(await res.text()).toContain('export default 1')
+  })
+
+  test('a revision that is not the build on disk keeps revalidating', async () => {
+    // The url must never pin bytes it does not name: a client still holding the
+    // previous build's revision gets the new bytes, but not as immutable.
+    seedApplet('views', 'editor', { 'index.js': 'export default 1' })
+    const before = getAppletRevision(WS, 'view', 'editor')!
+    seedApplet('views', 'editor', { 'index.js': 'export default "rebuilt"' })
+    expect(getAppletRevision(WS, 'view', 'editor')).not.toBe(before)
+
+    const stale = await serveApplet('view', 'editor', 'index.js', WS, BASE, null, before)
+    expect(stale.headers.get('cache-control')).toBe('private, no-cache')
+    expect(await stale.text()).toContain('rebuilt')
+
+    const invented = await serveApplet('view', 'editor', 'index.js', WS, BASE, null, 'anything')
+    expect(invented.headers.get('cache-control')).toBe('private, no-cache')
+  })
+
+  test('a revision only makes the entry immutable, not other unhashed files', async () => {
+    seedApplet('views', 'editor', { 'index.js': 'export default 1', 'extra.js': 'export {}' })
+    const revision = getAppletRevision(WS, 'view', 'editor')!
+    const res = await serveApplet('view', 'editor', 'extra.js', WS, BASE, null, revision)
+    expect(res.headers.get('cache-control')).toBe('private, no-cache')
   })
 
   test('a stale ETag on the entry still serves fresh bytes (200)', async () => {

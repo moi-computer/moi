@@ -42,6 +42,20 @@ describe('appletUrl + version', () => {
     expect(appletUrl(seg, ws, 'a')).toBe(`/api/workspaces/${ws}/views/a/module?v=2`)
   })
 
+  test('a known revision rides along, so the url names one build', () => {
+    const ws = `wsv-${crypto.randomUUID()}`
+    seedWorkspaceInfo(ws)
+    // Stable across page loads (`v` restarts at 0), which is what lets the
+    // browser reuse the immutable response instead of asking again.
+    expect(appletUrl('views', ws, 'a', '12-34-fmt')).toBe(
+      `/api/workspaces/${ws}/views/a/module?v=0&r=12-34-fmt`
+    )
+    invalidateApplet('views', ws, 'a')
+    expect(appletUrl('views', ws, 'a', '12-35-fmt')).toBe(
+      `/api/workspaces/${ws}/views/a/module?v=1&r=12-35-fmt`
+    )
+  })
+
   test('the entry url carries no file extension', () => {
     // Load-bearing, not cosmetic: proxies (Cloudflare) decide cacheability from
     // the url extension, and a `.js` entry gets its `no-cache` overwritten by the

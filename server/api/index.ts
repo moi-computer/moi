@@ -239,7 +239,14 @@ one.get('/widgets/*', ownerWorkspace, c => {
   const ws = c.get('ws')
   const { name, file } = parseAppletTail(c.req.url, ws.id, 'widgets')
   if (!name) return c.text('Not found', 404)
-  return serveWidget(name, file, ws.path, workspaceApiBase(ws.id), c.req.header('if-none-match'))
+  return serveWidget(
+    name,
+    file,
+    ws.path,
+    workspaceApiBase(ws.id),
+    c.req.header('if-none-match'),
+    c.req.query('r')
+  )
 })
 
 // Views — full-screen agent apps. Mirrors the widget pair above: the exact path
@@ -315,7 +322,14 @@ one.get('/views/*', ownerWorkspace, c => {
   const ws = c.get('ws')
   const { name, file } = parseAppletTail(c.req.url, ws.id, 'views')
   if (!name) return c.text('Not found', 404)
-  return serveView(name, file, ws.path, workspaceApiBase(ws.id), c.req.header('if-none-match'))
+  return serveView(
+    name,
+    file,
+    ws.path,
+    workspaceApiBase(ws.id),
+    c.req.header('if-none-match'),
+    c.req.query('r')
+  )
 })
 
 one.post('/views', personalWorkspace, async c => {
@@ -978,13 +992,7 @@ one.get('/applet-thumbnails/:kind/:name', ownerWorkspace, c => {
   // `<id>` or `<id>:<version>`. Applet ids never contain `:`, and the version
   // lives in the path rather than a query string so every CDN keys on it.
   const [id, version] = c.req.param('name').split(':')
-  return serveAppletThumbnail(
-    c.get('ws').path,
-    kind,
-    id!,
-    c.req.header('if-none-match'),
-    version !== undefined
-  )
+  return serveAppletThumbnail(c.get('ws').path, kind, id!, c.req.header('if-none-match'), version)
 })
 
 // Settled widget and view visits share one batch endpoint and storage path.

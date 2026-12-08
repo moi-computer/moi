@@ -17,6 +17,7 @@ import {
 } from '@/client/features/applets/applet-cache'
 import { attachAppletBridge } from '@/client/features/applets/applet-runtime'
 import { reportAppletError } from '@/client/features/applets/applet-log'
+import { useLatestRef } from '@/client/lib/use-latest-ref'
 import { useWorkspaceId } from '@/client/features/workspace/workspace-context'
 import { type ClientEvent, useWorkspaceEvent } from '@/client/runtime/use-client-events'
 import type { AppletKind } from '@/lib/types'
@@ -63,7 +64,8 @@ function loadApplet(
   kind: AppletKindSpec,
   workspaceId: string,
   name: string,
-  base: string
+  base: string,
+  revision?: string
 ): Promise<ComponentType<AppletComponentProps>> {
   const { segment } = kind
   const key = appletKey(segment, workspaceId, name)
@@ -73,15 +75,17 @@ function loadApplet(
   // Import the bundle dir's entry at its current `?v`; the version is bumped
   // (and this entry dropped) by `invalidateApplet` on every rebuild — including
   // while this applet is unmounted — so a backgrounded tab never serves stale.
-  const promise = import(/* @vite-ignore */ appletUrl(segment, workspaceId, name)).then(mod => {
-    if (!mod.default) throw new Error(`"${name}" has no default export`)
-    // Wire this module instance's `moi` bridge to the workspace's applet
-    // runtime — the only moment the namespace is in hand, before React renders
-    // the component. Disposal rides invalidateApplet (same key). The identity
-    // passed here is what the applet's chat messages are attributed to.
-    attachAppletBridge(mod, workspaceId, key, { kind: kind.kind, name }, base)
-    return mod.default as ComponentType<AppletComponentProps>
-  })
+  const promise = import(/* @vite-ignore */ appletUrl(segment, workspaceId, name, revision)).then(
+    mod => {
+      if (!mod.default) throw new Error(`"${name}" has no default export`)
+      // Wire this module instance's `moi` bridge to the workspace's applet
+      // runtime — the only moment the namespace is in hand, before React renders
+      // the component. Disposal rides invalidateApplet (same key). The identity
+      // passed here is what the applet's chat messages are attributed to.
+      attachAppletBridge(mod, workspaceId, key, { kind: kind.kind, name }, base)
+      return mod.default as ComponentType<AppletComponentProps>
+    }
+  )
 
   setCachedApplet(key, promise)
   return promise
@@ -92,6 +96,9 @@ function useApplet(kind: AppletKindSpec, name: string, revision?: string): Apple
   const { base } = useRouter()
   const key = appletKey(kind.segment, workspaceId, name)
   const generation = useRef(0)
+  // Read at load time only: a revision arriving from a list refetch must not
+  // re-run the load, which would remount an applet that is already current.
+  const revisionRef = useLatestRef(revision)
   const [loaded, setLoaded] = useState<{ key: string; state: AppletState }>({
     key,
     state: { status: 'loading', version: 0 }
@@ -100,7 +107,7 @@ function useApplet(kind: AppletKindSpec, name: string, revision?: string): Apple
 
   const load = useCallback(() => {
     const request = ++generation.current
-    loadApplet(kind, workspaceId, name, base)
+    loadApplet(kind, workspaceId, name, base, revisionRef.current)
       .then(Component => {
         if (request !== generation.current) return
         setLoaded(prev => ({
@@ -128,7 +135,7 @@ function useApplet(kind: AppletKindSpec, name: string, revision?: string): Apple
               }
         )
       })
-  }, [base, kind, workspaceId, name, key])
+  }, [base, kind, workspaceId, name, key, revisionRef])
 
   useEffect(() => {
     load()
