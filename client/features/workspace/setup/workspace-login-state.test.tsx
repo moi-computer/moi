@@ -53,7 +53,7 @@ test('cloud Codex explains the setting and displays a code to enter on the provi
     }
   })
   expect(html).toContain('Enable device code sign-in for Codex')
-  expect(html).toContain('https://chatgpt.com/settings/security')
+  expect(html).toContain('href="https://chatgpt.com/settings/security#security-device-code-sign-in"')
   expect(html).toContain('https://auth.openai.com/codex/device')
   expect(html).toContain('ABCD-1234')
   expect(html).not.toContain('Cancel sign-in')

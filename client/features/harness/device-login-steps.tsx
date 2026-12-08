@@ -33,7 +33,7 @@ export function DeviceLoginSteps({ code, url, className }: DeviceLoginStepsProps
       <LoginStep number={1}>
         <p>Enable device code sign-in for Codex in ChatGPT settings</p>
         <a
-          href="https://chatgpt.com/settings/security"
+          href="https://chatgpt.com/settings/security#security-device-code-sign-in"
           target="_blank"
           rel="noopener noreferrer"
           className="inline-flex h-8 flex-wrap items-center gap-1 font-semibold focus-visible:ring-3 focus-visible:ring-ring/50"
