@@ -50,6 +50,8 @@ type ManagerOptions = {
   startupTimeoutMs?: number
   idleTimeoutMs?: number
   livenessTimeoutMs?: number
+  livenessCheckMs?: number
+  shutdownGraceMs?: number
 }
 
 export class CollabRuntimeError extends Error {
@@ -249,7 +251,10 @@ export class CollabManager {
     try {
       slot.child.send({ type: 'shutdown' } satisfies ParentMessage)
     } catch {}
-    const deadline = setTimeout(() => slot.child.kill('SIGKILL'), 2000)
+    const deadline = setTimeout(
+      () => slot.child.kill('SIGKILL'),
+      this.options.shutdownGraceMs ?? 2000
+    )
     deadline.unref()
     void slot.child.exited.finally(() => clearTimeout(deadline))
   }
@@ -300,7 +305,7 @@ export class CollabManager {
         const timeout = client.joined ? (this.options.livenessTimeoutMs ?? 60_000) : 15_000
         if (now - client.lastSeen > timeout) this.disconnect(client, 'Collab connection timed out')
       }
-    }, 5000)
+    }, this.options.livenessCheckMs ?? 5000)
     this.livenessTimer.unref()
   }
 

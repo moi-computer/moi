@@ -42,7 +42,7 @@ beforeEach(async () => {
           user_code: 'ABCD',
           verification_uri_complete: cloudUrl() + '/device?user_code=ABCD',
           expires_in: 10,
-          interval: 1
+          interval: 0.02
         })
       if (path.endsWith('/oauth2/token')) {
         const data = await request.formData()
