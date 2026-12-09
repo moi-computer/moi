@@ -226,7 +226,10 @@ workspace's environment. Login credentials remain owned by the provider CLI.
 
 `GET /api/harnesses/status` returns one status map for all harnesses, including
 installation availability and login state. Checks run concurrently.
-Normal reads reuse the server’s 30-second availability cache. Explicit retries use
+Normal reads answer from the server’s availability cache. A working agent is
+served from memory and re-checked in the background once the snapshot is over
+60 seconds old; clients get `harness:changed` only if the answer changed. Any
+other status is cached for 5 seconds, then re-checked before answering. Explicit retries use
 `?refresh=true` to recheck external sign-in/sign-out and installation changes.
 `POST /api/harnesses/:type/auth/login` starts or reuses an attempt;
 `POST /api/harnesses/:type/auth/login/:id/code` submits a manual authorization

@@ -315,6 +315,10 @@ export const app = Bun.serve<WsData>({
 // importing web.ts (which binds ports on load).
 setEventServer(app)
 
+// Check every agent account now so the first page load finds an answer
+// ready, or joins a check already in flight.
+for (const harness of allHarnesses()) void harnessStore.getAvailability(harness.id)
+
 // The snapshot heartbeat: the client's reconcile fully replaces its activity
 // map from each snapshot, so any stale spinner clears within one interval.
 const SNAPSHOT_INTERVAL_MS = 30_000

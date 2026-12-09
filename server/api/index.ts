@@ -805,7 +805,8 @@ one.get('/harness', personalWorkspace, async c => {
   ])
   return c.json({
     ...capabilities,
-    availability,
+    // A background re-check may have finished while the models were loading.
+    availability: harnessStore.current(ws) ?? availability,
     hasAuthOverrides: Boolean(hasAuthOverrides),
     models
   } satisfies WorkspaceHarness)
