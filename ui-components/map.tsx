@@ -119,62 +119,31 @@ function mergeHoverPaint<T extends Record<string, unknown>>(
 
 type Theme = 'light' | 'dark'
 
-// Check the document for an explicit theme (works with next-themes, etc.).
-// Covers both `attribute="class"` (the default) and `attribute="data-theme"`.
-function getDocumentTheme(): Theme | null {
-  if (typeof document === 'undefined') return null
+function getDocumentTheme(): Theme {
+  if (typeof document === 'undefined') return 'light'
   const root = document.documentElement
   if (root.classList.contains('dark')) return 'dark'
   if (root.classList.contains('light')) return 'light'
-  const dataTheme = root.dataset.theme
-  if (dataTheme === 'dark' || dataTheme === 'light') return dataTheme
-  return null
+  return root.dataset.theme === 'dark' ? 'dark' : 'light'
 }
 
-// Get system preference
-function getSystemTheme(): Theme {
-  if (typeof window === 'undefined') return 'light'
-  return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
-}
-
-function useResolvedTheme(themeProp?: 'light' | 'dark'): Theme {
-  const [detectedTheme, setDetectedTheme] = useState<Theme>(
-    () => getDocumentTheme() ?? getSystemTheme()
-  )
+function useResolvedTheme(themeProp?: Theme): Theme {
+  const [pageTheme, setPageTheme] = useState(getDocumentTheme)
 
   useEffect(() => {
-    if (themeProp) return // Skip detection if theme is provided via prop
+    if (themeProp) return
 
-    // Watch for document theme changes (e.g., next-themes toggling the class
-    // or the data-theme attribute).
-    const observer = new MutationObserver(() => {
-      const docTheme = getDocumentTheme()
-      if (docTheme) {
-        setDetectedTheme(docTheme)
-      }
-    })
+    const update = () => setPageTheme(getDocumentTheme())
+    update()
+    const observer = new MutationObserver(update)
     observer.observe(document.documentElement, {
       attributes: true,
       attributeFilter: ['class', 'data-theme']
     })
-
-    // Also watch for system preference changes
-    const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)')
-    const handleSystemChange = (e: MediaQueryListEvent) => {
-      // Only use system preference if no document class is set
-      if (!getDocumentTheme()) {
-        setDetectedTheme(e.matches ? 'dark' : 'light')
-      }
-    }
-    mediaQuery.addEventListener('change', handleSystemChange)
-
-    return () => {
-      observer.disconnect()
-      mediaQuery.removeEventListener('change', handleSystemChange)
-    }
+    return () => observer.disconnect()
   }, [themeProp])
 
-  return themeProp ?? detectedTheme
+  return themeProp ?? pageTheme
 }
 
 const MARKER_LABEL_MIN_ZOOM = 14
@@ -225,10 +194,7 @@ type MapProps = {
   children?: ReactNode
   /** Additional CSS classes for the map container */
   className?: string
-  /**
-   * Theme for the map. If not provided, automatically detects system preference.
-   * Pass your theme value here.
-   */
+  /** Basemap theme. Defaults to the page theme. */
   theme?: Theme
   /** Custom map styles for light and dark themes. Overrides the default OpenFreeMap styles. */
   styles?: {

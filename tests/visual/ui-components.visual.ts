@@ -233,9 +233,11 @@ const STATES: Record<string, State[]> = {
 }
 
 async function showComponent(page: Page, name: string) {
+  const basemapStyles: string[] = []
   if (name === 'map') {
-    page.route('https://tiles.openfreemap.org/styles/**', route =>
-      route.fulfill({
+    page.route('https://tiles.openfreemap.org/styles/**', route => {
+      basemapStyles.push(new URL(route.request().url()).pathname)
+      return route.fulfill({
         json: {
           version: 8,
           sources: {
@@ -251,14 +253,34 @@ async function showComponent(page: Page, name: string) {
           ]
         }
       })
-    )
+    })
   }
   await page.goto(`/#ui/${name}`)
   if (name === 'map') await expect(settledMap(page)).toBeVisible()
   await expect(page.locator('main > *').first()).toBeAttached()
+  return basemapStyles
 }
 
 describe('UI components', { viewports: { '': { width: 800, height: 600 } } }, () => {
+  test(
+    'Map, page theme',
+    async page => {
+      const styles = await showComponent(page, 'map')
+      expect(styles).toEqual(['/styles/positron'])
+
+      await page.goto('about:blank')
+      await page.addInitScript(() => {
+        document.addEventListener('DOMContentLoaded', () => {
+          document.documentElement.classList.add('dark')
+        })
+      })
+      await page.goto('/#ui/map')
+      await page.waitUntil('map requests the dark basemap', () => styles.includes('/styles/dark'))
+      await expect(settledMap(page)).toBeVisible()
+    },
+    { colorScheme: 'dark' }
+  )
+
   test('Map, keyboard marker tooltip', async page => {
     // The visual runner has no keyboard action. Drive focus and Escape in Chrome.
     await page.addInitScript(() => {
