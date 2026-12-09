@@ -106,7 +106,7 @@ describe('serveApplet', () => {
   test('the entry asked for by its current revision is immutable', async () => {
     seedApplet('views', 'editor', { 'index.js': 'export default 1' })
     const revision = getAppletRevision(WS, 'view', 'editor')!
-    const res = await serveApplet('view', 'editor', 'index.js', WS, BASE, null, revision)
+    const res = await serveApplet('view', 'editor', 'index.js', WS, BASE, undefined, revision)
     expect(res.status).toBe(200)
     expect(res.headers.get('cache-control')).toBe('private, max-age=604800, immutable')
     expect(await res.text()).toContain('export default 1')
@@ -120,18 +120,18 @@ describe('serveApplet', () => {
     seedApplet('views', 'editor', { 'index.js': 'export default "rebuilt"' })
     expect(getAppletRevision(WS, 'view', 'editor')).not.toBe(before)
 
-    const stale = await serveApplet('view', 'editor', 'index.js', WS, BASE, null, before)
+    const stale = await serveApplet('view', 'editor', 'index.js', WS, BASE, undefined, before)
     expect(stale.headers.get('cache-control')).toBe('private, no-cache')
     expect(await stale.text()).toContain('rebuilt')
 
-    const invented = await serveApplet('view', 'editor', 'index.js', WS, BASE, null, 'anything')
+    const invented = await serveApplet('view', 'editor', 'index.js', WS, BASE, undefined, 'anything')
     expect(invented.headers.get('cache-control')).toBe('private, no-cache')
   })
 
   test('a revision only makes the entry immutable, not other unhashed files', async () => {
     seedApplet('views', 'editor', { 'index.js': 'export default 1', 'extra.js': 'export {}' })
     const revision = getAppletRevision(WS, 'view', 'editor')!
-    const res = await serveApplet('view', 'editor', 'extra.js', WS, BASE, null, revision)
+    const res = await serveApplet('view', 'editor', 'extra.js', WS, BASE, undefined, revision)
     expect(res.headers.get('cache-control')).toBe('private, no-cache')
   })
 

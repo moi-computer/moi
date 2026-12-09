@@ -176,16 +176,16 @@ describe('serveAppletThumbnail', () => {
       { id: 'clock', revision: 'r', image: image('clock') }
     ])
     const { version } = (await getCapturedThumbnails(dir))[0]!
-    const current = await serveAppletThumbnail(dir, 'widget', 'clock', null, version)
+    const current = await serveAppletThumbnail(dir, 'widget', 'clock', undefined, version)
     expect(current.headers.get('Cache-Control')).toBe('private, max-age=604800, immutable')
 
     await saveAppletThumbnails(dir, 'widget', [
       { id: 'clock', revision: 'r', image: image('clock, redrawn') }
     ])
-    const outdated = await serveAppletThumbnail(dir, 'widget', 'clock', null, version)
+    const outdated = await serveAppletThumbnail(dir, 'widget', 'clock', undefined, version)
     expect(outdated.headers.get('Cache-Control')).toBe('private, no-cache')
     expect(await outdated.text()).toBe('clock, redrawn')
-    const invented = await serveAppletThumbnail(dir, 'widget', 'clock', null, 'anything')
+    const invented = await serveAppletThumbnail(dir, 'widget', 'clock', undefined, 'anything')
     expect(invented.headers.get('Cache-Control')).toBe('private, no-cache')
   })
 

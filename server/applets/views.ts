@@ -304,7 +304,7 @@ export function serveView(
   file: string,
   workspacePath: string,
   apiBase: string,
-  ifNoneMatch?: string | null,
+  ifNoneMatch?: string,
   revision?: string | null
 ): Promise<Response> {
   return serveApplet('view', name, file, workspacePath, apiBase, ifNoneMatch, revision)

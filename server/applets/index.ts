@@ -181,7 +181,7 @@ export async function serveApplet(
   file: string,
   workspacePath: string,
   apiBase: string,
-  ifNoneMatch?: string | null,
+  ifNoneMatch?: string,
   revision?: string | null
 ): Promise<Response> {
   if (!/^[a-zA-Z0-9_-]+$/.test(name)) {
@@ -367,7 +367,7 @@ export async function serveWorkspaceFile(
   workspaceRoot: string,
   tail: string,
   range?: string | null,
-  ifNoneMatch?: string | null
+  ifNoneMatch?: string
 ): Promise<Response> {
   const realTarget = resolveWorkspaceMediaFile(workspaceRoot, tail)
   if (realTarget instanceof Response) return realTarget

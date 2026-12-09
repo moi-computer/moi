@@ -20,6 +20,5 @@ test('matches any entry of a list, and the wildcard', () => {
 
 test('no header never matches', () => {
   expect(etagMatches(undefined, '"12-34"')).toBe(false)
-  expect(etagMatches(null, '"12-34"')).toBe(false)
   expect(etagMatches('', '"12-34"')).toBe(false)
 })

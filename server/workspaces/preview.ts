@@ -30,7 +30,7 @@ const PASSTHROUGH_RE = /\.(gif|svg)$/i
 export async function serveWorkspaceImagePreview(
   workspaceRoot: string,
   tail: string,
-  ifNoneMatch?: string | null
+  ifNoneMatch?: string
 ): Promise<Response> {
   const resize = RESIZE_RE.test(tail)
   if (!resize && !PASSTHROUGH_RE.test(tail)) {

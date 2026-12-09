@@ -200,7 +200,7 @@ export async function serveAppletThumbnail(
   workspacePath: string,
   kind: AppletKind,
   id: string,
-  ifNoneMatch?: string | null,
+  ifNoneMatch?: string,
   version?: string
 ): Promise<Response> {
   if (!isValidAppletId(id)) return new Response('Invalid id', { status: 400 })
