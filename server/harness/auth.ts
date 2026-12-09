@@ -54,8 +54,12 @@ function sameAvailability(a: HarnessAvailability, b: HarnessAvailability): boole
   )
 }
 
+// A problem is usually being fixed right now, so notice the fix quickly.
+const UNAVAILABLE_TTL_MS = 5_000
+
 export function createHarnessStore(options: HarnessStoreOptions) {
-  const ttlMs = options.availabilityTtlMs ?? 30_000
+  const ttlMs = options.availabilityTtlMs ?? 60_000
+  const unavailableTtlMs = Math.min(ttlMs, UNAVAILABLE_TTL_MS)
   const pollMs = options.loginPollMs ?? 2_000
   const deadlineMs = options.loginDeadlineMs ?? 10 * 60_000
   const entries = new Map<string, HarnessEntry>()
@@ -70,27 +74,56 @@ export function createHarnessStore(options: HarnessStoreOptions) {
     return entry
   }
 
-  async function probeFresh(ws: HarnessTarget): Promise<HarnessAvailability> {
+  // Run the probe, shared by concurrent callers, and cache what it returns.
+  function probe(ws: HarnessTarget): Promise<HarnessAvailability> {
     const entry = entryFor(ws)
-    if (!entry.probe) {
-      entry.probe = Promise.resolve()
-        .then(() => options.probe(ws))
-        .catch(err => failedProbeAvailability(ws, err))
-        .finally(() => {
-          entry.probe = undefined
-        })
-    }
-    const value = await entry.probe
-    entry.cached = { value, checkedAt: Date.now() }
-    return value
+    entry.probe ??= Promise.resolve()
+      .then(() => options.probe(ws))
+      .then(value => {
+        entry.cached = { value, checkedAt: Date.now() }
+        return value
+      })
+      .finally(() => {
+        entry.probe = undefined
+      })
+    return entry.probe
   }
 
-  async function getAvailability(ws: HarnessTarget, fresh = false): Promise<HarnessAvailability> {
-    const entry = entryFor(ws)
-    if (!fresh && entry.cached && Date.now() - entry.cached.checkedAt < ttlMs) {
-      return entry.cached.value
+  async function probeFresh(ws: HarnessTarget): Promise<HarnessAvailability> {
+    try {
+      return await probe(ws)
+    } catch (err) {
+      const value = failedProbeAvailability(ws, err)
+      entryFor(ws).cached = { value, checkedAt: Date.now() }
+      return value
     }
-    return probeFresh(ws)
+  }
+
+  // Re-check a stale "available" without making anyone wait. Clients hear
+  // about it only when the answer changed; a probe that could not run keeps
+  // the last known answer.
+  async function revalidate(ws: HarnessTarget, previous: HarnessAvailability) {
+    try {
+      const value = await probe(ws)
+      if (!sameAvailability(value, previous)) options.publish()
+    } catch (err) {
+      console.error(`[harness-auth] background probe failed for ${harnessFor(ws).id}`, err)
+    }
+  }
+
+  // A working agent always answers from memory, however old the snapshot,
+  // and is re-checked in the background once it is stale. Anything else
+  // waits for a probe: the user is already on a recovery screen, and a
+  // wrong "signed out" is worse than a short wait.
+  async function getAvailability(ws: HarnessTarget, fresh = false): Promise<HarnessAvailability> {
+    const cached = entryFor(ws).cached
+    if (fresh || !cached) return probeFresh(ws)
+    const available = cached.value.status === 'available'
+    const age = Date.now() - cached.checkedAt
+    if (age < (available ? ttlMs : unavailableTtlMs)) return cached.value
+    if (!available) return probeFresh(ws)
+    void revalidate(ws, cached.value)
+    return cached.value
   }
 
   // Bypass the TTL and push the result even if it's unchanged. For callers

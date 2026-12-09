@@ -42,6 +42,49 @@ test('serves the cached availability within the TTL and re-probes after invalida
   expect(probes).toBe(2)
 })
 
+test('a stale available answer is served at once and re-checked in the background', async () => {
+  let next: HarnessAvailability = { status: 'available' }
+  const publish = mock(() => {})
+  const store = createHarnessStore({
+    probe: async () => next,
+    startLogin: async () => instructions,
+    publish,
+    availabilityTtlMs: 0
+  })
+
+  await store.getAvailability(ws)
+  next = signedOut
+  expect(await store.getAvailability(ws)).toEqual({ status: 'available' })
+  await until(() => publish.mock.calls.length === 1)
+  expect(await store.getAvailability(ws)).toEqual(signedOut)
+})
+
+test('a failed background check keeps the last known answer', async () => {
+  const errorLog = spyOn(console, 'error').mockImplementation(() => {})
+  let fail = false
+  const publish = mock(() => {})
+  const store = createHarnessStore({
+    probe: async () => {
+      if (fail) throw new Error('offline')
+      return { status: 'available' }
+    },
+    startLogin: async () => instructions,
+    publish,
+    availabilityTtlMs: 0
+  })
+
+  try {
+    await store.getAvailability(ws)
+    fail = true
+    await store.getAvailability(ws)
+    await until(() => errorLog.mock.calls.length === 1)
+    expect(await store.getAvailability(ws)).toEqual({ status: 'available' })
+    expect(publish).not.toHaveBeenCalled()
+  } finally {
+    errorLog.mockRestore()
+  }
+})
+
 test('refresh bypasses the TTL and publishes even when nothing else asked', async () => {
   const publish = mock(() => {})
   let probes = 0
