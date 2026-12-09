@@ -137,14 +137,16 @@ export function useWorkspaceNavigation({ views, onOpenChat }: UseWorkspaceNaviga
 
         if (!isWorkspaceTabId(targetPath))
           throw new Error('This destination is unavailable in this workspace')
-        let availableViews = getCachedViews(queryClient, workspaceId) ?? latest.current.views
+        let availableViews =
+          getCachedViews(queryClient, workspaceId, apiBase) ?? latest.current.views
         if (!tabAvailable(targetPath, availableViews)) {
           await Promise.all(
-            [workspaceKeys.views(workspaceId), workspaceKeys.state(workspaceId)].map(queryKey =>
-              queryClient.refetchQueries({ queryKey, exact: true }, { throwOnError: true })
+            [workspaceKeys.views(workspaceId, apiBase), workspaceKeys.state(workspaceId)].map(
+              queryKey =>
+                queryClient.refetchQueries({ queryKey, exact: true }, { throwOnError: true })
             )
           )
-          availableViews = getCachedViews(queryClient, workspaceId) ?? latest.current.views
+          availableViews = getCachedViews(queryClient, workspaceId, apiBase) ?? latest.current.views
         }
         if (!tabAvailable(targetPath, availableViews))
           throw new Error('This destination is unavailable in this workspace')

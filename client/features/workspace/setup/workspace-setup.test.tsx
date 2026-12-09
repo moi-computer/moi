@@ -43,7 +43,11 @@ function ScreenFixture({ workspaceId = 'test', contentPending = false }: ScreenF
         isLoading: false
       }}
     >
-      <WorkspaceScreen contentPending={contentPending} widgets={[]} views={[]} />
+      <WorkspaceScreen
+        contentPending={contentPending}
+        widgets={{ data: [], hasData: true, isError: false, isFetching: false, refetch: () => {} }}
+        views={[]}
+      />
     </WorkspaceLayoutContext>
   )
 }

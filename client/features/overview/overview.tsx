@@ -17,18 +17,21 @@ import {
   WorkspaceSettingsDialogTrigger
 } from '@/client/features/workspace/settings/workspace-settings-dialog'
 import { useWorkspaceLayoutCtx } from '@/client/features/workspace/workspace-layout-context'
+import { WorkspaceErrorMessage } from '@/client/features/workspace/workspace-error-states'
 import { renderDefaultWidget } from '@/client/features/overview/default/registry'
 import { findWidgetPosition, updateStoredGridPositions } from '@/client/features/overview/grid'
 import type { GridItem, GridPosition, PositionedGridItem } from '@/client/features/overview/grid'
 import { WidgetShell } from '@/client/features/applets/widget-shell'
 import { Button } from '@/client/components/ui/button'
+import { Skeleton } from '@/client/components/ui/skeleton'
 import { cn } from '@/client/lib/cn'
-import type { ViewInfo, WidgetInfo } from '@/lib/types'
+import type { ViewInfo } from '@/lib/types'
 import { isDefaultWidget } from '@/lib/default-widgets'
 
 import { HiddenPanel } from './hidden-panel'
 import { WorkspaceName } from './workspace-name'
 import { WidgetCanvas } from './widget-canvas'
+import type { WidgetsQuery } from './api'
 
 type NoWidgetsCreatedProps = {
   onCreateWidget?: () => void
@@ -62,6 +65,7 @@ function NoWidgetsCreated({ onCreateWidget }: NoWidgetsCreatedProps) {
 }
 
 type OverviewHeaderProps = {
+  widgetsReady: boolean
   customizing: boolean
   theming: boolean
   onCustomizingChange: (customizing: boolean) => void
@@ -111,6 +115,7 @@ function OverviewHeaderAction({
 }
 
 function OverviewHeader({
+  widgetsReady,
   customizing,
   theming,
   onCustomizingChange,
@@ -124,6 +129,7 @@ function OverviewHeader({
           Icon={IconReplace}
           label="Customize"
           active={customizing}
+          disabled={!widgetsReady}
           onClick={() => onCustomizingChange(!customizing)}
         />
         <OverviewHeaderAction
@@ -167,7 +173,7 @@ type OverviewProps = {
   onThemingChange: (theming: boolean) => void
   onCustomizingChange: (customizing: boolean) => void
   // Authoritative widget set from useWidgets; positions come from layout.
-  widgets: WidgetInfo[]
+  widgets: WidgetsQuery
   views: ViewInfo[]
 }
 
@@ -180,7 +186,7 @@ export function Overview({
   theming,
   onThemingChange,
   onCustomizingChange,
-  widgets,
+  widgets: { data: widgets, hasData, isError, isFetching, refetch },
   views
 }: OverviewProps) {
   const { layout, setLayout } = useWorkspaceLayoutCtx()
@@ -201,7 +207,6 @@ export function Overview({
   const showCreationState = !customizing && visibleItems.every(item => isDefaultWidget(item.id))
 
   const [panelRef, panelHeight] = usePanelHeight()
-  const panelOpen = customizing
 
   useAppletThumbnails({
     kind: 'widget',
@@ -243,6 +248,26 @@ export function Overview({
     setLayout({ widgetGrid: updateStoredGridPositions(layout.widgetGrid, positions) })
   }
 
+  let emptyState = showCreationState ? (
+    <NoWidgetsCreated onCreateWidget={onCreateWidget} />
+  ) : undefined
+  if (!hasData) {
+    emptyState = isError ? (
+      <div className="flex size-full">
+        <WorkspaceErrorMessage
+          title="Couldn’t load widgets"
+          retrying={isFetching}
+          onRetry={refetch}
+        />
+      </div>
+    ) : (
+      <div role="status" aria-label="Loading widgets" className="grid size-full grid-cols-2 gap-2">
+        <Skeleton className="rounded-2xl squircle" />
+        <Skeleton className="rounded-2xl squircle" />
+      </div>
+    )
+  }
+
   return (
     // Shared working area below the header and positioning context for the bottom panel.
     <div className="relative min-h-0 flex-1 bg-background">
@@ -252,16 +277,15 @@ export function Overview({
           customizing={customizing}
           header={
             <OverviewHeader
+              widgetsReady={hasData}
               customizing={customizing}
               theming={theming}
               onCustomizingChange={onCustomizingChange}
               onThemingChange={onThemingChange}
             />
           }
-          emptyState={
-            showCreationState ? <NoWidgetsCreated onCreateWidget={onCreateWidget} /> : undefined
-          }
-          bottomInset={panelOpen ? panelHeight : 0}
+          emptyState={emptyState}
+          bottomInset={customizing ? panelHeight : 0}
           renderItem={renderItem}
           onMove={move}
           onEdit={onEditWidget}

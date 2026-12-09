@@ -1,22 +1,12 @@
-import { WorkspaceLoadingState, WorkspaceFallbackScreen } from './workspace-fallback-screen'
-import { WorkspaceOpenError, WorkspaceUnavailableState } from './workspace-error-states'
 import { type ReactNode, createContext, useCallback, useContext, useMemo, useRef } from 'react'
 
 import { useQueryClient } from '@tanstack/react-query'
 
-import { useWorkspaces } from '@/client/features/home/api'
-
-import {
-  type WorkspaceLayoutResponse,
-  useSaveLayout,
-  useWorkspaceLayout
-} from '@/client/features/workspace/api'
+import { type WorkspaceLayoutResponse, useSaveLayout } from '@/client/features/workspace/api'
 import { workspaceKeys } from '@/client/api/workspace-keys'
 import { useLatestRef } from '@/client/lib/use-latest-ref'
 import type { WorkspaceLayout, WorkspaceLayoutPatch, HarnessType } from '@/lib/types'
 import { createDefaultWorkspaceLayout } from '@/lib/workspace-layout'
-
-import { useWorkspaceState } from './workspace-state'
 
 export type WorkspaceLayoutContextValue = {
   // Shared widget layout and theme. Falls back to an
@@ -74,16 +64,15 @@ function stripMeta(data: WorkspaceLayoutResponse): WorkspaceLayout {
 
 type WorkspaceLayoutProviderProps = {
   id: string
+  data: WorkspaceLayoutResponse | undefined
   children: ReactNode
 }
 
-// Owns the layout query + mutation for a workspace and hands the rest of the
-// tree a store-like `{ layout, setLayout }` API backed by React Query.
-export function WorkspaceLayoutProvider({ id, children }: WorkspaceLayoutProviderProps) {
+// The route loads the workspace. This provider exposes the layout and keeps
+// layout edits optimistic through the same React Query cache.
+export function WorkspaceLayoutProvider({ id, data, children }: WorkspaceLayoutProviderProps) {
   const qc = useQueryClient()
-  const query = useWorkspaceLayout(id)
   const save = useSaveLayout(id)
-  const personal = useWorkspaceState(id)
 
   // `setLayout` must be referentially stable (it feeds effect deps in the grid
   // reconcile), so reach the latest mutate via a ref instead of closing over it.
@@ -120,46 +109,18 @@ export function WorkspaceLayoutProvider({ id, children }: WorkspaceLayoutProvide
   // is already stable; the rest derive from `query.data`.
   const value = useMemo<WorkspaceLayoutContextValue>(
     () => ({
-      layout: query.data ? stripMeta(query.data) : createDefaultWorkspaceLayout(),
+      layout: data ? stripMeta(data) : createDefaultWorkspaceLayout(),
       setLayout,
-      name: query.data?.name ?? null,
-      cwd: query.data?.cwd ?? null,
-      harness: query.data?.harness ?? (query.data && !query.data.isRemote ? 'claude-code' : null),
+      name: data?.name ?? null,
+      cwd: data?.cwd ?? null,
+      harness: data?.harness ?? (data && !data.isRemote ? 'claude-code' : null),
       workspaceId: id,
-      apiBase: query.data?.apiBase ?? '',
-      isRemote: query.data?.isRemote ?? false,
-      isLoading: query.isLoading
+      apiBase: data?.apiBase ?? '',
+      isRemote: data?.isRemote ?? false,
+      isLoading: !data
     }),
-    [query.data, query.isLoading, setLayout, id]
+    [data, setLayout, id]
   )
 
-  const { data: workspaces } = useWorkspaces()
-  const missing = workspaces && !workspaces.some(workspace => workspace.id === id)
-
-  return (
-    <WorkspaceLayoutContext value={value}>
-      {missing ? (
-        <WorkspaceFallbackScreen showPanel>
-          <WorkspaceUnavailableState />
-        </WorkspaceFallbackScreen>
-      ) : query.isPending || personal.isPending ? (
-        <WorkspaceFallbackScreen>
-          <WorkspaceLoadingState />
-        </WorkspaceFallbackScreen>
-      ) : (query.isError && !query.data) || (personal.isError && !personal.data) ? (
-        <WorkspaceFallbackScreen showPanel>
-          <WorkspaceOpenError
-            error={query.error ?? personal.error!}
-            retrying={query.isFetching || personal.isFetching}
-            onRetry={() => {
-              void query.refetch()
-              void personal.refetch()
-            }}
-          />
-        </WorkspaceFallbackScreen>
-      ) : (
-        children
-      )}
-    </WorkspaceLayoutContext>
-  )
+  return <WorkspaceLayoutContext value={value}>{children}</WorkspaceLayoutContext>
 }

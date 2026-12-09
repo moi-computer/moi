@@ -4,7 +4,14 @@ import { existsSync } from 'node:fs'
 import type { WidgetConfig, WidgetInfo, WorkspaceEntry } from '@/lib/types'
 
 import { syncAppletLogAfterBuild } from './log'
-import { buildApplets, getAppletPaths, getAppletRevision, listBuilt, serveApplet } from './'
+import {
+  buildApplets,
+  getAppletPaths,
+  getAppletRevision,
+  listBuilt,
+  listBuiltEntries,
+  serveApplet
+} from './'
 import { serializeWorkspaceBundle } from './bundle-queue'
 import { AppletMutationError, deleteAppletSourceFiles } from './applet-source'
 import { isDefaultWidget } from '@/lib/default-widgets'
@@ -89,20 +96,20 @@ export function listBuiltWidgets(workspacePath: string): Promise<string[]> {
 }
 
 async function getWidgetList(workspacePath: string): Promise<WidgetInfo[]> {
-  const [names, manifest] = await Promise.all([
-    listBuiltWidgets(workspacePath),
+  const { buildDir } = getAppletPaths(workspacePath, 'widget')
+  const [built, manifest] = await Promise.all([
+    listBuiltEntries(buildDir),
     readManifest(workspacePath)
   ])
-  return names.map(id => {
+  return built.map(({ id, revision }) => {
     const raw = manifest[id] ?? {}
     const rowSpan = VALID_SPANS.includes(raw.rowSpan) ? raw.rowSpan : DEFAULT_CONFIG.rowSpan
     const colSpan = VALID_SPANS.includes(raw.colSpan) ? raw.colSpan : DEFAULT_CONFIG.colSpan
     const requiredEnv = Array.isArray(raw.requiredEnv) ? raw.requiredEnv : undefined
-    const revision = getAppletRevision(workspacePath, 'widget', id)
     return {
       id,
       config: { rowSpan, colSpan, ...(requiredEnv ? { requiredEnv } : {}) } as WidgetConfig,
-      ...(revision ? { revision } : {})
+      revision
     }
   })
 }

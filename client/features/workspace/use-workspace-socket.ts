@@ -11,12 +11,12 @@ import { createWorkspaceSocket, getWorkspaceAddress } from './remote'
 // The owner's live connection for the shown workspace. Shared updates join the
 // app's event stream under this browser's workspace ID, so listeners treat
 // local and remote workspaces alike.
-export function useWorkspaceSocket(workspaceId: string): ReconnectingSocket {
+export function useWorkspaceSocket(workspaceId: string, enabled = true): ReconnectingSocket {
   const events = useAppContext()?.events
   const queryClient = useQueryClient()
   const socket = useMemo(() => createWorkspaceSocket(workspaceId), [workspaceId])
   useEffect(() => {
-    if (!events) return
+    if (!events || !enabled) return
     // Mark the owner's snapshot stale before the visitor's layout refetch reads it.
     const refreshOwnerInfo = () => {
       const address = getWorkspaceAddress(workspaceId, queryClient)
@@ -46,6 +46,6 @@ export function useWorkspaceSocket(workspaceId: string): ReconnectingSocket {
       unsubscribe()
       stop()
     }
-  }, [events, queryClient, socket, workspaceId])
+  }, [enabled, events, queryClient, socket, workspaceId])
   return socket
 }

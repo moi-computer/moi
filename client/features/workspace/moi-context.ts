@@ -24,7 +24,9 @@
 //   the field in `useMoiUserMessageContext`'s builder below.
 import { useCallback } from 'react'
 
-import { useViews } from '@/client/features/views/api'
+import { useQueryClient } from '@tanstack/react-query'
+import { getCachedViews } from '@/client/features/views/api'
+import { useWorkspaceLayoutCtx } from '@/client/features/workspace/workspace-layout-context'
 import { useWorkspaceId } from '@/client/features/workspace/workspace-context'
 import type { AppletContext, MoiContext } from '@/lib/moi-context'
 import type { ViewInfo, WorkspaceTabId } from '@/lib/types'
@@ -109,9 +111,11 @@ export function useMoiUserMessageContext({
   appletParams
 }: WorkspaceTabAddress): (options?: MoiUserMessageOptions) => MoiContext {
   const workspaceId = useWorkspaceId()
-  const views = useViews(workspaceId).data
+  const { apiBase } = useWorkspaceLayoutCtx()
+  const queryClient = useQueryClient()
   return useCallback(
     (options: MoiUserMessageOptions = {}) => {
+      const views = getCachedViews(queryClient, workspaceId, apiBase)
       const directives = takeChatDirectives(workspaceId, options.directives ?? [])
       const tabParams = envelopeTabParams(activeTab, appletParams)
       return {
@@ -124,6 +128,6 @@ export function useMoiUserMessageContext({
         ...(directives.length > 0 ? { directives } : {})
       }
     },
-    [workspaceId, activeTab, appletParams, views]
+    [queryClient, workspaceId, apiBase, activeTab, appletParams]
   )
 }

@@ -8,7 +8,8 @@ export const workspaceKeys = {
   layout: (id: string) => ['workspaces', 'layout', id] as const,
   widgets: (id: string) => ['workspaces', 'widgets', id] as const,
   appletThumbnails: (id: string) => ['workspaces', 'applet-thumbnails', id] as const,
-  views: (id: string) => ['workspaces', 'views', id] as const,
+  views: (id: string, apiBase?: string) =>
+    ['workspaces', 'views', id, ...(apiBase ? [apiBase] : [])] as const,
   sessions: (id: string) => ['workspaces', 'sessions', id] as const,
   events: (id: string, sessionId: string) => ['workspaces', 'events', id, sessionId] as const,
   // Per-user chat state (`GET /api/workspaces/:id/state`).
