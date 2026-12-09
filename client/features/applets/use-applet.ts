@@ -149,6 +149,7 @@ function useApplet(kind: AppletKindSpec, name: string, revision?: string): Apple
   useEffect(() => {
     load()
     return () => {
+      // oxlint-disable-next-line react-hooks/exhaustive-deps -- A counter, not a node: the cleanup must bump its latest value.
       generation.current++
     }
   }, [load])

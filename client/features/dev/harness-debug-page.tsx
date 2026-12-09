@@ -246,6 +246,7 @@ export function HarnessDebugPage() {
   // meaningless there (a codex resume of a Claude session id just errors),
   // so start a fresh thread.
   useEffect(() => {
+    // oxlint-disable-next-line react/set-state-in-effect -- A new workspace starts a new thread.
     setSessionId(crypto.randomUUID())
     setIsNew(true)
     setEvents(null)
@@ -255,6 +256,7 @@ export function HarnessDebugPage() {
   useEffect(() => {
     if (!workspaceId) return
     wireCursor.current = 0
+    // oxlint-disable-next-line react/set-state-in-effect -- The wire log restarts with the poll for a new workspace.
     setWire([])
     const timer = setInterval(async () => {
       try {

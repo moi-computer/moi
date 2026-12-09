@@ -244,6 +244,7 @@ export function WorkspaceContent({ widgets, views: allViews }: WorkspaceContentP
   useEffect(() => {
     if (!activeDraftViewId) return
     if (mode === 'fullscreen') setFloatingChatOpen(true)
+    // oxlint-disable-next-line react/set-state-in-effect -- Opening a draft view moves focus to the chat.
     setChatFocusRequest(request => request + 1)
   }, [activeDraftViewId, mode, setFloatingChatOpen])
 
