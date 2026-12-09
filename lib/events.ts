@@ -10,10 +10,12 @@ import type {
 } from './types'
 
 // The workspace URL supplies scope on the wire; the browser adds its local ID.
+// A `*:changed` event names the build it announces (the applet's list
+// `revision`); an owner on an older Moi sends none.
 export type SharedWorkspaceEvent =
-  | { type: 'widget:changed'; name: string }
+  | { type: 'widget:changed'; name: string; revision?: string }
   | { type: 'widgets-list:changed'; widgets: WidgetInfo[] }
-  | { type: 'view:changed'; name: string }
+  | { type: 'view:changed'; name: string; revision?: string }
   | { type: 'views-list:changed'; views: CompiledView[] }
   | { type: 'view:deleted'; name: string }
   | { type: 'workspace-config:changed'; origin?: string }

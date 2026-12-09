@@ -156,7 +156,13 @@ export async function handleBundle(
   const changedServerModules = new Set<string>()
   for (const r of results) {
     if (r.status === 'built') {
-      publish({ type: 'widget:changed', workspaceId, name: r.name })
+      const revision = getAppletRevision(workspacePath, 'widget', r.name)
+      publish({
+        type: 'widget:changed',
+        workspaceId,
+        name: r.name,
+        ...(revision ? { revision } : {})
+      })
       for (const m of r.serverModules ?? []) changedServerModules.add(m)
     }
   }

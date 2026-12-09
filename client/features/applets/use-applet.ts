@@ -13,6 +13,7 @@ import {
   getCachedApplet,
   invalidateApplet,
   invalidateAppletSegment,
+  isAppletOutdated,
   setCachedApplet
 } from '@/client/features/applets/applet-cache'
 import { attachAppletBridge } from '@/client/features/applets/applet-runtime'
@@ -87,7 +88,7 @@ function loadApplet(
     }
   )
 
-  setCachedApplet(key, promise)
+  setCachedApplet(key, promise, revision)
   return promise
 }
 
@@ -96,8 +97,8 @@ function useApplet(kind: AppletKindSpec, name: string, revision?: string): Apple
   const { base } = useRouter()
   const key = appletKey(kind.segment, workspaceId, name)
   const generation = useRef(0)
-  // Read at load time only: a revision arriving from a list refetch must not
-  // re-run the load, which would remount an applet that is already current.
+  // The cache entry this hook last loaded from.
+  const loadedFrom = useRef<Promise<ComponentType<AppletComponentProps>> | undefined>(undefined)
   const revisionRef = useLatestRef(revision)
   const [loaded, setLoaded] = useState<{ key: string; state: AppletState }>({
     key,
@@ -105,37 +106,45 @@ function useApplet(kind: AppletKindSpec, name: string, revision?: string): Apple
   })
   const state: AppletState = loaded.key === key ? loaded.state : { status: 'loading', version: 0 }
 
-  const load = useCallback(() => {
-    const request = ++generation.current
-    loadApplet(kind, workspaceId, name, base, revisionRef.current)
-      .then(Component => {
-        if (request !== generation.current) return
-        setLoaded(prev => ({
-          key,
-          state: { status: 'ready', Component, version: prev.state.version + 1 }
-        }))
-      })
-      .catch(err => {
-        if (request !== generation.current) return
-        // Journal the load failure so `moi debug logs` can surface it to the
-        // agent — otherwise only this tab ever sees it (docs/self-correction.md).
-        reportAppletError(workspaceId, {
-          source: 'load',
-          kind: kind.kind,
-          name,
-          message: String(err),
-          ...(err instanceof Error && err.stack ? { stack: err.stack } : {})
+  const follow = useCallback(
+    (pending: Promise<ComponentType<AppletComponentProps>>) => {
+      loadedFrom.current = pending
+      const request = ++generation.current
+      pending
+        .then(Component => {
+          if (request !== generation.current) return
+          setLoaded(prev => ({
+            key,
+            state: { status: 'ready', Component, version: prev.state.version + 1 }
+          }))
         })
-        setLoaded(prev =>
-          prev.key === key && prev.state.status === 'ready'
-            ? prev
-            : {
-                key,
-                state: { status: 'error', error: String(err), version: prev.state.version + 1 }
-              }
-        )
-      })
-  }, [base, kind, workspaceId, name, key, revisionRef])
+        .catch(err => {
+          if (request !== generation.current) return
+          // Journal the load failure so `moi debug logs` can surface it to the
+          // agent — otherwise only this tab ever sees it (docs/self-correction.md).
+          reportAppletError(workspaceId, {
+            source: 'load',
+            kind: kind.kind,
+            name,
+            message: String(err),
+            ...(err instanceof Error && err.stack ? { stack: err.stack } : {})
+          })
+          setLoaded(prev =>
+            prev.key === key && prev.state.status === 'ready'
+              ? prev
+              : {
+                  key,
+                  state: { status: 'error', error: String(err), version: prev.state.version + 1 }
+                }
+          )
+        })
+    },
+    [kind, workspaceId, name, key]
+  )
+  const load = useCallback(
+    (revision = revisionRef.current) => follow(loadApplet(kind, workspaceId, name, base, revision)),
+    [follow, base, kind, workspaceId, name, revisionRef]
+  )
 
   useEffect(() => {
     load()
@@ -153,21 +162,29 @@ function useApplet(kind: AppletKindSpec, name: string, revision?: string): Apple
   useWorkspaceEvent(workspaceId, event => {
     if (kind.shouldReload(event, name)) {
       invalidateApplet(kind.segment, workspaceId, name)
-      load()
+      // A rebuild event names its build, which the list may not show yet.
+      const built =
+        event.type === 'widget:changed' || event.type === 'view:changed'
+          ? event.revision
+          : undefined
+      load(built ?? revisionRef.current)
     }
   })
 
-  // Revisions catch rebuilds missed while the owner's socket was disconnected.
-  const remote = isRemoteWorkspace(workspaceId)
-  const seen = useRef({ key, revision })
+  // The list's revision catches every rebuild no event announced here: one made
+  // while another workspace was on screen, or while the socket was down. A
+  // revision for the build already loaded (the list catching up with an event)
+  // is not outdated and remounts nothing.
   useEffect(() => {
-    const previous = seen.current
-    seen.current = { key, revision }
-    if (!remote || previous.key !== key || previous.revision === revision) return
-    if (previous.revision === undefined || revision === undefined) return
-    invalidateApplet(kind.segment, workspaceId, name)
-    load()
-  }, [remote, key, revision, kind.segment, workspaceId, name, load])
+    if (isAppletOutdated(key, revision)) {
+      invalidateApplet(kind.segment, workspaceId, name)
+      load(revision)
+      return
+    }
+    // Another mount of this applet may have reloaded it already.
+    const cached = getCachedApplet(key) as typeof loadedFrom.current
+    if (cached && cached !== loadedFrom.current) follow(cached)
+  }, [key, revision, kind.segment, workspaceId, name, load, follow])
   return state
 }
 

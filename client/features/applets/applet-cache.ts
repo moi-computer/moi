@@ -26,6 +26,9 @@ export function appletKey(segment: AppletSegment, workspaceId: string, name: str
 
 const versions = new Map<string, number>()
 const moduleCache = new Map<string, Promise<unknown>>()
+// The build each cached module was loaded as: the applet's list `revision` at
+// the time, or the one its rebuild event named.
+const loadedRevisions = new Map<string, string>()
 
 export function appletVersion(segment: AppletSegment, workspaceId: string, name: string): number {
   return versions.get(appletKey(segment, workspaceId, name)) ?? 0
@@ -77,8 +80,19 @@ export function getCachedApplet(key: string): Promise<unknown> | undefined {
   return moduleCache.get(key)
 }
 
-export function setCachedApplet(key: string, mod: Promise<unknown>): void {
+export function setCachedApplet(key: string, mod: Promise<unknown>, revision?: string): void {
   moduleCache.set(key, mod)
+  if (revision === undefined) loadedRevisions.delete(key)
+  else loadedRevisions.set(key, revision)
+}
+
+// True when the cached module is not the build the applet list now names.
+// Rebuild events reach only the workspace on screen, over its own socket, so a
+// build made while another workspace was open (or the socket was down) is never
+// announced here. The list is refetched on the way back in, and its revision is
+// then the only sign that the module in hand is old.
+export function isAppletOutdated(key: string, revision: string | undefined): boolean {
+  return revision !== undefined && moduleCache.has(key) && loadedRevisions.get(key) !== revision
 }
 
 // Drop the cached module and bump the load version for one applet, so the next
@@ -89,6 +103,7 @@ export function setCachedApplet(key: string, mod: Promise<unknown>): void {
 export function invalidateApplet(segment: AppletSegment, workspaceId: string, name: string): void {
   const key = appletKey(segment, workspaceId, name)
   moduleCache.delete(key)
+  loadedRevisions.delete(key)
   versions.set(key, (versions.get(key) ?? 0) + 1)
   disposeAppletBridge(key)
 }
@@ -101,6 +116,7 @@ export function invalidateAppletSegment(segment: AppletSegment, workspaceId?: st
   for (const key of new Set([...moduleCache.keys(), ...versions.keys()])) {
     if (key.startsWith(prefix)) {
       moduleCache.delete(key)
+      loadedRevisions.delete(key)
       versions.set(key, (versions.get(key) ?? 0) + 1)
       disposeAppletBridge(key)
     }

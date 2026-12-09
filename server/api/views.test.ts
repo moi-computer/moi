@@ -334,6 +334,24 @@ test('archive failure leaves compiled view files, chats and tabs available to re
   expect(published).not.toContainEqual({ type: 'view:deleted', name: 'cards' })
 })
 
+test('a rebuild announces the view with its revision before the list that names it', async () => {
+  type Published = { type: string; revision?: string; views?: ViewInfo[] }
+  published = []
+  await handleBundleViews(event => published.push(event), workspaceId, workspaceDir, true, 'cards')
+  const events = published as Published[]
+  const changed = events.findIndex(event => event.type === 'view:changed')
+  const list = events.findIndex(event => event.type === 'views-list:changed')
+  expect(changed).toBeGreaterThanOrEqual(0)
+  // A browser that got the list first would reload an open view twice.
+  expect(list).toBeGreaterThan(changed)
+  const listed = events[list]!.views!.find(view => view.id === 'cards')
+  expect(listed).toMatchObject({ status: 'compiled', revision: expect.any(String) })
+  expect(events[changed]).toMatchObject({
+    name: 'cards',
+    revision: (listed as { revision: string }).revision
+  })
+})
+
 test('a bundled pending view moves from the state to the compiled list', async () => {
   const view = await createPendingView(ws)
   const list = async () =>
