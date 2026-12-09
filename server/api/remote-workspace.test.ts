@@ -354,6 +354,8 @@ test('remote scratchpad documents and assets stay on the owner', async () => {
   const { src } = await upload.json()
   const asset = await api.request(`${base}/scratchpad/assets/${src.slice('asset:'.length)}`)
   expect(asset.status).toBe(200)
+  // Canvas content: the browser may keep it, a cache shared between users may not.
+  expect(asset.headers.get('cache-control')).toBe('private, max-age=31536000, immutable')
   expect(new Uint8Array(await asset.arrayBuffer())).toEqual(new Uint8Array([1, 2, 3]))
 })
 
