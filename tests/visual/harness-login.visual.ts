@@ -1,5 +1,5 @@
 import { expect } from '@uiverify/bun'
-import type { ClientAppConfig, HarnessStatuses } from '@/lib/types'
+import type { StartupResponse, HarnessStatuses } from '@/lib/types'
 import type { Identity } from '@/client/features/identity/types'
 import { suite } from './fixtures'
 
@@ -31,11 +31,13 @@ for (const type of ['claude-code', 'codex'] as const) {
           email: 'alex@example.com',
           isAnonymous: false
         } satisfies Identity,
-        '/api/config': {
-          environment: 'cloud',
-          demo: false,
-          demoInstallUrl: ''
-        } satisfies ClientAppConfig,
+        '/api/startup': {
+          config: {
+            environment: 'cloud',
+            demo: false,
+            demoInstallUrl: ''
+          }
+        } satisfies StartupResponse,
         '/api/settings': { showOnboarding: true, autoUpdateSkills: false },
         '/api/harnesses/status': {
           openclaw: { availability: { status: 'unavailable', reason: 'Not installed' } },

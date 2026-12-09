@@ -1,5 +1,5 @@
 // Cloud demo protections on the API: both workspace-creation routes refuse
-// with 403, and GET /api/config exposes the flag to the client. The demo flag
+// with 403, and GET /api/startup exposes the flag to the client. The demo flag
 // comes from the startup config, toggled here via MOI_DEMO + the
 // resetAppConfig test seam.
 import { afterEach, beforeEach, expect, test } from 'bun:test'
@@ -56,12 +56,12 @@ test('cloud demo blocks adding an existing folder', async () => {
   expect(await response.text()).toBe('Workspace creation is not available in the Moi demo')
 })
 
-test('GET /api/config reports the demo flag and install url', async () => {
-  const response = await api.request('/api/config')
+test('GET /api/startup reports the demo flag and install url', async () => {
+  const response = await api.request('/api/startup')
   const body = await response.json()
 
   expect(response.status).toBe(200)
-  expect(body).toEqual({
+  expect(body.config).toEqual({
     environment: 'cloud',
     demo: true,
     demoInstallUrl: 'https://moi.computer'

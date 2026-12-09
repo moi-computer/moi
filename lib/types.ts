@@ -1,6 +1,7 @@
 import type { RemoteWorkspaceTarget } from './workspace-config'
 import type { PreviewBlock, StreamEvent } from './format'
 import type { IdentityIconId } from './identity-icons'
+import type { Profile } from './collab/types'
 import type { MoiContext } from './moi-context'
 import type { WorkspaceTheme } from './themes'
 import type { AttachmentInput, WidgetConfig } from 'moi'
@@ -350,7 +351,7 @@ export type AppSettings = {
   autoUpdateSkills: boolean
 }
 
-// Client-safe startup config, served by GET /api/config. Deployment settings
+// Client-safe config from GET /api/startup. Deployment settings
 // come from config.json and MOI_* env overrides. See server/app-config.ts.
 export type AppEnvironment = 'local' | 'cloud'
 
@@ -361,6 +362,12 @@ export type ClientAppConfig = {
   demo: boolean
   // Link target for the cloud-demo promo dialog.
   demoInstallUrl: string
+}
+
+export type StartupResponse = {
+  config: ClientAppConfig
+  // Omitted when Access is unconfigured. Null when Access cannot verify a user.
+  cloudflareAccessIdentity?: Profile | null
 }
 
 export type UpdateStatus = {

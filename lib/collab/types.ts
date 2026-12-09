@@ -3,16 +3,6 @@ import type { ConnectionStatus, Profile } from 'moi/collab'
 
 export type { ConnectionStatus, Profile } from 'moi/collab'
 
-// An authenticating proxy in front of the deployment that moi trusts.
-export type AuthProvider = 'cloudflare-access'
-
-// Complete snapshot from GET /api/proxy-user. No provider means no proxy;
-// a provider without a profile means no verified user.
-export type ProxyUserState = {
-  provider?: AuthProvider
-  profile?: Profile
-}
-
 export type ConnectionLocation = { page: string; status: ConnectionStatus }
 
 export type PresenceRegistration = {

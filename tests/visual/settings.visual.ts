@@ -21,7 +21,7 @@ describe('Settings', () => {
     },
     {
       api: {
-        '/api/config': { environment: 'cloud', demo: false, demoInstallUrl: '/' },
+        '/api/startup': { config: { environment: 'cloud', demo: false, demoInstallUrl: '/' } },
         '/cloud/api/me': {
           id: 'alex',
           type: 'user',
@@ -48,7 +48,7 @@ describe('Settings', () => {
           await expect(dialog.getByRole('button', { name: 'Delete workspace' })).toBeVisible()
         }
       },
-      { api: { '/api/config': { environment, demo: false, demoInstallUrl: '/' } } }
+      { api: { '/api/startup': { config: { environment, demo: false, demoInstallUrl: '/' } } } }
     )
   }
 

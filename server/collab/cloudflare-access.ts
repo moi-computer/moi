@@ -3,7 +3,7 @@ import type { FetchImplementation } from 'jose'
 
 import { colorForId } from '@/lib/collab/colors'
 import { isProfile } from '@/lib/collab/protocol'
-import type { ProxyUserState, Profile } from '@/lib/collab/types'
+import type { Profile } from '@/lib/collab/types'
 
 import { type CloudflareAccessConfig, getAppConfig } from '../app-config'
 
@@ -62,17 +62,17 @@ export function accessProfile({ id, email }: AccessUser): Profile | null {
 // The verifier and its key cache live as long as the resolved config object.
 let current: { config: CloudflareAccessConfig; verify: AccessVerifier } | null = null
 
-// Who the configured proxy says sent this request. Without Cloudflare Access
-// configured, moi trusts no proxy and every request resolves to no provider.
-export async function proxyUserState(req: Request): Promise<ProxyUserState> {
+// Undefined means Access is unconfigured. Null means the request has no verified user.
+export async function getCloudflareAccessIdentity(
+  req: Request
+): Promise<Profile | null | undefined> {
   const config = getAppConfig().cloudflareAccess
-  if (!config) return {}
+  if (!config) return undefined
   if (current?.config !== config) current = { config, verify: accessVerifier(config) }
   // The header Access adds wins; the cookie covers proxies that drop it.
   const token =
     req.headers.get(ACCESS_TOKEN_HEADER) ??
     new Bun.CookieMap(req.headers.get('cookie') ?? '').get(ACCESS_TOKEN_COOKIE)
   const user = token ? await current.verify(token) : null
-  const profile = user ? accessProfile(user) : null
-  return profile ? { provider: 'cloudflare-access', profile } : { provider: 'cloudflare-access' }
+  return user ? accessProfile(user) : null
 }

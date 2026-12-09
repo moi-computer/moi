@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { Router, useLocation } from 'wouter'
 import { memoryLocation } from 'wouter/memory-location'
 
-import { loadAppConfig } from '@/client/api/app-config'
+import { loadStartup } from '@/client/api/app-config'
 import { Button } from '@/client/components/ui/button'
 import { Input } from '@/client/components/ui/input'
 import {
@@ -227,7 +227,7 @@ export async function mountSetupPreview(element: HTMLElement) {
       close() {}
     }
   })
-  await loadAppConfig()
+  await loadStartup()
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const locationHook = memoryLocation({
     path: `/workspace/${PREVIEW_WORKSPACE_ID}`

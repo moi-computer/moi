@@ -42,11 +42,9 @@ export function createSetupMocks(
     const path = url.pathname
     if (url.origin !== 'http://preview.invalid')
       throw new Error('Sandbox blocked an external request')
-    if (path === '/api/config' && method === 'GET') {
+    if (path === '/api/startup' && method === 'GET') {
       return Response.json({
-        environment,
-        demo: false,
-        demoInstallUrl: ''
+        config: { environment, demo: false, demoInstallUrl: '' }
       })
     }
     if (path === `/api/workspaces/${PREVIEW_WORKSPACE_ID}` && method === 'DELETE')

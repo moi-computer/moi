@@ -256,7 +256,7 @@ export function resetAppConfig(): void {
   _config = null
 }
 
-// The only shape that reaches the browser (GET /api/config). Server-only keys
+// The only deployment config that reaches the browser (GET /api/startup). Server-only keys
 // added to AppConfig later stay out unless explicitly forwarded here.
 export function clientAppConfig(): ClientAppConfig {
   const { environment, demo, demoInstallUrl } = getAppConfig()

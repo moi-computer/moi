@@ -12,7 +12,7 @@ import { Router } from 'wouter'
 import { memoryLocation } from 'wouter/memory-location'
 
 import { queryClient } from '@/client/api/query-client'
-import { loadAppConfig } from '@/client/api/app-config'
+import { loadStartup } from '@/client/api/app-config'
 import { AppProvider } from '@/client/app/app-provider'
 import { AppRouter } from '@/client/app/app-router'
 import { Toaster } from '@/client/components/ui/toast'
@@ -55,7 +55,7 @@ if (target.startsWith('ui/')) {
     setAllWorkspaceMembers(published.members)
   }
   initConnection(queryClient)
-  await loadAppConfig()
+  await loadStartup()
   // client/index.tsx makes a random local user on first run; a fixed one keeps
   // the captures the same.
   setLocalUser({ type: 'user', id: 'local-mole', name: 'Mole', color: 'blue' })

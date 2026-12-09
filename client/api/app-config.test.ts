@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from 'bun:test'
-import type { ClientAppConfig } from '@/lib/types'
+import type { StartupResponse } from '@/lib/types'
 
-import { homePath, loadAppConfig } from './app-config'
+import { homePath, loadStartup } from './app-config'
 
 const originalFetch = Object.getOwnPropertyDescriptor(globalThis, 'fetch')
 
@@ -10,22 +10,25 @@ afterEach(() => {
   else Reflect.deleteProperty(globalThis, 'fetch')
 })
 
-test('startup receives confirmed config while a failed refresh cannot enable a local profile from cached config', async () => {
-  const config: ClientAppConfig = {
-    environment: 'local',
-    demo: false,
-    demoInstallUrl: 'https://moi.computer'
+test('startup fetches config and Access identity together and keeps config on failure', async () => {
+  const startup: StartupResponse = {
+    config: { environment: 'local', demo: true, demoInstallUrl: 'https://moi.computer' },
+    cloudflareAccessIdentity: null
   }
   Object.defineProperty(globalThis, 'fetch', {
     configurable: true,
-    value: async () => Response.json(config)
+    value: async (url: string) => {
+      expect(url).toBe('/api/startup')
+      return Response.json(startup)
+    }
   })
-  expect(await loadAppConfig()).toEqual(config)
+  expect(await loadStartup()).toEqual(startup)
   Object.defineProperty(globalThis, 'fetch', {
     configurable: true,
     value: async () => Response.json({}, { status: 503 })
   })
-  expect(await loadAppConfig()).toBeUndefined()
+  expect(await loadStartup()).toBeUndefined()
+  expect(homePath()).toBe('/demo')
 })
 
 test('home lives at /demo only when the server runs the demo', async () => {
@@ -34,15 +37,13 @@ test('home lives at /demo only when the server runs the demo', async () => {
       configurable: true,
       value: async () =>
         Response.json({
-          environment: 'cloud',
-          demo,
-          demoInstallUrl: 'https://moi.computer'
-        } satisfies ClientAppConfig)
+          config: { environment: 'cloud', demo, demoInstallUrl: 'https://moi.computer' }
+        } satisfies StartupResponse)
     })
   serve(true)
-  await loadAppConfig()
+  await loadStartup()
   expect(homePath()).toBe('/demo')
   serve(false)
-  await loadAppConfig()
+  await loadStartup()
   expect(homePath()).toBe('/')
 })

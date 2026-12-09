@@ -26,6 +26,7 @@ import type {
   AppletThumbnailBatch,
   AppSettings,
   HarnessAvailability,
+  StartupResponse,
   UploadInfo,
   WorkspaceHarness,
   WorkspaceEntry,
@@ -33,7 +34,7 @@ import type {
 } from '@/lib/types'
 import { isWorkspaceTabId } from '@/lib/workspace-tabs'
 
-import { proxyUserState } from '../collab/cloudflare-access'
+import { getCloudflareAccessIdentity } from '../collab/cloudflare-access'
 import { harnessStore } from '../harness/auth'
 import { harnesses } from './harnesses'
 import { clientAppConfig, createdWorkspacesRoot, getAppConfig } from '../app-config'
@@ -1282,15 +1283,13 @@ api.route('/api/workspaces', workspaces)
 api.route('/api/harnesses', harnesses)
 api.route('/api/onboarding', onboarding)
 
-// Startup config (config.json in the data dir + MOI_* env), client-safe
-// subset. Immutable for the process lifetime — clients cache it forever.
-api.get('/api/config', c => c.json(clientAppConfig()))
-
-// The viewer's profile as verified by a configured proxy (Cloudflare Access).
-// It differs per request, so neither browsers nor Cloudflare's edge may cache it.
-api.get('/api/proxy-user', async c => {
+// The deployment config is fixed per process. Access identity varies by request.
+api.get('/api/startup', async c => {
   c.header('Cache-Control', 'private, no-store')
-  return c.json(await proxyUserState(c.req.raw))
+  return c.json({
+    config: clientAppConfig(),
+    cloudflareAccessIdentity: await getCloudflareAccessIdentity(c.req.raw)
+  } satisfies StartupResponse)
 })
 
 // Served from a lazily-refreshed cache: this handler is a memory read, and the

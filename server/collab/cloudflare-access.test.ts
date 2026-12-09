@@ -9,7 +9,7 @@ import {
   ACCESS_TOKEN_COOKIE,
   ACCESS_TOKEN_HEADER,
   accessVerifier,
-  proxyUserState
+  getCloudflareAccessIdentity
 } from './cloudflare-access'
 
 const ISSUER = 'https://acme.cloudflareaccess.com'
@@ -99,7 +99,9 @@ test('requests get a nameless Access profile only when Access is configured', as
   const fetch = spyOn(globalThis, 'fetch').mockImplementation((async () =>
     Response.json({ keys: [current.jwk] })) as unknown as typeof globalThis.fetch)
   try {
-    expect(await proxyUserState(request({ [ACCESS_TOKEN_HEADER]: valid }))).toEqual({})
+    expect(
+      await getCloudflareAccessIdentity(request({ [ACCESS_TOKEN_HEADER]: valid }))
+    ).toBeUndefined()
     process.env.MOI_CLOUDFLARE_ACCESS_TEAM_DOMAIN = 'acme'
     process.env.MOI_CLOUDFLARE_ACCESS_AUD = 'aud-moi'
     resetAppConfig()
@@ -109,16 +111,15 @@ test('requests get a nameless Access profile only when Access is configured', as
       color: colorForId(SUB),
       email: 'alex@example.com'
     }
-    expect(await proxyUserState(request({ [ACCESS_TOKEN_HEADER]: valid }))).toEqual({
-      provider: 'cloudflare-access',
+    expect(await getCloudflareAccessIdentity(request({ [ACCESS_TOKEN_HEADER]: valid }))).toEqual(
       profile
-    })
+    )
     const cookie = { cookie: `${ACCESS_TOKEN_COOKIE}=${valid}` }
-    expect((await proxyUserState(request(cookie))).profile).toEqual(profile)
-    expect(await proxyUserState(request({}))).toEqual({ provider: 'cloudflare-access' })
-    expect(await proxyUserState(request({ [ACCESS_TOKEN_HEADER]: 'invalid' }))).toEqual({
-      provider: 'cloudflare-access'
-    })
+    expect(await getCloudflareAccessIdentity(request(cookie))).toEqual(profile)
+    expect(await getCloudflareAccessIdentity(request({}))).toBeNull()
+    expect(
+      await getCloudflareAccessIdentity(request({ [ACCESS_TOKEN_HEADER]: 'invalid' }))
+    ).toBeNull()
   } finally {
     fetch.mockRestore()
     delete process.env.MOI_CLOUDFLARE_ACCESS_TEAM_DOMAIN

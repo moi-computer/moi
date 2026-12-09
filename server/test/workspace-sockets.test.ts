@@ -240,7 +240,7 @@ test('real socket routes isolate shared workspaces, personal state, harness even
     machine!.socket.send(presence)
     one!.socket.send(presence)
     // A local HTTP round trip gives the server time to consume the frames.
-    await fetch(`http://127.0.0.1:${port}/api/config`)
+    await fetch(`http://127.0.0.1:${port}/api/startup`)
     child.send({ type: 'navigate' })
     await until(() => machine!.messages.some(message => message.type === 'navigation:request'))
     const request = machine!.messages.find(message => message.type === 'navigation:request')!

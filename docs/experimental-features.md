@@ -8,7 +8,7 @@ This is the recipe for restoring Moi's previous `ExperimentalFeatures` system wh
 - Flags apply to the whole server process and all its workspaces. They are fixed at startup and require a restart to change.
 - `config.json`, environment variables, user settings, and `.moi/.workspace.json` cannot enable an experiment. Dev mode does not enable experiments either.
 - The server enforces feature availability. Hiding UI alone is insufficient.
-- The browser receives the resolved flags through `GET /api/config`, so it uses the same values as the server.
+- The browser receives the resolved flags through `config` in `GET /api/startup`, so it uses the same values as the server.
 - Starting with a flag does not install workspace files or change saved settings. If a feature needs an optional guide or types, give installation its own command.
 
 ## Shared registry

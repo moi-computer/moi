@@ -3,6 +3,7 @@ import { colorForId } from '@/lib/collab/colors'
 import { afterEach, expect, spyOn, test } from 'bun:test'
 
 import type { Profile } from '@/lib/collab/types'
+import type { StartupResponse } from '@/lib/types'
 
 import type * as HostStateModule from './host-state'
 
@@ -15,7 +16,9 @@ const carol = {
   color: 'emerald',
   email: 'carol@example.com'
 } as const
-const accessed = { provider: 'cloudflare-access', profile: carol } as const
+const localStartup = {
+  config: { environment: 'local', demo: false, demoInstallUrl: '' }
+} satisfies StartupResponse
 const descriptors = new Map(
   ['window', 'localStorage'].map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)])
 )
@@ -62,7 +65,7 @@ async function setup({
   const path = `./host-state.ts?host-state-test=${++instance}`
   const collab: typeof HostStateModule = await import(path)
   beforeInstall?.(collab)
-  if (profile && initializeSaved) collab.initializeLocalUser(true, {})
+  if (profile && initializeSaved) collab.initializeStartupIdentity(localStartup)
   return {
     ...collab,
     saved,
@@ -92,26 +95,24 @@ test('a saved local profile restores after confirmed local initialization', asyn
   expect(JSON.parse(collab.saved.get(PROFILE_KEY)!)).toEqual(savedProfile)
 })
 
-test('saved local users stay inactive until local mode is confirmed and the proxy check succeeds', async () => {
+test('saved local users stay inactive until startup confirms local mode without Access', async () => {
   const collab = await setup({ profile: alice, initializeSaved: false })
   expect(collab.getCurrentProfile()).toBeUndefined()
-  collab.initializeLocalUser(false, {})
-  collab.initializeLocalUser(true, undefined)
+  collab.initializeStartupIdentity({ config: { ...localStartup.config, environment: 'cloud' } })
+  collab.initializeStartupIdentity(undefined)
   expect(collab.getCurrentProfile()).toBeUndefined()
   expect(JSON.parse(collab.saved.get(PROFILE_KEY)!)).toEqual(alice)
-  collab.initializeLocalUser(true, {})
+  collab.initializeStartupIdentity(localStartup)
   expect(collab.getCurrentProfile()).toEqual(alice)
   expect(collab.getCurrentProfileSource()).toBe('local')
 })
 
-test.each([accessed, { provider: 'cloudflare-access' } as const])(
-  'proxy identity and sign-out prevent local restoration or creation: %j',
-  async proxyUser => {
+test.each([carol, null])(
+  'Cloudflare Access startup prevents local restoration or creation: %j',
+  async cloudflareAccessIdentity => {
     const collab = await setup({ profile: alice, initializeSaved: false })
-    collab.setProxyUserState(proxyUser)
-    collab.initializeLocalUser(true, proxyUser)
-    collab.initializeLocalUser(true, {})
-    expect(collab.getCurrentProfile()).toEqual('profile' in proxyUser ? carol : undefined)
+    collab.initializeStartupIdentity({ ...localStartup, cloudflareAccessIdentity })
+    expect(collab.getCurrentProfile()).toEqual(cloudflareAccessIdentity ?? undefined)
     expect(collab.getCurrentProfileSource()).toBe('cloudflare-access')
     expect(JSON.parse(collab.saved.get(PROFILE_KEY)!)).toEqual(alice)
   }
@@ -120,7 +121,7 @@ test.each([accessed, { provider: 'cloudflare-access' } as const])(
 test('invalid or unavailable local storage still allows a confirmed local user', async () => {
   const collab = await setup()
   collab.saved.set(PROFILE_KEY, 'invalid json')
-  collab.initializeLocalUser(true, {})
+  collab.initializeStartupIdentity(localStartup)
   expect(JSON.parse(collab.saved.get(PROFILE_KEY)!)).toEqual(collab.getCurrentProfile())
   const inaccessible = await setup()
   Object.defineProperty(globalThis, 'localStorage', {
@@ -134,7 +135,7 @@ test('invalid or unavailable local storage still allows a confirmed local user',
       }
     }
   })
-  inaccessible.initializeLocalUser(true, {})
+  inaccessible.initializeStartupIdentity(localStartup)
   expect(inaccessible.getCurrentProfileSource()).toBe('local')
   expect(inaccessible.getCurrentProfile()).toBeDefined()
 })
@@ -190,7 +191,7 @@ test('cloud identity publishes without a global member list or callback', async 
   collab.publishIdentity({ ...bob })
   expect(collab.getCurrentProfile()).toBe(profile)
   expect(notices).toBe(1)
-  collab.setProxyUserState(accessed)
+  collab.initializeStartupIdentity({ ...localStartup, cloudflareAccessIdentity: carol })
   expect(collab.getCurrentProfile()).toEqual({ ...bob, color: colorForId(bob.id) })
   collab.publishIdentity(undefined)
   collab.setLocalUser(alice)
@@ -205,6 +206,6 @@ test('agent identity and anonymous sign-in derive presence without restoring a l
   identityStore.setIdentity({ id: 'guest', type: 'user', name: '', email: '', isAnonymous: true })
   expect(collab.getCurrentProfile()).toBeUndefined()
   expect(collab.getCurrentProfileSource()).toBe('external')
-  collab.initializeLocalUser(true, {})
+  collab.initializeStartupIdentity(localStartup)
   expect(collab.getCurrentProfile()).toBeUndefined()
 })

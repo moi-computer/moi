@@ -18,7 +18,7 @@ import type { StreamEvent } from '@/lib/format'
 import { FONT_THEMES } from '@/lib/themes'
 import type {
   AppSettings,
-  ClientAppConfig,
+  StartupResponse,
   HarnessStatuses,
   McpServer,
   SessionSummary,
@@ -163,11 +163,13 @@ const events: StreamEvent[] = [
 // What each GET answers, by path. A test changes any of them with
 // `test(name, body, { api: { '/api/…': … } })`.
 export const API: Record<string, unknown> = {
-  '/api/config': {
-    environment: 'local',
-    demo: false,
-    demoInstallUrl: 'https://moi.computer'
-  } satisfies ClientAppConfig,
+  '/api/startup': {
+    config: {
+      environment: 'local',
+      demo: false,
+      demoInstallUrl: 'https://moi.computer'
+    }
+  } satisfies StartupResponse,
   '/api/update': { runningVersion: '0.12.0', availableVersion: null } satisfies UpdateStatus,
   '/api/settings': { showOnboarding: false, autoUpdateSkills: false } satisfies AppSettings,
   '/api/harnesses/status': HARNESSES,

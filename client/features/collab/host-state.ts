@@ -3,12 +3,13 @@ import { agentIcon } from '@/client/lib/agent-client'
 import type { Identity } from '../identity/types'
 import { isProfile } from '@/lib/collab/protocol'
 import { colorForId, isProfileColor } from '@/lib/collab/colors'
-import type { AuthProvider, ProxyUserState, Profile } from '@/lib/collab/types'
+import type { Profile } from '@/lib/collab/types'
+import type { StartupResponse } from '@/lib/types'
 import { createLocalUser } from './local-user'
 
 export type ProfileInput = Omit<Profile, 'color'> & { color?: Profile['color'] }
 // Who supplies the current user: local setup, an outer host, or an auth proxy.
-export type CurrentProfileSource = 'local' | 'external' | AuthProvider
+export type CurrentProfileSource = 'local' | 'external' | 'cloudflare-access'
 
 const PROFILE_KEY = 'moi:local-profile'
 let currentProfile: Profile | undefined
@@ -93,23 +94,6 @@ export function getCurrentProfileSource(): CurrentProfileSource | undefined {
   return getIdentity() !== undefined ? 'external' : currentProfileSource
 }
 
-// An auth proxy takes precedence over local users; an outer host takes
-// precedence over the proxy. A configured proxy with no user signs this tab out.
-export function setProxyUserState({ provider, profile }: ProxyUserState): void {
-  if (getCurrentProfileSource() === 'external') return
-  if (provider === undefined) {
-    if (currentProfileSource === undefined || currentProfileSource === 'local') return
-    currentProfileSource = undefined
-    currentProfile = undefined
-  } else {
-    const normalized = profile === undefined ? undefined : normalizeProfile(profile)
-    if (currentProfileSource === provider && sameProfile(currentProfile, normalized)) return
-    currentProfileSource = provider
-    currentProfile = normalized
-  }
-  listeners.forEach(listener => listener())
-}
-
 function persistLocalUser(): void {
   try {
     localStorage.setItem(PROFILE_KEY, JSON.stringify(currentProfile))
@@ -128,16 +112,27 @@ export function setLocalUser(next: Profile): void {
   listeners.forEach(listener => listener())
 }
 
-// Called after startup config and proxy identity settle, before React mounts.
-// A host that has already published keeps the viewer it chose, signed in or not.
-export function initializeLocalUser(local: boolean, proxyUser: ProxyUserState | undefined): void {
-  if (
-    !local ||
-    !proxyUser ||
-    proxyUser.provider !== undefined ||
-    getCurrentProfileSource() !== undefined
-  )
+// Host identity takes precedence over Access, which takes precedence over a local profile.
+export function initializeStartupIdentity(startup: StartupResponse | undefined): void {
+  if (!startup || getCurrentProfileSource() === 'external') return
+  const { config, cloudflareAccessIdentity } = startup
+  if (cloudflareAccessIdentity !== undefined) {
+    if (cloudflareAccessIdentity !== null && !isProfile(cloudflareAccessIdentity)) return
+    const profile = cloudflareAccessIdentity
+      ? normalizeProfile(cloudflareAccessIdentity)
+      : undefined
+    if (currentProfileSource === 'cloudflare-access' && sameProfile(currentProfile, profile)) return
+    currentProfileSource = 'cloudflare-access'
+    currentProfile = profile
+    listeners.forEach(listener => listener())
     return
+  }
+  if (currentProfileSource === 'cloudflare-access') {
+    currentProfileSource = undefined
+    currentProfile = undefined
+    listeners.forEach(listener => listener())
+  }
+  if (config.environment !== 'local' || config.demo !== false || currentProfileSource) return
   try {
     const saved = localStorage.getItem(PROFILE_KEY)
     if (saved) {

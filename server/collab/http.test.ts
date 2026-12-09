@@ -19,7 +19,13 @@ let canonicalPath: string
 let registryPath: string
 let workspace: WorkspaceEntry
 let savedEnv: Record<string, string | undefined>
-const envKeys = ['MOI_COLLAB', 'MOI_DEV', 'MOI_ENVIRONMENT']
+const envKeys = [
+  'MOI_COLLAB',
+  'MOI_DEV',
+  'MOI_ENVIRONMENT',
+  'MOI_CLOUDFLARE_ACCESS_TEAM_DOMAIN',
+  'MOI_CLOUDFLARE_ACCESS_AUD'
+]
 
 async function until(predicate: () => boolean) {
   const deadline = Date.now() + 5000
@@ -146,8 +152,8 @@ describe('collab HTTP integration', () => {
     const referencePath = collabSkillReferencePath(directory, workspace.harness)
     for (const enabled of [false, true]) {
       if (enabled) useCloudConfig()
-      const startup = await api.request('/api/config')
-      expect((await startup.json()).environment === 'cloud').toBe(enabled)
+      const startup = await api.request('/api/startup')
+      expect((await startup.json()).config.environment === 'cloud').toBe(enabled)
       const response = await api.request(workspaceUrl)
       expect(response.status).toBe(200)
       const info = await response.json()
@@ -160,11 +166,21 @@ describe('collab HTTP integration', () => {
     expect(await (await api.request(workspaceUrl)).json()).not.toHaveProperty('collabReference')
   })
 
-  test('the proxy user endpoint is never cached and ignores Access headers without Access', async () => {
+  test('startup is private and distinguishes unconfigured Access from an unverified user', async () => {
     const headers = { 'Cf-Access-Jwt-Assertion': 'forged.token.value' }
-    const response = await api.request('/api/proxy-user', { headers })
+    const response = await api.request('/api/startup', { headers })
     expect(response.headers.get('Cache-Control')).toBe('private, no-store')
-    expect(await response.json()).toEqual({})
+    expect(await response.json()).toEqual({ config: clientAppConfig() })
+
+    process.env.MOI_CLOUDFLARE_ACCESS_TEAM_DOMAIN = 'acme'
+    process.env.MOI_CLOUDFLARE_ACCESS_AUD = 'aud-moi'
+    initializeAppConfig()
+    const configured = await api.request('/api/startup')
+    expect(configured.headers.get('Cache-Control')).toBe('private, no-store')
+    expect(await configured.json()).toEqual({
+      config: clientAppConfig(),
+      cloudflareAccessIdentity: null
+    })
   })
 
   test('persistent commands remain absent in cloud', async () => {

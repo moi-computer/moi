@@ -4,7 +4,7 @@ import type { IdentityHostApi } from '@/client/features/identity/host-api'
 import type { Identity } from '@/client/features/identity/types'
 import type { WorkspaceMembersSnapshot } from '@/client/features/collab/members/types'
 import type {
-  ClientAppConfig,
+  StartupResponse,
   WorkspaceEntry,
   WorkspaceLayoutResponse,
   WorkspaceState
@@ -17,7 +17,7 @@ const WORKSPACE_PAGE = `/#/workspace/${WORKSPACE}`
 
 const cloudMachineFixture = {
   api: {
-    '/api/config': { environment: 'cloud', demo: false },
+    '/api/startup': { config: { environment: 'cloud', demo: false } },
     '/cloud/api/me': {
       id: 'owner',
       type: 'user',
@@ -262,7 +262,7 @@ describe('Workspace', () => {
       await expect(page.getByRole('heading', { name: 'Invitations' })).toHaveCount(0)
       await expect(page.getByRole('button', { name: 'Suggestions' })).toHaveCount(0)
     },
-    { api: { '/api/config': { environment: 'cloud', demo: false } } }
+    { api: { '/api/startup': { config: { environment: 'cloud', demo: false } } } }
   )
 
   test(
@@ -558,7 +558,7 @@ describe('Workspace', () => {
         await expect(page.getByRole('button', { name, exact: true })).toHaveCount(0)
       }
     },
-    { api: { '/api/config': { environment: 'cloud', demo: false } } }
+    { api: { '/api/startup': { config: { environment: 'cloud', demo: false } } } }
   )
 
   test('home opens when onboarding settings are unavailable', async page => {
@@ -643,7 +643,7 @@ describe('Workspace', () => {
     },
     {
       viewports: { wide: { width: 1440, height: 900 } },
-      api: { '/api/config': { environment: 'cloud', demo: true } }
+      api: { '/api/startup': { config: { environment: 'cloud', demo: true } } }
     }
   )
 
@@ -673,7 +673,7 @@ describe('Workspace', () => {
     },
     {
       api: {
-        '/api/config': { environment: 'cloud', demo: true },
+        '/api/startup': { config: { environment: 'cloud', demo: true } },
         [`/api/workspaces/${WORKSPACE}`]: {
           ...(API[`/api/workspaces/${WORKSPACE}`] as WorkspaceLayoutResponse),
           theme: { font: 'sans', radius: 'soft', agent: 'blob', color: 'rose' }
@@ -703,11 +703,13 @@ describe('Workspace', () => {
     },
     {
       api: {
-        '/api/config': {
-          environment: 'cloud',
-          demo: true,
-          demoInstallUrl: 'https://moi.computer'
-        } satisfies ClientAppConfig,
+        '/api/startup': {
+          config: {
+            environment: 'cloud',
+            demo: true,
+            demoInstallUrl: 'https://moi.computer'
+          }
+        } satisfies StartupResponse,
         '/api/workspaces/suggestions': [{ path: '/projects/notes', harnesses: ['codex'] }]
       }
     }
@@ -767,11 +769,13 @@ test(
   },
   {
     api: {
-      '/api/config': {
-        environment: 'cloud',
-        demo: false,
-        demoInstallUrl: '/'
-      } satisfies ClientAppConfig,
+      '/api/startup': {
+        config: {
+          environment: 'cloud',
+          demo: false,
+          demoInstallUrl: '/'
+        }
+      } satisfies StartupResponse,
       '/cloud/api/me': sharingUser
     },
     members: [
@@ -943,11 +947,13 @@ test(
   },
   {
     api: {
-      '/api/config': {
-        environment: 'cloud',
-        demo: false,
-        demoInstallUrl: '/'
-      } satisfies ClientAppConfig,
+      '/api/startup': {
+        config: {
+          environment: 'cloud',
+          demo: false,
+          demoInstallUrl: '/'
+        }
+      } satisfies StartupResponse,
       '/cloud/api/me': sharingUser
     },
     members: [
@@ -981,7 +987,7 @@ const referenceBase = `/api/workspaces/${REFERENCE_ID}`
 const ownerBase = '/api/workspaces/alice:owner-board'
 const remotePage = `/#/workspace/${REFERENCE_ID}`
 const remoteAnswers = {
-  '/api/config': { environment: 'cloud', demo: false },
+  '/api/startup': { config: { environment: 'cloud', demo: false } },
   '/cloud/api/me': sharingUser,
   '/api/workspaces': [
     {
@@ -1213,7 +1219,7 @@ test(
   },
   {
     api: {
-      '/api/config': { environment: 'cloud', demo: false },
+      '/api/startup': { config: { environment: 'cloud', demo: false } },
       '/api/workspaces/trash': [
         {
           id: 'old-store',
@@ -1574,7 +1580,7 @@ test(
   },
   {
     api: {
-      '/api/config': { environment: 'cloud', demo: false },
+      '/api/startup': { config: { environment: 'cloud', demo: false } },
       '/cloud/api/workspaces/invitations': {
         invitations: [{ id: 'invite', workspaceName: 'Team notes', inviter: { name: 'Alice' } }]
       }

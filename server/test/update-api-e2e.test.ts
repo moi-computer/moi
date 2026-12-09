@@ -186,13 +186,13 @@ async function startServer(envExtra: Record<string, string> = {}): Promise<Serve
   })
 
   const url = `http://127.0.0.1:${port}`
-  // `/api/config` is a plain read — waiting on `/api/update` would fire the
+  // `/api/startup` is a plain read — waiting on `/api/update` would fire the
   // very checks these tests are counting.
   const deadline = Date.now() + 60_000
   while (Date.now() < deadline) {
     if (proc.exitCode !== null) throw new Error(`server exited early (${proc.exitCode})`)
     try {
-      const res = await fetch(`${url}/api/config`)
+      const res = await fetch(`${url}/api/startup`)
       if (res.ok) {
         await res.arrayBuffer()
         return { url, proc, stop: () => stopServer(proc) }
