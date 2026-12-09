@@ -23,15 +23,16 @@ export function welcomeNewWorkspace(workspaceId: string) {
   newlyCreatedWorkspaceId = workspaceId
 }
 
-export function useWorkspaceWelcome(workspaceId: string) {
+export function useWorkspaceWelcome(workspaceId: string, workspaceReady: boolean) {
   const [welcoming, setWelcoming] = useState(() => newlyCreatedWorkspaceId === workspaceId)
 
   useEffect(() => {
+    if (!workspaceReady) return
     if (newlyCreatedWorkspaceId === workspaceId) newlyCreatedWorkspaceId = undefined
     if (!welcoming) return
     const timer = setTimeout(() => setWelcoming(false), 3000)
     return () => clearTimeout(timer)
-  }, [workspaceId, welcoming])
+  }, [workspaceId, welcoming, workspaceReady])
 
   return welcoming
 }

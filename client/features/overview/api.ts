@@ -1,28 +1,37 @@
 import { useMemo } from 'react'
 
-import { useQuery } from '@tanstack/react-query'
+import { skipToken, useQuery } from '@tanstack/react-query'
 
 import { requestJson } from '@/client/api/http'
 import { WORKSPACE_RESOURCE_OPTIONS } from '@/client/api/query-options'
 import { workspaceKeys } from '@/client/api/workspace-keys'
-import { useWorkspaceLayoutCtx } from '@/client/features/workspace/workspace-layout-context'
-import { useGridReconcile } from '@/client/features/overview/use-grid-reconcile'
 import { withDefaultWidgets } from '@/lib/default-widgets'
 import type { WidgetInfo } from '@/lib/types'
 
-export function useWidgets(workspaceId: string) {
-  const { layout, setLayout, apiBase } = useWorkspaceLayoutCtx()
+export type WidgetsQuery = {
+  data: WidgetInfo[]
+  hasData: boolean
+  isError: boolean
+  isFetching: boolean
+  refetch: () => void
+}
+
+export function useWidgets(workspaceId: string, apiBase: string | undefined): WidgetsQuery {
   const query = useQuery<WidgetInfo[]>({
     queryKey: workspaceKeys.widgets(workspaceId),
-    queryFn: async () => {
-      const data = await requestJson<{ widgets: WidgetInfo[] }>(`${apiBase}/widgets`)
-      return data.widgets
-    },
+    queryFn: apiBase
+      ? async ({ signal }) =>
+          (await requestJson<{ widgets: WidgetInfo[] }>(`${apiBase}/widgets`, { signal })).widgets
+      : skipToken,
     ...WORKSPACE_RESOURCE_OPTIONS
   })
   const widgets = useMemo(() => withDefaultWidgets(query.data ?? []), [query.data])
 
-  useGridReconcile(workspaceId, query.data ? widgets : undefined, layout, setLayout)
-
-  return { ...query, data: widgets, hasData: query.data !== undefined }
+  return {
+    data: widgets,
+    hasData: query.data !== undefined,
+    isError: query.isError,
+    isFetching: query.isFetching,
+    refetch: query.refetch
+  }
 }

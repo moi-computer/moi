@@ -1,7 +1,6 @@
 import { workspaceApiBase } from '@/lib/workspace-config'
 import { useAppletUrl } from '@/client/features/applets/api'
 import { viewTabId } from '@/lib/workspace-tabs'
-import { useWorkspaceLayoutCtx } from '@/client/features/workspace/workspace-layout-context'
 import type { SpeedMode } from '@/lib/types'
 import type {
   CompiledView,
@@ -10,7 +9,13 @@ import type {
   ViewInfo,
   WorkspaceState
 } from '@/lib/types'
-import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
+import {
+  skipToken,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type QueryClient
+} from '@tanstack/react-query'
 import { useMemo } from 'react'
 import { jsonRequest, requestJson } from '@/client/api/http'
 import { workspaceKeys } from '@/client/api/workspace-keys'
@@ -20,19 +25,6 @@ import {
   useWorkspaceStateWrite
 } from '@/client/features/workspace/workspace-state'
 import { useWorkspaceEvent } from '@/client/runtime/use-client-events'
-
-// Compiled views from `.moi/views/`. Build and layout events refetch the list;
-// mounts within 30 s reuse it.
-export function compiledViewsOptions(workspaceId: string, apiBase: string) {
-  return {
-    queryKey: workspaceKeys.views(workspaceId),
-    queryFn: async () => (await requestJson<{ views: CompiledView[] }>(`${apiBase}/views`)).views,
-    staleTime: 30_000,
-    gcTime: 5 * 60_000,
-    refetchOnMount: true,
-    refetchOnWindowFocus: true
-  }
-}
 
 // Compiled views first, then the views still being built (from the workspace
 // state), in creation order. A view that just compiled shows once.
@@ -50,22 +42,22 @@ export function mergeViews(
 
 export function getCachedViews(
   queryClient: QueryClient,
-  workspaceId: string
+  workspaceId: string,
+  apiBase: string
 ): ViewInfo[] | undefined {
   return mergeViews(
-    queryClient.getQueryData<CompiledView[]>(workspaceKeys.views(workspaceId)),
+    queryClient.getQueryData<CompiledView[]>(workspaceKeys.views(workspaceId, apiBase)),
     getCachedWorkspaceState(queryClient, workspaceId)?.pendingViews
   )
 }
 
 const selectPendingViews = (state: WorkspaceState) => state.pendingViews
 
-export function useViews(workspaceId: string) {
-  const { apiBase } = useWorkspaceLayoutCtx()
+export function useViews(workspaceId: string, apiBase: string | undefined) {
   const queryClient = useQueryClient()
   useWorkspaceEvent(workspaceId, event => {
-    if (event.type === 'views-list:changed') {
-      const queryKey = workspaceKeys.views(workspaceId)
+    if (event.type === 'views-list:changed' && apiBase) {
+      const queryKey = workspaceKeys.views(workspaceId, apiBase)
       // A stale list request must not overwrite the owner’s update.
       void queryClient.cancelQueries({ queryKey })
       queryClient.setQueryData(queryKey, event.views)
@@ -75,15 +67,26 @@ export function useViews(workspaceId: string) {
       void queryClient.invalidateQueries({ queryKey: workspaceKeys.sessions(workspaceId) })
     }
   })
-  const compiled = useQuery(compiledViewsOptions(workspaceId, apiBase))
+  // Include the address so a cached registry entry can start the read early
+  // without filling the cache for a different owner if the entry is stale.
+  const compiled = useQuery({
+    queryKey: workspaceKeys.views(workspaceId, apiBase),
+    queryFn: apiBase
+      ? async ({ signal }) =>
+          (await requestJson<{ views: CompiledView[] }>(`${apiBase}/views`, { signal })).views
+      : skipToken,
+    staleTime: 30_000,
+    gcTime: 5 * 60_000,
+    refetchOnMount: true,
+    refetchOnWindowFocus: true
+  })
   const pending = useWorkspaceState(workspaceId, selectPendingViews)
   const data = useMemo(() => mergeViews(compiled.data, pending.data), [compiled.data, pending.data])
   return {
     data,
-    isLoading: compiled.isLoading || pending.isLoading,
-    isError: compiled.isError || pending.isError,
-    isFetching: compiled.isFetching || pending.isFetching,
-    refetch: () => Promise.all([compiled.refetch(), pending.refetch()])
+    isError: compiled.isError,
+    isFetching: compiled.isFetching,
+    refetch: compiled.refetch
   }
 }
 function useViewMutation<T, Input>(workspaceId: string, mutationFn: (input: Input) => Promise<T>) {

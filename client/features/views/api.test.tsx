@@ -64,7 +64,7 @@ async function mount(isRemote: boolean, pending: string[], compiled: string[]) {
     }
   }
   function Probe() {
-    useViews('visitor')
+    useViews('visitor', apiBase)
     const current = useActions()
     useLayoutEffect(() => {
       actions = current

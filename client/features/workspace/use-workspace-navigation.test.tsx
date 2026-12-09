@@ -56,7 +56,7 @@ function readNavigation(
   useWorkspaceSessionStore.setState({
     workspaces: { abc: { activeTab: tabs.active, chatOpen: false } }
   })
-  const queryKey = workspaceKeys.views('abc')
+  const queryKey = workspaceKeys.views('abc', '/api/workspaces/abc')
   if (!queryClient.getQueryDefaults(queryKey).queryFn)
     queryClient.setQueryDefaults(queryKey, { queryFn: async () => views, retry: false })
   queryClient.setQueryData(queryKey, views)
@@ -186,7 +186,7 @@ test.each(['', '/', '/prefix'])(
     // Views still being built arrive with the workspace state.
     let freshState: WorkspaceState | Promise<WorkspaceState> = emptyState
     const queryClient = new QueryClient()
-    queryClient.setQueryDefaults(workspaceKeys.views('abc'), {
+    queryClient.setQueryDefaults(workspaceKeys.views('abc', '/api/workspaces/abc'), {
       queryFn: () => views,
       retry: false
     })

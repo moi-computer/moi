@@ -17,6 +17,7 @@ import { useViewActions } from '@/client/features/views/use-view-actions'
 import { useViews } from '@/client/features/views/api'
 import { Workspace } from './workspace-context'
 import { WorkspaceLayoutContext } from './workspace-layout-context'
+import { seedWorkspaceInfo } from './workspace-test-utils'
 import { createDefaultWorkspaceLayout } from '@/lib/workspace-layout'
 import { useWorkspaceState, useWorkspaceStateSync, useWorkspaceStateWrite } from './workspace-state'
 
@@ -119,12 +120,13 @@ test.each(['owner first', 'personal first'])(
       }),
       () => reply.promise
     )
-    const queryKey = workspaceKeys.views(WORKSPACE_ID)
+    const { apiBase } = seedWorkspaceInfo(WORKSPACE_ID, undefined, fixture.queryClient)
+    const queryKey = workspaceKeys.views(WORKSPACE_ID, apiBase)
     fixture.queryClient.setQueryData(queryKey, [])
     const rendered: string[][] = []
     function Probe() {
       useWorkspaceStateSync()
-      const { data } = useViews(WORKSPACE_ID)
+      const { data } = useViews(WORKSPACE_ID, apiBase)
       useLayoutEffect(() => {
         rendered.push(data?.map(view => `${view.id}:${view.status}`) ?? [])
       }, [data])
@@ -139,7 +141,7 @@ test.each(['owner first', 'personal first'])(
           cwd: null,
           harness: 'claude-code',
           workspaceId: WORKSPACE_ID,
-          apiBase: `/api/workspaces/${WORKSPACE_ID}`,
+          apiBase,
           isRemote: false,
           isLoading: false
         }}

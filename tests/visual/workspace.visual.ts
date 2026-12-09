@@ -28,6 +28,112 @@ const cloudMachineFixture = {
   }
 }
 
+test(
+  'workspace requests overlap before the active view loads',
+  async page => {
+    const releaseStartup = Promise.withResolvers<void>()
+    const releaseModule = Promise.withResolvers<void>()
+    const releaseWidgets = Promise.withResolvers<void>()
+    const requests = new Set<string>()
+    const startupResources = ['', '/state', '/harness', '/views']
+    for (const resource of [...startupResources, '/widgets']) {
+      await page.route(`**/api/workspaces/${WORKSPACE}${resource}`, async route => {
+        requests.add(resource)
+        if (resource === '' || resource === '/state') await releaseStartup.promise
+        if (resource === '/widgets') await releaseWidgets.promise
+        return route.fallback()
+      })
+    }
+    await page.route('**/views/counter/module*', async route => {
+      await releaseModule.promise
+      return route.fulfill({
+        contentType: 'text/javascript',
+        body: 'export default () => "Counter view"'
+      })
+    })
+    await page.addInitScript(() => {
+      sessionStorage.setItem(
+        'moi:workspace-session',
+        JSON.stringify({
+          state: { workspaces: { northwind: { activeTab: 'views/counter', chatOpen: false } } },
+          version: 0
+        })
+      )
+    })
+
+    const main = page.getByRole('main')
+    const loading = main.getByRole('status', { name: 'Loading', exact: true })
+    const tab = main.getByRole('button', { name: 'Counter', exact: true })
+    const sidebar = page.getByRole('button', { name: 'acme-store', exact: true })
+    try {
+      await page.goto('/#/')
+      await page.getByRole('link', { name: `Open ${WORKSPACE}`, exact: true }).click()
+
+      await expect(loading).toBeVisible()
+      await expect(tab).toHaveCount(0)
+      await expect(sidebar).toBeVisible()
+      await page.waitUntil('views and harness to start while layout and state are pending', () =>
+        startupResources.every(resource => requests.has(resource))
+      )
+      await expect(loading).toHaveCount(1)
+      await takeSnapshot('workspace data loading')
+
+      releaseStartup.resolve()
+      await expect(tab).toBeVisible()
+      await expect(
+        main
+          .locator('[data-slot="workspace-pane"]')
+          .getByRole('status', { name: 'Loading', exact: true })
+      ).toBeVisible()
+      await expect(loading).toHaveCount(1)
+      await takeSnapshot('view module loading')
+
+      releaseModule.resolve()
+      await expect(page.getByText('Counter view', { exact: true })).toBeVisible()
+      await expect(loading).toHaveCount(0)
+      await page.waitUntil('widgets to start in the background', () => requests.has('/widgets'))
+    } finally {
+      releaseStartup.resolve()
+      releaseModule.resolve()
+      releaseWidgets.resolve()
+    }
+  },
+  {
+    api: {
+      [`/api/workspaces/${WORKSPACE}/state`]: {
+        ...(API[`/api/workspaces/${WORKSPACE}/state`] as WorkspaceState),
+        openTabs: ['views/counter']
+      },
+      [`/api/workspaces/${WORKSPACE}/views`]: {
+        views: [{ id: 'counter', status: 'compiled', title: 'Counter' }]
+      }
+    }
+  }
+)
+
+test('Overview shows widget loading and offers a retry', async page => {
+  const release = Promise.withResolvers<void>()
+  let available = false
+  await page.route(`**/api/workspaces/${WORKSPACE}/widgets`, async route => {
+    await release.promise
+    return route.fulfill(available ? { json: { widgets: [] } } : { status: 503 })
+  })
+  await page.goto(WORKSPACE_PAGE)
+  try {
+    await expect(page.getByRole('status', { name: 'Loading widgets' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'New widget', exact: true })).toHaveCount(0)
+    await takeSnapshot('loading widgets')
+  } finally {
+    release.resolve()
+  }
+
+  await expect(page.getByText('Couldn’t load widgets', { exact: true })).toBeVisible()
+  await takeSnapshot('widgets unavailable')
+  available = true
+  await page.getByRole('button', { name: 'Try again', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'New widget', exact: true })).toBeVisible()
+})
+
 test('floating chat keeps its open and closed state after reload', async page => {
   await page.addInitScript(() => {
     localStorage.setItem(

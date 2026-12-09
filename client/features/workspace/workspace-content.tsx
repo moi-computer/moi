@@ -54,7 +54,9 @@ import {
 } from '@/client/features/workspace/workspace-tabs'
 import { isDefaultWidget } from '@/lib/default-widgets'
 import { draftSessionId } from '@/lib/session-drafts'
-import type { CompiledView, PendingView, ViewInfo, WidgetInfo, WorkspaceTabId } from '@/lib/types'
+import type { WidgetsQuery } from '@/client/features/overview/api'
+import { useGridReconcile } from '@/client/features/overview/use-grid-reconcile'
+import type { CompiledView, PendingView, ViewInfo, WorkspaceTabId } from '@/lib/types'
 import { viewIdFromTab, viewTabId } from '@/lib/workspace-tabs'
 
 import { WorkspaceFrame, useWorkspaceFrame } from './workspace-frame'
@@ -75,7 +77,7 @@ const Scratchpad = lazy(() =>
 )
 
 type WorkspaceContentProps = {
-  widgets: WidgetInfo[]
+  widgets: WidgetsQuery
   views: ViewInfo[]
 }
 
@@ -124,7 +126,8 @@ function tabItemFor(
 
 export function WorkspaceContent({ widgets, views: allViews }: WorkspaceContentProps) {
   const { demo, environment } = useAppConfig()
-  const { layout, workspaceId, name } = useWorkspaceLayoutCtx()
+  const { layout, setLayout, workspaceId, name } = useWorkspaceLayoutCtx()
+  useGridReconcile(workspaceId, widgets.hasData ? widgets.data : undefined, layout, setLayout)
   const theme = resolveWorkspaceTheme(layout.theme)
   const viewActions = useViewActions()
   const frame = useWorkspaceFrame()
@@ -143,7 +146,7 @@ export function WorkspaceContent({ widgets, views: allViews }: WorkspaceContentP
     onSave: (viewId, requirements) => viewActions.save(viewId, requirements)
   })
 
-  const hasAppletWidgets = widgets.some(widget => !isDefaultWidget(widget.id))
+  const hasAppletWidgets = widgets.data.some(widget => !isDefaultWidget(widget.id))
 
   const revealChat = useCallback(() => {
     setFloatingChatOpen(true)

@@ -19,7 +19,8 @@ import {
 export function useWorkspaceSetup(
   workspaceId: string,
   contentPending = false,
-  welcome: WorkspaceWelcomeStateProps = {}
+  welcome: WorkspaceWelcomeStateProps = {},
+  workspaceReady = true
 ) {
   const { environment, demo } = useAppConfig()
   const workspace = useWorkspaceHarness(workspaceId)
@@ -83,7 +84,7 @@ export function useWorkspaceSetup(
     )
   }
 
-  const welcoming = useWorkspaceWelcome(workspaceId)
+  const welcoming = useWorkspaceWelcome(workspaceId, workspaceReady)
   const recovery = renderRecovery()
   const ready = !recovery && !contentPending && !checking
   return {
