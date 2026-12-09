@@ -22,6 +22,7 @@ import type { AppletKind } from './build-applet'
 import { buildAppletsInChild } from './build-worker'
 import { APPLET_API_BASE_SENTINEL } from './api-base'
 import { etagMatches } from '../etag'
+import { fileValidator } from './file-validator'
 import { pruneAppletThumbnails } from './thumbnails'
 
 export { scanSources } from './dependencies'
@@ -382,15 +383,7 @@ export async function serveWorkspaceFile(
   const size = Number(stat.size)
   const type = file.type || 'application/octet-stream'
 
-  // Validator = size + NANOSECOND mtime. This route serves agent-regenerated
-  // files at stable paths, so a weak validator that returns a false 304 pins
-  // stale media in the browser. Truncating mtime to whole milliseconds (or
-  // seconds) can collide when a same-length rewrite lands inside one tick; ns
-  // resolution closes that window without hashing the (possibly huge) file on
-  // every request. A tool that deliberately preserves mtime with same-size but
-  // different bytes could still collide — only a content hash defeats that, and
-  // it's not worth re-reading a video per request when agents rewrite normally.
-  const etag = `"${size}-${stat.mtimeNs}"`
+  const etag = await fileValidator(file, stat)
   const cache = { ETag: etag, 'Cache-Control': 'private, no-cache' }
   if (etagMatches(ifNoneMatch, etag)) return new Response(null, { status: 304, headers: cache })
 
