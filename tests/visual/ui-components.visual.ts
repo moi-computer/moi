@@ -281,6 +281,25 @@ describe('UI components', { viewports: { '': { width: 800, height: 600 } } }, ()
     { colorScheme: 'dark' }
   )
 
+  test('Map, clustered places', async page => {
+    await showComponent(page, 'map')
+    const pins = page.locator('.maplibregl-marker[tabindex="0"]')
+    await expect(pins).toHaveCount(3)
+    await page.getByRole('button', { name: 'Zoom out', exact: true }).click()
+    await expect(settledMap(page, 12)).toBeVisible()
+    await expect(pins).toHaveCount(0)
+    await takeSnapshot()
+
+    // At zoom 12 the three places form one cluster over the center of the map.
+    await page.locator('canvas.maplibregl-canvas').click()
+    await expect(settledMap(page, 13)).toBeVisible()
+    await expect(pins).toHaveCount(3)
+    await page.getByRole('button', { name: 'Zoom in', exact: true }).click()
+    await expect(settledMap(page, 14)).toBeVisible()
+    await page.getByText('Public Library', { exact: true }).click()
+    await expect(page.locator('.maplibregl-popup').getByText('Public Library')).toBeVisible()
+  })
+
   test('Map, keyboard marker tooltip', async page => {
     // The visual runner has no keyboard action. Drive focus and Escape in Chrome.
     await page.addInitScript(() => {

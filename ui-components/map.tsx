@@ -828,8 +828,8 @@ function MarkerLabel({ children, className, position = 'top' }: MarkerLabelProps
   if (!showMarkerLabels) return null
 
   const positionClasses = {
-    top: 'bottom-full mb-1',
-    bottom: 'top-full mt-1'
+    top: 'bottom-full mb-0.5',
+    bottom: 'top-full mt-0.5'
   }
 
   return (

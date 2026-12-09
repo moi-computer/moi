@@ -1,4 +1,4 @@
-import { useState, type ComponentType, type PropsWithChildren } from 'react'
+import { useEffect, useState, type ComponentType, type PropsWithChildren } from 'react'
 
 import {
   IconBold,
@@ -142,7 +142,8 @@ import {
   MarkerPopup,
   MarkerTooltip,
   RouteMarker,
-  RouteProgress
+  RouteProgress,
+  useMap
 } from '@/ui-components/map'
 import {
   Pagination,
@@ -599,6 +600,15 @@ const places: { name: string; point: Coordinate }[] = [
   { name: 'Patricia’s Green', point: [-122.4245, 37.7764] }
 ]
 const path = places.map(place => place.point)
+const placePinZoom = 13
+const placePoints: GeoJSON.FeatureCollection<GeoJSON.Point> = {
+  type: 'FeatureCollection',
+  features: places.map(({ name, point }) => ({
+    type: 'Feature',
+    properties: { name },
+    geometry: { type: 'Point', coordinates: point }
+  }))
+}
 const arcs = [
   { id: 'west', from: path[0], to: path[2] },
   { id: 'east', from: path[2], to: path[1] }
@@ -627,6 +637,29 @@ const points: GeoJSON.FeatureCollection<GeoJSON.Point> = {
   }))
 }
 
+function PlaceMarkers() {
+  const { map } = useMap()
+  const [clustered, setClustered] = useState(false)
+  useEffect(() => {
+    if (!map) return
+    const update = () => setClustered(map.getZoom() < placePinZoom)
+    update()
+    return map.on('zoom', update).unsubscribe
+  }, [map])
+
+  if (clustered) return <MapClusterLayer data={placePoints} clusterMaxZoom={placePinZoom - 1} />
+
+  return places.map(({ name, point }) => (
+    <MapMarker key={name} longitude={point[0]} latitude={point[1]}>
+      <MarkerContent>
+        <DefaultMarkerIcon />
+        <MarkerLabel>{name}</MarkerLabel>
+      </MarkerContent>
+      <MarkerPopup closeButton>{name}</MarkerPopup>
+    </MapMarker>
+  ))
+}
+
 function MapPreview({ children }: PropsWithChildren) {
   const [example, setExample] = useState<Example>('Places')
   const [progress, setProgress] = useState(0.5)
@@ -648,16 +681,7 @@ function MapPreview({ children }: PropsWithChildren) {
       <div className="h-72 overflow-hidden rounded-lg">
         <Map key={example} center={center} zoom={13}>
           <MapControls position="top-right" showLocate showFullscreen />
-          {example === 'Places' &&
-            places.map(({ name, point }) => (
-              <MapMarker key={name} longitude={point[0]} latitude={point[1]}>
-                <MarkerContent>
-                  <DefaultMarkerIcon />
-                  <MarkerLabel>{name}</MarkerLabel>
-                </MarkerContent>
-                <MarkerPopup closeButton>{name}</MarkerPopup>
-              </MapMarker>
-            ))}
+          {example === 'Places' && <PlaceMarkers />}
           {example === 'Route' && (
             <MapRoute coordinates={path} progress={progress} color="#60728b">
               <RouteProgress color="#2266ad" />

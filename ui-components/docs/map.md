@@ -37,6 +37,10 @@ Moi uses OpenFreeMap for street tiles, No API key is required. For a data-only m
 
 ## Composition
 
+Use `MapMarker` for individual places that need a custom pin, label, or popup. When pins overlap at the zoom levels people use, pass those places to `MapClusterLayer` as a GeoJSON point collection. The layer groups nearby points and shows a count.
+
+For clusters in an overview and custom pins up close, render the cluster layer while zoomed out. At your chosen zoom, switch to individual `MapMarker` pins using the same coordinates.
+
 | To show                      | Use                                                                                                                                                                                                             |
 | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Zoom and navigation controls | Add `MapControls`. Enable optional buttons with `showCompass`, `showLocate`, or `showFullscreen`.                                                                                                               |
