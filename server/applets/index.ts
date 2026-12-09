@@ -182,7 +182,7 @@ export async function serveApplet(
   workspacePath: string,
   apiBase: string,
   ifNoneMatch?: string,
-  revision?: string | null
+  revision?: string
 ): Promise<Response> {
   if (!/^[a-zA-Z0-9_-]+$/.test(name)) {
     return new Response('Invalid name', { status: 400 })

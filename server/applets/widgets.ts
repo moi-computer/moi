@@ -195,7 +195,7 @@ export function serveWidget(
   workspacePath: string,
   apiBase: string,
   ifNoneMatch?: string,
-  revision?: string | null
+  revision?: string
 ): Promise<Response> {
   return serveApplet('widget', name, file, workspacePath, apiBase, ifNoneMatch, revision)
 }
