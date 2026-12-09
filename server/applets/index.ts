@@ -13,8 +13,8 @@
 // `%%MOI_APPLET_API_BASE%%` sentinel (for RPC + file resolution), swapped to the real
 // `/api/workspaces/<id>` base when served — so the on-disk bundle is
 // workspace-agnostic.
-import { realpathSync, statSync } from 'node:fs'
-import { mkdir, readdir, rm } from 'node:fs/promises'
+import { realpathSync, statSync, type Stats } from 'node:fs'
+import { mkdir, readdir, rm, stat } from 'node:fs/promises'
 import { join, resolve, sep } from 'path'
 
 import { analyzeDependencies, resolveSource, scanSources } from './dependencies'
@@ -49,6 +49,10 @@ export function getAppletPaths(workspacePath: string, kind: AppletKind): AppletP
 // must never answer to a current revision.
 const ENTRY_FORMAT = 'url-base-v2'
 
+function appletRevision({ size, mtimeMs }: Stats): string {
+  return `${size}-${Math.trunc(mtimeMs)}-${ENTRY_FORMAT}`
+}
+
 // Names one build of an applet as it is served. The client sends it back on
 // the entry url (`…/module?r=<revision>`), which is what lets `serveApplet`
 // hand the entry out as immutable.
@@ -59,8 +63,7 @@ export function getAppletRevision(
 ): string | undefined {
   try {
     const { buildDir } = getAppletPaths(workspacePath, kind)
-    const stat = statSync(join(buildDir, id, 'index.js'))
-    return `${stat.size}-${Math.trunc(stat.mtimeMs)}-${ENTRY_FORMAT}`
+    return appletRevision(statSync(join(buildDir, id, 'index.js')))
   } catch {
     return undefined
   }
@@ -75,20 +78,23 @@ async function needsRebuild(buildDir: string, name: string, srcPath: string): Pr
   return !graph.complete
 }
 
-// Built applet names: subdirectories of `buildDir` that hold an `index.js`
+// Built applets: subdirectories of `buildDir` that hold an `index.js`
 // entry. (`manifest.json` and any stray files are ignored.)
+export async function listBuiltEntries(buildDir: string) {
+  const entries = await readdir(buildDir, { withFileTypes: true }).catch(() => [])
+  const applets = await Promise.all(
+    entries
+      .filter(entry => entry.isDirectory())
+      .map(async ({ name: id }) => {
+        const info = await stat(join(buildDir, id, 'index.js')).catch(() => undefined)
+        if (info?.isFile()) return { id, revision: appletRevision(info) }
+      })
+  )
+  return applets.filter(entry => entry !== undefined)
+}
+
 export async function listBuilt(buildDir: string): Promise<string[]> {
-  try {
-    const entries = await readdir(buildDir, { withFileTypes: true })
-    const names: string[] = []
-    for (const e of entries) {
-      if (!e.isDirectory()) continue
-      if (await Bun.file(join(buildDir, e.name, 'index.js')).exists()) names.push(e.name)
-    }
-    return names
-  } catch {
-    return []
-  }
+  return (await listBuiltEntries(buildDir)).map(({ id }) => id)
 }
 
 async function pruneStaleBuilds(buildDir: string, sourceNames: Set<string>): Promise<void> {

@@ -7,8 +7,8 @@ import { syncAppletLogAfterBuild } from './log'
 import {
   buildApplets,
   getAppletPaths,
-  getAppletRevision,
   listBuilt,
+  listBuiltEntries,
   scanSources,
   serveApplet
 } from './'
@@ -110,26 +110,29 @@ function listBuiltViews(workspacePath: string): Promise<string[]> {
 
 // Built views in manifest order, with `title` resolved (falls back to the id).
 export async function listCompiledViews(workspacePath: string): Promise<CompiledView[]> {
+  const { buildDir } = getAppletPaths(workspacePath, 'view')
   const [built, manifest] = await Promise.all([
-    listBuiltViews(workspacePath),
+    listBuiltEntries(buildDir),
     readManifest(workspacePath)
   ])
-  const builtSet = new Set(built)
+  const builtById = new Map(built.map(entry => [entry.id, entry]))
   // Manifest order first (filtered to what's actually built), then any built
   // view missing from order (shouldn't happen, but never drop a real bundle).
   const ordered = [
-    ...manifest.order.filter(id => builtSet.has(id)),
-    ...built.filter(id => !manifest.order.includes(id))
+    ...manifest.order.flatMap(id => {
+      const entry = builtById.get(id)
+      return entry ? [entry] : []
+    }),
+    ...built.filter(({ id }) => !manifest.order.includes(id))
   ]
-  return ordered.map(id => {
+  return ordered.map(({ id, revision }) => {
     const raw = manifest.config[id] ?? {}
     const icon = typeof raw.icon === 'string' && raw.icon ? raw.icon : undefined
     const requiredEnv = Array.isArray(raw.requiredEnv) ? raw.requiredEnv : undefined
-    const revision = getAppletRevision(workspacePath, 'view', id)
     return {
       id,
       status: 'compiled',
-      ...(revision ? { revision } : {}),
+      revision,
       title: raw.title || id,
       ...(icon ? { icon } : {}),
       ...(requiredEnv ? { requiredEnv } : {})
