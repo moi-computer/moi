@@ -2304,6 +2304,7 @@ type MapClusterLayerProps<P extends GeoJSON.GeoJsonProperties = GeoJSON.GeoJsonP
 
 const DEFAULT_CLUSTER_COLORS: [string, string, string] = ['#3b82f6', '#1d4ed8', '#1e3a8a']
 const DEFAULT_CLUSTER_THRESHOLDS: [number, number] = [100, 750]
+const clusterOpacity = 0.8
 
 function MapClusterLayer<P extends GeoJSON.GeoJsonProperties = GeoJSON.GeoJsonProperties>({
   data,
@@ -2368,7 +2369,7 @@ function MapClusterLayer<P extends GeoJSON.GeoJsonProperties = GeoJSON.GeoJsonPr
         ],
         'circle-stroke-width': 0.75,
         'circle-stroke-color': '#fff',
-        'circle-opacity': 0.85
+        'circle-opacity': clusterOpacity
       }
     })
 
@@ -2384,7 +2385,8 @@ function MapClusterLayer<P extends GeoJSON.GeoJsonProperties = GeoJSON.GeoJsonPr
         'text-size': 12
       },
       paint: {
-        'text-color': '#fff'
+        'text-color': '#fff',
+        'text-opacity': clusterOpacity
       }
     })
 
