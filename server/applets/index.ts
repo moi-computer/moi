@@ -22,6 +22,7 @@ import type { AppletKind } from './build-applet'
 import { buildAppletsInChild } from './build-worker'
 import { APPLET_API_BASE_SENTINEL } from './api-base'
 import { etagMatches } from '../etag'
+import { fileValidator } from './file-validator'
 import { pruneAppletThumbnails } from './thumbnails'
 
 export { scanSources } from './dependencies'
@@ -363,14 +364,6 @@ export function resolveWorkspaceMediaFile(workspaceRoot: string, tail: string): 
 // stable url (the applet-bundle incident, but with private bytes). `private`
 // keeps them off the edge; a strong ETag (size + nanosecond mtime) + `no-cache`
 // lets the browser revalidate cheaply (304) while re-fetching when it changes.
-const RACY_MTIME_WINDOW_NS = 2_000_000_000n
-
-async function hashFile(file: ReturnType<typeof Bun.file>): Promise<string> {
-  const hasher = new Bun.CryptoHasher('sha1')
-  for await (const chunk of file.stream()) hasher.update(chunk)
-  return hasher.digest('hex')
-}
-
 export async function serveWorkspaceFile(
   workspaceRoot: string,
   tail: string,
@@ -390,24 +383,7 @@ export async function serveWorkspaceFile(
   const size = Number(stat.size)
   const type = file.type || 'application/octet-stream'
 
-  // Validator = size + NANOSECOND mtime. This route serves agent-regenerated
-  // files at stable paths, so a weak validator that returns a false 304 pins
-  // stale media in the browser. Truncating mtime to whole milliseconds (or
-  // seconds) can collide when a same-length rewrite lands inside one tick.
-  //
-  // The ns FIELD is not ns RESOLUTION though: Linux before 6.13 stamps mtime
-  // from the tick clock (4ms at HZ=250), and some filesystems only keep whole
-  // seconds, so two rewrites inside one tick still share an mtime. While the
-  // file is that fresh the mtime can't tell them apart, so the validator also
-  // carries a content hash; once the file is older than any tick, a later
-  // rewrite must get a newer mtime and size+mtime is enough. That keeps the
-  // (possibly huge) file from being re-read per request except right after a
-  // write. A tool that deliberately preserves an OLD mtime with same-size but
-  // different bytes could still collide; not worth hashing every request for.
-  const fresh = BigInt(Date.now()) * 1_000_000n - stat.mtimeNs < RACY_MTIME_WINDOW_NS
-  const etag = fresh
-    ? `"${size}-${stat.mtimeNs}-${await hashFile(file)}"`
-    : `"${size}-${stat.mtimeNs}"`
+  const etag = await fileValidator(file, stat)
   const cache = { ETag: etag, 'Cache-Control': 'private, no-cache' }
   if (etagMatches(ifNoneMatch, etag)) return new Response(null, { status: 304, headers: cache })
 
