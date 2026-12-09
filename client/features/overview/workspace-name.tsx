@@ -12,6 +12,7 @@ export function WorkspaceName() {
   const saveName = useSaveWorkspaceName(workspaceId)
   const [nameDraft, setNameDraft] = useState(workspaceName)
 
+  // oxlint-disable-next-line react/set-state-in-effect -- The draft follows the saved name when it changes elsewhere.
   useEffect(() => setNameDraft(workspaceName), [workspaceName])
 
   function commitName(value: string) {

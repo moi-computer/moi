@@ -15,6 +15,7 @@ import { statSync } from 'node:fs'
 import sharp from 'sharp'
 
 import { resolveWorkspaceMediaFile } from '../applets'
+import { etagMatches } from '../etag'
 
 // Long edge of the rendered preview. 2× the ~300px display size keeps it crisp
 // on retina without shipping the original.
@@ -29,7 +30,7 @@ const PASSTHROUGH_RE = /\.(gif|svg)$/i
 export async function serveWorkspaceImagePreview(
   workspaceRoot: string,
   tail: string,
-  ifNoneMatch?: string | null
+  ifNoneMatch?: string
 ): Promise<Response> {
   const resize = RESIZE_RE.test(tail)
   if (!resize && !PASSTHROUGH_RE.test(tail)) {
@@ -46,7 +47,7 @@ export async function serveWorkspaceImagePreview(
   }
   const etag = `"${stat.size}-${Math.trunc(stat.mtimeMs)}${resize ? `-${PREVIEW_MAX_EDGE}` : ''}"`
   const headers: Record<string, string> = { ETag: etag, 'Cache-Control': 'private, no-cache' }
-  if (ifNoneMatch === etag) return new Response(null, { status: 304, headers })
+  if (etagMatches(ifNoneMatch, etag)) return new Response(null, { status: 304, headers })
 
   if (!resize) {
     const file = Bun.file(realTarget)

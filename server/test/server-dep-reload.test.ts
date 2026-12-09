@@ -73,7 +73,8 @@ test('editing a helper imported only by a .server.ts reaches a live worker', asy
     expect.objectContaining({
       type: 'widget:changed',
       workspaceId: 'test-workspace',
-      name: 'clock'
+      name: 'clock',
+      revision: expect.any(String)
     })
   )
   expect(events).toContainEqual(

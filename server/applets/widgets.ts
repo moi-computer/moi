@@ -156,7 +156,13 @@ export async function handleBundle(
   const changedServerModules = new Set<string>()
   for (const r of results) {
     if (r.status === 'built') {
-      publish({ type: 'widget:changed', workspaceId, name: r.name })
+      const revision = getAppletRevision(workspacePath, 'widget', r.name)
+      publish({
+        type: 'widget:changed',
+        workspaceId,
+        name: r.name,
+        ...(revision ? { revision } : {})
+      })
       for (const m of r.serverModules ?? []) changedServerModules.add(m)
     }
   }
@@ -194,7 +200,8 @@ export function serveWidget(
   file: string,
   workspacePath: string,
   apiBase: string,
-  ifNoneMatch?: string | null
+  ifNoneMatch?: string,
+  revision?: string
 ): Promise<Response> {
-  return serveApplet('widget', name, file, workspacePath, apiBase, ifNoneMatch)
+  return serveApplet('widget', name, file, workspacePath, apiBase, ifNoneMatch, revision)
 }

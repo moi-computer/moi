@@ -77,6 +77,7 @@ export function useWorkspaceSkillUpdates(workspaceId: string): WorkspaceSkillUpd
   const currentVisit = visit.workspaceId === workspaceId ? visit : initialVisitState(workspaceId)
 
   useEffect(() => {
+    // oxlint-disable-next-line react/set-state-in-effect -- Each workspace visit starts from a clean prompt state.
     setVisit(initialVisitState(workspaceId))
     resetUpdate()
   }, [workspaceId, resetUpdate])
@@ -123,6 +124,7 @@ export function useWorkspaceSkillUpdates(workspaceId: string): WorkspaceSkillUpd
         phase: currentVisit.phase
       })
     ) {
+      // oxlint-disable-next-line react/set-state-in-effect -- Auto-update starts once settings and the skill check have loaded.
       onUpdate('auto')
     }
   }, [

@@ -133,7 +133,7 @@ export async function homeThumbnailPaths(workspacePath: string, layout: Workspac
   const ordered = [...grid.flatMap(({ i }) => widgets.get(i) ?? []), ...views]
   return [...new Set(ordered)]
     .slice(0, HOME_THUMBNAIL_LIMIT)
-    .map(({ kind, id, capturedAt }) => `${kind}/${id}:${Date.parse(capturedAt).toString(36)}`)
+    .map(({ kind, id, version }) => `${kind}/${id}:${version}`)
 }
 
 export async function getWorkspacePreview(

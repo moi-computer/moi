@@ -37,7 +37,9 @@ export function readCachedWorkspaceDetails(
 }
 
 async function loadThumbnail(url: string) {
-  const response = await fetch(url, { mode: 'same-origin', cache: 'no-store' })
+  // The path carries the image's content version, so the browser's own copy
+  // answers this until the thumbnail actually changes.
+  const response = await fetch(url, { mode: 'same-origin' })
   const type = response.headers.get('content-type')
   if (!response.ok || !type?.startsWith('image/')) throw new Error('Thumbnail unavailable')
   const bytes = new Uint8Array(await response.arrayBuffer())

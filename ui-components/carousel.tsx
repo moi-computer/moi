@@ -93,6 +93,7 @@ function Carousel({
 
   React.useEffect(() => {
     if (!api) return
+    // oxlint-disable-next-line react/set-state-in-effect -- Reads the carousel's position when its API arrives.
     onSelect(api)
     api.on('reInit', onSelect)
     api.on('select', onSelect)

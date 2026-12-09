@@ -21,7 +21,8 @@ export type AppletBridge = {
 
 export type AppletInfo = {
   id: string
-  // Content revision of the built bundle (`<size>-<mtime>` of index.js).
+  // Revision of the built bundle as served: opaque, and new on every rebuild.
+  // Sent back on the entry url (`?r=`) so the server can serve it immutable.
   // Absent when the build output cannot be statted.
   revision?: string
 }

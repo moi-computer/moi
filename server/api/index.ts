@@ -239,7 +239,14 @@ one.get('/widgets/*', ownerWorkspace, c => {
   const ws = c.get('ws')
   const { name, file } = parseAppletTail(c.req.url, ws.id, 'widgets')
   if (!name) return c.text('Not found', 404)
-  return serveWidget(name, file, ws.path, workspaceApiBase(ws.id), c.req.header('if-none-match'))
+  return serveWidget(
+    name,
+    file,
+    ws.path,
+    workspaceApiBase(ws.id),
+    c.req.header('if-none-match'),
+    c.req.query('r')
+  )
 })
 
 // Views — full-screen agent apps. Mirrors the widget pair above: the exact path
@@ -315,7 +322,14 @@ one.get('/views/*', ownerWorkspace, c => {
   const ws = c.get('ws')
   const { name, file } = parseAppletTail(c.req.url, ws.id, 'views')
   if (!name) return c.text('Not found', 404)
-  return serveView(name, file, ws.path, workspaceApiBase(ws.id), c.req.header('if-none-match'))
+  return serveView(
+    name,
+    file,
+    ws.path,
+    workspaceApiBase(ws.id),
+    c.req.header('if-none-match'),
+    c.req.query('r')
+  )
 })
 
 one.post('/views', personalWorkspace, async c => {
@@ -891,14 +905,16 @@ one.post('/scratchpad/assets', ownerWorkspace, async c => {
 })
 
 // The file name is content-addressed (sha256 of the bytes), so a hit is
-// immutable — let the browser cache it indefinitely.
+// immutable — let the browser cache it indefinitely. `private`: this is what
+// the user put on their canvas, and the url ends in a file extension, which is
+// all a CDN in front of moi needs to keep a `public` copy of its own.
 one.get('/scratchpad/assets/:file', ownerWorkspace, async c => {
   const resolved = scratchpadAssetFile(c.get('ws').path, c.req.param('file'))
   if (!resolved || !(await resolved.file.exists())) return c.text('Not found', 404)
   return new Response(resolved.file, {
     headers: {
       'Content-Type': resolved.mimeType,
-      'Cache-Control': 'public, max-age=31536000, immutable',
+      'Cache-Control': 'private, max-age=31536000, immutable',
       // Assets are only ever consumed via <img>/<video>/fetch (which all ignore
       // this), so force a download on direct navigation and block MIME sniffing:
       // a pasted/uploaded SVG must not execute as script in the app origin.
@@ -978,13 +994,7 @@ one.get('/applet-thumbnails/:kind/:name', ownerWorkspace, c => {
   // `<id>` or `<id>:<version>`. Applet ids never contain `:`, and the version
   // lives in the path rather than a query string so every CDN keys on it.
   const [id, version] = c.req.param('name').split(':')
-  return serveAppletThumbnail(
-    c.get('ws').path,
-    kind,
-    id!,
-    c.req.header('if-none-match'),
-    version !== undefined
-  )
+  return serveAppletThumbnail(c.get('ws').path, kind, id!, c.req.header('if-none-match'), version)
 })
 
 // Settled widget and view visits share one batch endpoint and storage path.

@@ -9,11 +9,22 @@ import { join } from 'node:path'
 
 import type { AppletKind, AppletThumbnail, AppletThumbnailBatch } from '@/lib/types'
 
+import { etagMatches } from '../etag'
 import { ensureMoiGitignore } from '../workspaces/scaffold'
 
 // Index records carry the image file name (`widget-clock.webp`) so existence
-// and content type never need an fs probe. Server-internal — the API strips it.
-type StoredAppletThumbnail = AppletThumbnail & { file?: string }
+// and content type never need an fs probe, and a hash of its bytes so the
+// image can be addressed by content. Server-internal — the API strips both.
+type StoredAppletThumbnail = AppletThumbnail & { file?: string; hash?: string }
+
+// The `<version>` of a `<id>:<version>` thumbnail url. A capture runs every
+// few hours and usually redraws the same pixels, so the version follows the
+// image bytes rather than the capture time: an unchanged thumbnail keeps its
+// url, and with it the browser's copy. Records written before the hash was
+// stored fall back to the capture time until their next capture.
+function thumbnailVersion(record: StoredAppletThumbnail): string {
+  return record.hash ?? Date.parse(record.capturedAt).toString(36)
+}
 
 const INDEX_FILE = 'index.json'
 
@@ -66,7 +77,7 @@ async function saveIndex(dir: string, records: StoredAppletThumbnail[]): Promise
 
 export async function getAppletThumbnailRecords(workspacePath: string): Promise<AppletThumbnail[]> {
   const records = await loadIndex(getThumbnailsDir(workspacePath))
-  return records.map(({ file: _file, ...record }) => record)
+  return records.map(({ file: _file, hash: _hash, ...record }) => record)
 }
 
 // The widget and view capture passes can land concurrently; serialize the
@@ -107,11 +118,14 @@ export function saveAppletThumbnails(
       }
 
       let file = previous?.file
+      let hash = previous?.hash
       if (typeof update.image === 'string') {
         const parsed = DATA_URL_RE.exec(update.image)
         if (!parsed) continue
         const next = `${kind}-${update.id}.${EXT_BY_MIME[parsed[1]]}`
-        await writeAtomic(dir, next, Buffer.from(parsed[2], 'base64'))
+        const bytes = Buffer.from(parsed[2], 'base64')
+        await writeAtomic(dir, next, bytes)
+        hash = Bun.hash(bytes).toString(36)
         if (previous?.file && previous.file !== next) {
           await rm(join(dir, previous.file), { force: true }).catch(() => {})
         }
@@ -125,7 +139,8 @@ export function saveAppletThumbnails(
         capturedAt: now,
         viewedAt: now,
         ...(update.captureMs !== undefined && { captureMs: update.captureMs }),
-        ...(file !== undefined && { file })
+        ...(file !== undefined && { file }),
+        ...(hash !== undefined && { hash })
       }
       if (previous) records[index] = record
       else records.push(record)
@@ -162,24 +177,31 @@ export function pruneAppletThumbnails(
 // Records that actually have an image on disk, for the home-card preview.
 export async function getCapturedThumbnails(
   workspacePath: string
-): Promise<{ kind: AppletKind; id: string; capturedAt: string; viewedAt: string }[]> {
+): Promise<{ kind: AppletKind; id: string; version: string; viewedAt: string }[]> {
   const records = await loadIndex(getThumbnailsDir(workspacePath))
   return records
     .filter(record => record.file !== undefined)
-    .map(({ kind, id, capturedAt, viewedAt }) => ({ kind, id, capturedAt, viewedAt }))
+    .map(record => ({
+      kind: record.kind,
+      id: record.id,
+      version: thumbnailVersion(record),
+      viewedAt: record.viewedAt
+    }))
 }
 
 // One thumbnail image. Same caching story as applet bundles: strong ETag from
 // size+mtime with `private, no-cache`, so an unchanged file costs a bodyless
-// 304 and a re-capture busts every consumer on the next revalidation. A
-// `versioned` URL (the home preview's `<id>:<version>`) changes with every
-// capture instead, so the browser keeps it without revalidating.
+// 304 and a re-capture busts every consumer on the next revalidation. A url
+// that names the image's current `version` (the home preview's
+// `<id>:<version>`) identifies its bytes, so the browser keeps it without
+// revalidating. Any other version — an older capture's, or a made-up one — gets
+// the revalidating answer, so a url never pins an image it does not name.
 export async function serveAppletThumbnail(
   workspacePath: string,
   kind: AppletKind,
   id: string,
-  ifNoneMatch?: string | null,
-  versioned = false
+  ifNoneMatch?: string,
+  version?: string
 ): Promise<Response> {
   if (!isValidAppletId(id)) return new Response('Invalid id', { status: 400 })
   const dir = getThumbnailsDir(workspacePath)
@@ -192,9 +214,12 @@ export async function serveAppletThumbnail(
   const etag = `"${file.size}-${Math.trunc(file.lastModified)}"`
   const headers = {
     ETag: etag,
-    'Cache-Control': versioned ? 'private, max-age=604800, immutable' : 'private, no-cache',
+    'Cache-Control':
+      version === thumbnailVersion(record)
+        ? 'private, max-age=604800, immutable'
+        : 'private, no-cache',
     'Content-Type': MIME_BY_EXT[record.file.split('.').pop() ?? ''] ?? 'application/octet-stream'
   }
-  if (ifNoneMatch === etag) return new Response(null, { status: 304, headers })
+  if (etagMatches(ifNoneMatch, etag)) return new Response(null, { status: 304, headers })
   return new Response(file, { headers })
 }

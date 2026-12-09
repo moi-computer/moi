@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 
 import {
   getAppletThumbnailRecords,
+  getCapturedThumbnails,
   getThumbnailsDir,
   pruneAppletThumbnails,
   saveAppletThumbnails,
@@ -132,10 +133,73 @@ describe('serveAppletThumbnail', () => {
     expect(response.headers.get('Cache-Control')).toBe('private, no-cache')
     expect(await response.text()).toBe('clock')
 
-    const etag = response.headers.get('ETag')
+    const etag = response.headers.get('ETag')!
     expect(etag).toBeTruthy()
     const revalidated = await serveAppletThumbnail(dir, 'widget', 'clock', etag)
     expect(revalidated.status).toBe(304)
+  })
+
+  test('answers a proxy-weakened ETag with 304', async () => {
+    await saveAppletThumbnails(dir, 'widget', [
+      { id: 'clock', revision: 'r', image: image('clock') }
+    ])
+    const etag = (await serveAppletThumbnail(dir, 'widget', 'clock')).headers.get('ETag')!
+    expect((await serveAppletThumbnail(dir, 'widget', 'clock', `W/${etag}`)).status).toBe(304)
+  })
+
+  test('the version follows the image bytes, not the capture', async () => {
+    const version = async () => (await getCapturedThumbnails(dir))[0]!.version
+    await saveAppletThumbnails(dir, 'widget', [
+      { id: 'clock', revision: 'r', image: image('clock') }
+    ])
+    const first = await version()
+    const capturedAt = (await getAppletThumbnailRecords(dir))[0]!.capturedAt
+
+    // The routine re-capture of an unchanged widget, and a failed attempt:
+    // both move the capture time, neither moves the url.
+    await Bun.sleep(5)
+    await saveAppletThumbnails(dir, 'widget', [
+      { id: 'clock', revision: 'r', image: image('clock') }
+    ])
+    await saveAppletThumbnails(dir, 'widget', [{ id: 'clock', revision: 'r2', image: null }])
+    expect((await getAppletThumbnailRecords(dir))[0]!.capturedAt).not.toBe(capturedAt)
+    expect(await version()).toBe(first)
+
+    await saveAppletThumbnails(dir, 'widget', [
+      { id: 'clock', revision: 'r2', image: image('clock, redrawn') }
+    ])
+    expect(await version()).not.toBe(first)
+  })
+
+  test('only the current version is immutable', async () => {
+    await saveAppletThumbnails(dir, 'widget', [
+      { id: 'clock', revision: 'r', image: image('clock') }
+    ])
+    const { version } = (await getCapturedThumbnails(dir))[0]!
+    const current = await serveAppletThumbnail(dir, 'widget', 'clock', undefined, version)
+    expect(current.headers.get('Cache-Control')).toBe('private, max-age=604800, immutable')
+
+    await saveAppletThumbnails(dir, 'widget', [
+      { id: 'clock', revision: 'r', image: image('clock, redrawn') }
+    ])
+    const outdated = await serveAppletThumbnail(dir, 'widget', 'clock', undefined, version)
+    expect(outdated.headers.get('Cache-Control')).toBe('private, no-cache')
+    expect(await outdated.text()).toBe('clock, redrawn')
+    const invented = await serveAppletThumbnail(dir, 'widget', 'clock', undefined, 'anything')
+    expect(invented.headers.get('Cache-Control')).toBe('private, no-cache')
+  })
+
+  test('the records the client reads carry no storage details', async () => {
+    await saveAppletThumbnails(dir, 'widget', [
+      { id: 'clock', revision: 'r', image: image('clock') }
+    ])
+    expect(Object.keys((await getAppletThumbnailRecords(dir))[0]!).sort()).toEqual([
+      'capturedAt',
+      'id',
+      'kind',
+      'revision',
+      'viewedAt'
+    ])
   })
 
   test('404s unknown applets and 400s invalid ids', async () => {
