@@ -133,7 +133,7 @@ describe('serveAppletThumbnail', () => {
     expect(response.headers.get('Cache-Control')).toBe('private, no-cache')
     expect(await response.text()).toBe('clock')
 
-    const etag = response.headers.get('ETag')
+    const etag = response.headers.get('ETag')!
     expect(etag).toBeTruthy()
     const revalidated = await serveAppletThumbnail(dir, 'widget', 'clock', etag)
     expect(revalidated.status).toBe(304)

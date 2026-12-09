@@ -84,7 +84,7 @@ describe('serveApplet', () => {
     const res = await serveApplet('view', 'editor', 'index.js', WS, BASE)
     expect(res.status).toBe(200)
     expect(res.headers.get('cache-control')).toBe('private, no-cache')
-    const etag = res.headers.get('etag')
+    const etag = res.headers.get('etag')!
     expect(etag).toBeTruthy()
 
     const revalidated = await serveApplet('view', 'editor', 'index.js', WS, BASE, etag)
@@ -124,7 +124,15 @@ describe('serveApplet', () => {
     expect(stale.headers.get('cache-control')).toBe('private, no-cache')
     expect(await stale.text()).toContain('rebuilt')
 
-    const invented = await serveApplet('view', 'editor', 'index.js', WS, BASE, undefined, 'anything')
+    const invented = await serveApplet(
+      'view',
+      'editor',
+      'index.js',
+      WS,
+      BASE,
+      undefined,
+      'anything'
+    )
     expect(invented.headers.get('cache-control')).toBe('private, no-cache')
   })
 
@@ -277,7 +285,7 @@ describe('serveWorkspaceFile (resolveUrl streaming)', () => {
     // `private` keeps the user's file off any shared/edge cache; `no-cache`
     // forces the browser to revalidate so an agent-rewritten file isn't stale.
     expect(res.headers.get('cache-control')).toBe('private, no-cache')
-    const etag = res.headers.get('etag')
+    const etag = res.headers.get('etag')!
     expect(etag).toBeTruthy()
 
     const revalidated = await serveWorkspaceFile(WS, 'clips/a.mp4', undefined, etag)
