@@ -13,15 +13,14 @@ harnesses.get('/status', async c => {
   c.header('Cache-Control', 'no-store')
   const fresh = c.req.query('refresh') === 'true'
   if (fresh) await loginShellPath({ refresh: true })
-  const statuses = await Promise.all(
-    allHarnesses().map(async ({ id }) => [
-      id,
-      {
-        availability: await harnessStore.getAvailability(id, fresh),
-        login: harnessStore.getLogin(id)
-      }
-    ])
-  )
+  const ids = allHarnesses().map(harness => harness.id)
+  const checked = await Promise.all(ids.map(id => harnessStore.getAvailability(id, fresh)))
+  // Read the answers together once every agent has one: a background re-check
+  // may have replaced an answer while a slower agent was still being probed.
+  const statuses = ids.map((id, i) => [
+    id,
+    { availability: harnessStore.current(id) ?? checked[i], login: harnessStore.getLogin(id) }
+  ])
   return c.json(Object.fromEntries(statuses))
 })
 

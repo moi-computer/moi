@@ -126,6 +126,11 @@ export function createHarnessStore(options: HarnessStoreOptions) {
     return cached.value
   }
 
+  // The latest known answer, without probing.
+  function current(ws: HarnessTarget): HarnessAvailability | undefined {
+    return entries.get(entryKey(ws))?.cached?.value
+  }
+
   // Bypass the TTL and push the result even if it's unchanged. For callers
   // that suspect the cached snapshot is stale for a reason other than an env
   // change (e.g. a send just failed, which can mean the provider was signed
@@ -274,6 +279,7 @@ export function createHarnessStore(options: HarnessStoreOptions) {
 
   return {
     getAvailability,
+    current,
     refresh,
     getLogin,
     startLogin,

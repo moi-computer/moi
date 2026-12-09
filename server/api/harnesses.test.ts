@@ -84,6 +84,23 @@ test('checks and starts default authentication without creating a workspace', as
   expect(await listWorkspaces()).toEqual([])
 })
 
+test('a re-check that lands while another agent is probed is in the response', async () => {
+  await api.request('/api/harnesses/status')
+  claudeAuth.mockResolvedValue({ status: 'login-required', reason: 'Signed out' })
+  codexHarness.authStatus = async () => {
+    await Bun.sleep(50)
+    return { status: 'login-required', reason: 'Signed out' }
+  }
+  const later = Date.now() + 61_000
+  const clock = spyOn(Date, 'now').mockImplementation(() => later)
+  try {
+    const status = await api.request('/api/harnesses/status')
+    expect((await status.json())['claude-code'].availability.status).toBe('login-required')
+  } finally {
+    clock.mockRestore()
+  }
+})
+
 test('global authentication leaves workspace readiness independent', async () => {
   const workspace = await registerWorkspace(dir, { harness: 'codex' })
   workspaceId = workspace.id
