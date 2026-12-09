@@ -366,7 +366,7 @@ export function resolveWorkspaceMediaFile(workspaceRoot: string, tail: string): 
 export async function serveWorkspaceFile(
   workspaceRoot: string,
   tail: string,
-  range?: string | null,
+  range?: string,
   ifNoneMatch?: string
 ): Promise<Response> {
   const realTarget = resolveWorkspaceMediaFile(workspaceRoot, tail)
