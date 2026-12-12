@@ -37,7 +37,7 @@ export type AppConfig = {
   agentLauncher: string | null
   // Unix socket file the web side listens on instead of PORT.
   unixSocket: string | null
-  // Set only by `moi start --experimental-<name>`; never by files or env.
+  // Set only by `moi start --<name>`; never by files or env.
   experimental: ExperimentalFeatures
 }
 

@@ -17,11 +17,10 @@ import { assertDevRuntime, runDevSupervisor, spawnServer } from '../server'
 const experimentalArgs = Object.fromEntries(
   EXPERIMENTAL_FEATURES.map(feature => {
     const name = experimentalFlagName(feature)
-    const label = name.slice('experimental-'.length).replaceAll('-', ' ')
+    const label = name.replaceAll('-', ' ')
     return [name, { type: 'boolean' as const, description: `Enable experimental ${label}` }]
   })
 )
-const experimentalNames = new Set(EXPERIMENTAL_FEATURES.map(experimentalFlagName))
 
 export const start = defineCommand({
   meta: { name: 'start', description: 'Start the Moi web server' },
@@ -32,15 +31,7 @@ export const start = defineCommand({
     },
     ...experimentalArgs
   },
-  async run({ args, rawArgs }) {
-    // A typo must fail here, not start a server with the feature silently off.
-    for (const raw of rawArgs) {
-      const name = raw.replace(/^--/, '').split('=')[0] ?? ''
-      if (raw.startsWith('--experimental-') && !experimentalNames.has(name)) {
-        console.error(`\n${pc.red('✗')} Unknown experimental flag ${raw}\n`)
-        process.exit(1)
-      }
-    }
+  async run({ args }) {
     const experimental: Partial<ExperimentalFeatures> = {}
     const experimentalFlags: string[] = []
     const flags = args as Record<string, unknown>

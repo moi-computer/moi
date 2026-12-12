@@ -1,7 +1,7 @@
 # Remote store
 
-Status: experimental. Enable it with `moi start --experimental-remote-store`
-(`bun run dev -- --experimental-remote-store` in a checkout). The author guide for agents
+Status: experimental. Enable it with `moi start --remote-store`
+(`bun run dev -- --remote-store` in a checkout). The author guide for agents
 is [STORE.md](../skill/references/STORE.md).
 
 A remote store is shared state for views and widgets. The owner's machine holds the real
@@ -407,7 +407,7 @@ bundle is rebuilt and reloaded anyway, which opens the store again.
 | ------------------------------------------------------------------------------------ | -------------------------------------------------------------- | ------------ |
 | `lib/experimental.ts`                                                                | New. Flag registry, from the recipe.                           | 15 lines     |
 | `server/app-config.ts`, `lib/types.ts`                                               | `experimental` in config and client config.                    | 20 lines     |
-| `server/cli/commands/start.ts`                                                       | `--experimental-*` args, pass to child.                        | 25 lines     |
+| `server/cli/commands/start.ts`                                                       | Experiment args, pass to child.                                | 25 lines     |
 | `server/cli/server.ts`                                                               | `spawnServer` forwards the flags.                              | 10 lines     |
 | `client/api/app-config.ts`                                                           | Default flags.                                                 | 2 lines      |
 | `lib/store.ts`                                                                       | New. Message types and one guard for client messages.          | 50 lines     |
@@ -433,7 +433,7 @@ so there is no hand-written diff or patch code. It is the only new dependency.
 ## Feature flag
 
 Follow [experimental features](experimental-features.md): restore `lib/experimental.ts`
-with one entry, `remoteStore: false`. The flag is `moi start --experimental-remote-store`.
+with one entry, `remoteStore: false`. The flag is `moi start --remote-store`.
 
 - Server gate: `web.ts` ignores `store:*` messages when the flag is off. The worker is
   never asked, so no store is loaded and nothing is saved.

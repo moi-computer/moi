@@ -61,4 +61,4 @@ All three must be absolute paths.
 
 Cloud deployments enable workspace sharing and live presence. Local deployments disable both. Cloud workspace setup and skill updates install the collaboration guide and applet types automatically.
 
-`moi start --experimental-remote-store` enables the [remote store](remote-store.md). For future startup experiments, see the [ExperimentalFeatures implementation guide](experimental-features.md). It preserves the previous CLI-only flag pattern, including server enforcement and browser config.
+`moi start --remote-store` enables the [remote store](remote-store.md). For future startup experiments, see the [ExperimentalFeatures implementation guide](experimental-features.md). It preserves the previous CLI-only flag pattern, including server enforcement and browser config.
