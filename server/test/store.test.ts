@@ -134,6 +134,19 @@ test('calls of one store run one at a time, in arrival order', async () => {
   expect(order).toEqual(['s1', 's2'])
 })
 
+test('calls sent without waiting keep the order they were sent in', async () => {
+  const a = openWindow()
+  await a.say({ type: 'store:open', store: STORE })
+  const ids = Array.from({ length: 20 }, (_, index) => `o${index}`)
+  await Promise.all(
+    ids.map(callId =>
+      a.say({ type: 'store:call', store: STORE, callId, name: 'add', input: { text: callId } })
+    )
+  )
+  const order = a.received.filter(message => message.type === 'store:change').map(m => m.callId)
+  expect(order).toEqual(ids)
+})
+
 test('a result that points into the state arrives as plain data', async () => {
   const a = openWindow()
   await a.say({ type: 'store:call', store: STORE, callId: 'f1', name: 'first' })

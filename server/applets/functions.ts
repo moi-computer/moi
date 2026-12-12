@@ -273,17 +273,38 @@ export async function callFunction(
   return callInSlot(slot, module, name, args)
 }
 
+// Tail of each workspace's line of store requests waiting to be handed to the worker.
+const storeSendOrder = new Map<string, Promise<unknown>>()
+
 // One request to a remote store in the workspace's worker (docs/remote-store.md).
 // Without `name` it resolves with the store's snapshot, with `name` it runs
 // that action. Both resolve with JSON text.
+//
+// Requests reach the worker in the order they were made here. Getting a worker
+// ready is async and takes a different time for each request, so without the
+// line two calls from one window could swap places.
 export async function callStore(
   workspacePath: string,
   request: { module: string; name?: string; input?: unknown; callId?: string }
 ): Promise<string> {
-  const workspaceEnv = await resolveWorkspaceEnv(workspacePath)
-  const slot = getOrSpawn(workspacePath, workspaceEnv)
-  await slot.readyPromise
-  return callInSlot(slot, request.module, request.name ?? 'load', '', { type: 'store', ...request })
+  const previous = storeSendOrder.get(workspacePath) ?? Promise.resolve()
+  const sent = previous.then(async () => {
+    const workspaceEnv = await resolveWorkspaceEnv(workspacePath)
+    const slot = getOrSpawn(workspacePath, workspaceEnv)
+    await slot.readyPromise
+    // Wrapped, so the line waits for the hand-over only, not for the answer.
+    return {
+      reply: callInSlot(slot, request.module, request.name ?? 'load', '', {
+        type: 'store',
+        ...request
+      })
+    }
+  })
+  storeSendOrder.set(
+    workspacePath,
+    sent.catch(() => {})
+  )
+  return (await sent).reply
 }
 
 // One-shot, isolated invocation — `moi call-server-fn`'s path. Spawns a fresh
