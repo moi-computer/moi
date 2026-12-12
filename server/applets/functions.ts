@@ -74,6 +74,9 @@ function killSlot(slot: Slot, reason: string) {
 // before we kill it outright.
 const SHUTDOWN_GRACE_MS = 2_000
 
+// Each workspace's last worker asked to exit. It may still be saving a store.
+const leaving = new Map<string, Promise<unknown>>()
+
 // Same end state as killSlot — a dead worker — but the worker is asked to exit
 // so it can run each cached module's `dispose()` first. Used when server code
 // changed: a hard kill would strand whatever those modules hold open (db
@@ -86,6 +89,10 @@ function gracefulKillSlot(slot: Slot, reason: string) {
   if (slot.killed) return
   slot.killed = true
   rejectAndClearPending(slot, reason)
+  leaving.set(
+    slot.workspacePath,
+    slot.worker.exited.catch(() => {})
+  )
 
   const timer = setTimeout(() => {
     try {
@@ -293,6 +300,8 @@ export async function callStore(
   const previous = storeSendOrder.get(workspacePath) ?? Promise.resolve()
   const sent = previous.then(async () => {
     const workspaceEnv = await resolveWorkspaceEnv(workspacePath)
+    // A new worker must read the store only after the old one saved it.
+    await leaving.get(workspacePath)
     const slot = getOrSpawn(workspacePath, workspaceEnv)
     await slot.readyPromise
     // Wrapped, so the line waits for the hand-over only, not for the answer.

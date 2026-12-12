@@ -6,6 +6,10 @@ export default {
   actions: {
     add(state, input: number) {
       state.count += input
+    },
+    async addSlowly(state, input: number) {
+      await Bun.sleep(200)
+      state.count += input
     }
   }
 } satisfies StoreServer<{ count: number }>

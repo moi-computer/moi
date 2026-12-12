@@ -210,6 +210,8 @@ process.on('message', async (raw: IncomingMessage) => {
   // every cached module's `dispose()` first so a hard kill doesn't strand a db
   // handle or timer; the parent hard-kills us if we take too long.
   if (raw.type === 'shutdown') {
+    // Let store actions that already started finish and save first.
+    for (const opening of stores.values()) await opening.then(store => store.queue).catch(() => {})
     for (const name of [...moduleCache.keys()]) {
       await evictModule(name)
     }

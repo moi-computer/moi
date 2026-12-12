@@ -6,7 +6,12 @@ import { join } from 'node:path'
 import type { StoreServerMessage } from '@/lib/store'
 import { isStoreClientMessage } from '@/lib/store'
 
-import { callStore, getWorkersDebugSnapshot, restartWorker } from '../applets/functions'
+import {
+  callStore,
+  getWorkersDebugSnapshot,
+  reloadModules,
+  restartWorker
+} from '../applets/functions'
 import { getStoreReferencePath, handleStoreMessage } from '../applets/store'
 import { setEventServer, storeTopic } from '../events'
 import { STORE_REFERENCE_SOURCE_PATH } from '../skills/template'
@@ -242,6 +247,29 @@ test('a store without load and save is kept by Moi in a data file', async () => 
     await a.say({ type: 'store:open', store: 'counter.store' })
     expect(a.received.at(-1)).toMatchObject({ rev: 0, state: { count: 2 } })
   } finally {
+    await rm(join(FIXTURES, 'data'), { recursive: true, force: true })
+  }
+})
+
+test('an action running when server code changes is saved before the new worker loads', async () => {
+  // Start from `initial`: no worker with the store in memory, no data file.
+  restartWorker(FIXTURES)
+  await rm(join(FIXTURES, 'data'), { recursive: true, force: true })
+  try {
+    const a = openWindow()
+    await a.say({ type: 'store:open', store: 'counter.store' })
+    const call = { type: 'store:call', store: 'counter.store', callId: 's1', name: 'addSlowly' }
+    const calling = a.say({ ...call, input: 3 })
+    const worker = () => getWorkersDebugSnapshot().find(slot => slot.workspacePath === FIXTURES)
+    while (worker()?.pending !== 1) await Bun.sleep(1)
+    reloadModules(['counter.store'], FIXTURES)
+    await calling
+    expect(a.received.at(-1)).toMatchObject({ error: 'Server code changed (counter.store)' })
+
+    await a.say({ type: 'store:open', store: 'counter.store' })
+    expect(a.received.at(-1)).toMatchObject({ rev: 0, state: { count: 3 } })
+  } finally {
+    restartWorker(FIXTURES)
     await rm(join(FIXTURES, 'data'), { recursive: true, force: true })
   }
 })
