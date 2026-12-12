@@ -1,6 +1,4 @@
-import { useState } from 'react'
-
-import { Link } from 'wouter'
+import { Link, useSearchParams } from 'wouter'
 
 import { Button } from '@/client/components/ui/button'
 import registry from '@/registry.json'
@@ -9,8 +7,21 @@ import { UI_COMPONENT_PREVIEWS } from './ui-component-previews'
 const registryItems = registry.items.filter(item => item.type === 'registry:ui')
 
 export function UiComponentsPage() {
-  const [selectedName, setSelectedName] = useState(registryItems[0]?.name ?? '')
+  const [params, setParams] = useSearchParams()
+  const requestedName = params.get('component')
+  const selectedName = (registryItems.find(item => item.name === requestedName) ?? registryItems[0])
+    ?.name
   const Preview = UI_COMPONENT_PREVIEWS[selectedName as keyof typeof UI_COMPONENT_PREVIEWS]
+
+  function selectComponent(name: string) {
+    setParams(
+      current => {
+        current.set('component', name)
+        return current
+      },
+      { replace: true }
+    )
+  }
 
   return (
     <main className="min-h-dvh bg-muted px-6 py-10 text-foreground">
@@ -40,7 +51,7 @@ export function UiComponentsPage() {
                 type="button"
                 variant={item.name === selectedName ? 'secondary' : 'ghost'}
                 className="justify-start"
-                onClick={() => setSelectedName(item.name)}
+                onClick={() => selectComponent(item.name)}
               >
                 {item.title}
               </Button>
