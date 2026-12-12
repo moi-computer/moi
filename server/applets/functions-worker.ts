@@ -1,7 +1,17 @@
 // MEI Functions Worker — child process that loads and executes .server.ts modules.
 // Spawned by the main process with IPC. Receives call/reload messages.
 import { parse, stringify } from 'devalue'
+import { createDraft, enablePatches, finishDraft, type Patch } from 'immer'
 import { join, resolve, sep } from 'path'
+
+import {
+  isStoreKey,
+  STORE_RESERVED_NAMES,
+  type StoreCallReply,
+  type StoreSnapshot
+} from '../../lib/store'
+
+enablePatches()
 
 const MEI_DIR =
   process.env.MEI_FUNCTIONS_DIR ?? join(import.meta.dir, '..', '..', 'test-workspace', '.moi')
@@ -65,10 +75,82 @@ async function evictModule(name: string) {
   moduleCache.delete(name)
 }
 
+// Remote stores (docs/remote-store.md). The real state of every store lives
+// here, in this worker's memory, next to the module that loads and changes it.
+type Store = {
+  epoch: string
+  rev: number
+  state: unknown
+  // Tail of the store's queue: calls run one at a time, in arrival order.
+  queue: Promise<unknown>
+}
+const stores = new Map<string, Promise<Store>>()
+
+function openStore(name: string): Promise<Store> {
+  const existing = stores.get(name)
+  if (existing) return existing
+  const opening = (async (): Promise<Store> => {
+    const mod = await loadModule(name)
+    if (typeof mod.load !== 'function') {
+      throw new Error(`${name}.server.ts must export an async load() function`)
+    }
+    const state: unknown = await mod.load()
+    return { epoch: crypto.randomUUID(), rev: 0, state, queue: Promise.resolve() }
+  })()
+  stores.set(name, opening)
+  // A failed load is tried again on the next open.
+  opening.catch(() => stores.delete(name))
+  return opening
+}
+
+// Without `name`: the current snapshot. With `name`: run that action.
+async function storeRequest(raw: StoreMessage): Promise<StoreSnapshot | StoreCallReply> {
+  if (!isStoreKey(raw.module)) throw new Error(`"${raw.module}" is not a store`)
+  const store = await openStore(raw.module)
+  const run = store.queue.then(async () => {
+    const { epoch } = store
+    if (raw.name === undefined)
+      return { epoch, rev: store.rev, state: store.state } as StoreSnapshot
+
+    const mod = await loadModule(raw.module)
+    const action = mod[raw.name]
+    if (typeof action !== 'function' || STORE_RESERVED_NAMES.includes(raw.name)) {
+      throw new Error(`"${raw.name}" is not an action of ${raw.module}`)
+    }
+    // The action changes a draft. If it throws, the draft is dropped and the
+    // real state is untouched.
+    const draft = createDraft(store.state as object)
+    const returned: unknown = await action(draft, raw.input, { callId: raw.callId })
+    // Copy the result while the draft is alive: it may point into the draft.
+    const result = returned === undefined ? undefined : JSON.parse(JSON.stringify(returned))
+    let patches: Patch[] = []
+    const next: unknown = finishDraft(draft, made => {
+      patches = made
+    })
+    if (patches.length > 0) {
+      // Storage first: if save throws, memory keeps the old state too.
+      if (typeof mod.save === 'function') await mod.save(next, patches)
+      store.state = next
+      store.rev++
+    }
+    return { epoch, rev: store.rev, patches, result } as StoreCallReply
+  })
+  store.queue = run.catch(() => {})
+  return run
+}
+
+type StoreMessage = {
+  id: string
+  type: 'store'
+  module: string
+  name?: string
+  input?: unknown
+  callId?: string
+}
 type CallMessage = { id: string; type: 'call'; module: string; name: string; args: string }
 type ReloadMessage = { type: 'reload'; modules: string[] }
 type ShutdownMessage = { type: 'shutdown' }
-type IncomingMessage = CallMessage | ReloadMessage | ShutdownMessage
+type IncomingMessage = CallMessage | ReloadMessage | ShutdownMessage | StoreMessage
 
 process.on('message', async (raw: IncomingMessage) => {
   if (raw.type === 'reload') {
@@ -89,6 +171,19 @@ process.on('message', async (raw: IncomingMessage) => {
       await evictModule(name)
     }
     process.exit(0)
+  }
+
+  if (raw.type === 'store') {
+    try {
+      send({ id: raw.id, type: 'result', data: JSON.stringify(await storeRequest(raw)) })
+    } catch (err) {
+      send({
+        id: raw.id,
+        type: 'error',
+        message: err instanceof Error ? err.message : 'Unknown error'
+      })
+    }
+    return
   }
 
   if (raw.type === 'call') {

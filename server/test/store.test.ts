@@ -1,0 +1,180 @@
+import { afterAll, beforeAll, expect, test } from 'bun:test'
+import { join } from 'node:path'
+
+import type { StoreServerMessage } from '@/lib/store'
+import { isStoreClientMessage } from '@/lib/store'
+
+import { restartWorker } from '../applets/functions'
+import { handleStoreMessage } from '../applets/store'
+import { setEventServer, storeTopic } from '../events'
+
+const FIXTURES = join(import.meta.dir, '__fixtures__')
+const STORE = 'todo.store'
+const TOPIC = storeTopic('ws1', STORE)
+
+// A window: its socket, the topics it subscribed to, and every message it got.
+function createWindow() {
+  const topics = new Set<string>()
+  const received: StoreServerMessage[] = []
+  const socket = {
+    send: (data: string) => received.push(JSON.parse(data)),
+    subscribe: (topic: string) => topics.add(topic),
+    unsubscribe: (topic: string) => topics.delete(topic)
+  }
+  const say = (message: object) =>
+    handleStoreMessage(socket, JSON.stringify(message), 'ws1', FIXTURES)
+  return { topics, received, socket, say }
+}
+
+const windows: ReturnType<typeof createWindow>[] = []
+function openWindow() {
+  const window = createWindow()
+  windows.push(window)
+  return window
+}
+
+let previousFunctionsDir: string | undefined
+beforeAll(() => {
+  previousFunctionsDir = process.env.MEI_FUNCTIONS_DIR
+  process.env.MEI_FUNCTIONS_DIR = FIXTURES
+  // Stands in for Bun's pub/sub: deliver to every window subscribed to the topic.
+  setEventServer({
+    publish: (topic, data) => {
+      for (const window of windows) if (window.topics.has(topic)) window.socket.send(data)
+    }
+  })
+})
+
+afterAll(() => {
+  restartWorker(FIXTURES)
+  if (previousFunctionsDir === undefined) delete process.env.MEI_FUNCTIONS_DIR
+  else process.env.MEI_FUNCTIONS_DIR = previousFunctionsDir
+})
+
+test('a call reaches every open window as a change and the caller as a result', async () => {
+  const a = openWindow()
+  const b = openWindow()
+  await a.say({ type: 'store:open', store: STORE })
+  await b.say({ type: 'store:open', store: STORE })
+  expect(a.topics.has(TOPIC)).toBe(true)
+  const snapshot = a.received[0]
+  if (snapshot?.type !== 'store:snapshot' || 'error' in snapshot) throw new Error('No snapshot')
+  expect(snapshot).toMatchObject({ rev: 0, state: { items: [] } })
+
+  await a.say({
+    type: 'store:call',
+    store: STORE,
+    callId: 'c1',
+    name: 'add',
+    input: { text: 'Milk' }
+  })
+
+  const change = {
+    type: 'store:change',
+    store: STORE,
+    epoch: snapshot.epoch,
+    rev: 1,
+    callId: 'c1',
+    patches: [{ op: 'add', path: ['items', 0], value: { id: 't1', text: 'Milk', done: false } }]
+  }
+  // The caller gets the change before the result.
+  expect(a.received.slice(1)).toEqual([
+    change,
+    { type: 'store:result', store: STORE, callId: 'c1', result: { id: 't1', callId: 'c1' } }
+  ] as StoreServerMessage[])
+  expect(b.received.slice(1)).toEqual([change] as StoreServerMessage[])
+})
+
+test('a refused call changes nothing and only the caller hears about it', async () => {
+  const a = openWindow()
+  const b = openWindow()
+  await a.say({ type: 'store:open', store: STORE })
+  await b.say({ type: 'store:open', store: STORE })
+  const before = a.received[0]
+
+  await a.say({ type: 'store:call', store: STORE, callId: 'c2', name: 'add', input: { text: '' } })
+  await a.say({
+    type: 'store:call',
+    store: STORE,
+    callId: 'c3',
+    name: 'add',
+    input: { text: 'unsavable' }
+  })
+  await a.say({ type: 'store:call', store: STORE, callId: 'c4', name: 'missing' })
+
+  expect(a.received.slice(1)).toEqual([
+    { type: 'store:result', store: STORE, callId: 'c2', error: 'Text is empty' },
+    { type: 'store:result', store: STORE, callId: 'c3', error: 'Disk is full' },
+    {
+      type: 'store:result',
+      store: STORE,
+      callId: 'c4',
+      error: '"missing" is not an action of todo.store'
+    }
+  ])
+  expect(b.received).toHaveLength(1)
+  await a.say({ type: 'store:open', store: STORE })
+  expect(a.received.at(-1)).toEqual(before)
+})
+
+test('calls of one store run one at a time, in arrival order', async () => {
+  const a = openWindow()
+  await a.say({ type: 'store:open', store: STORE })
+  await Promise.all([
+    a.say({
+      type: 'store:call',
+      store: STORE,
+      callId: 's1',
+      name: 'slowAdd',
+      input: { text: 'slow' }
+    }),
+    a.say({ type: 'store:call', store: STORE, callId: 's2', name: 'add', input: { text: 'fast' } })
+  ])
+  const order = a.received.filter(message => message.type === 'store:change').map(m => m.callId)
+  expect(order).toEqual(['s1', 's2'])
+})
+
+test('a result that points into the state arrives as plain data', async () => {
+  const a = openWindow()
+  await a.say({ type: 'store:call', store: STORE, callId: 'f1', name: 'first' })
+  expect(a.received).toEqual([
+    {
+      type: 'store:result',
+      store: STORE,
+      callId: 'f1',
+      result: { id: 't1', text: 'Milk', done: false }
+    }
+  ])
+})
+
+test('a closed store sends no more changes', async () => {
+  const a = openWindow()
+  await a.say({ type: 'store:open', store: STORE })
+  await a.say({ type: 'store:close', store: STORE })
+  expect(a.topics.has(TOPIC)).toBe(false)
+})
+
+test('only store modules and their actions can be addressed', async () => {
+  const a = openWindow()
+  // A plain server module, a reserved name, and a malformed message are all dropped.
+  await a.say({ type: 'store:open', store: 'stateful' })
+  await a.say({ type: 'store:call', store: STORE, callId: 'x', name: 'save', input: { items: [] } })
+  await handleStoreMessage(a.socket, 'not json', 'ws1', FIXTURES)
+  expect(a.received).toEqual([])
+
+  expect(isStoreClientMessage({ type: 'store:open', store: 'views/todo.store' })).toBe(true)
+  expect(isStoreClientMessage({ type: 'store:open', store: '../todo.store' })).toBe(false)
+  expect(isStoreClientMessage({ type: 'store:call', store: STORE, name: 'add' })).toBe(false)
+})
+
+test('a store without load() answers the open with an error', async () => {
+  const a = openWindow()
+  await a.say({ type: 'store:open', store: 'broken.store' })
+  expect(a.received).toEqual([
+    {
+      type: 'store:snapshot',
+      store: 'broken.store',
+      error: 'broken.store.server.ts must export an async load() function'
+    }
+  ])
+})

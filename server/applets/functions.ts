@@ -226,7 +226,14 @@ export function parseFunctionPath(tail: string): { module: string; name: string 
 // Issue one call against a live slot: register a pending entry, send the IPC
 // frame, settle from the worker's reply (or the timeout). Shared by the warm
 // pool path (callFunction) and the ephemeral path (callFunctionEphemeral).
-function callInSlot(slot: Slot, module: string, name: string, args: string): Promise<string> {
+function callInSlot(
+  slot: Slot,
+  module: string,
+  name: string,
+  args: string,
+  // The IPC frame to send; a plain function call unless the caller says otherwise.
+  message: Record<string, unknown> = { type: 'call', module, name, args }
+): Promise<string> {
   slot.calls++
   slot.lastCallAt = Date.now()
 
@@ -241,7 +248,7 @@ function callInSlot(slot: Slot, module: string, name: string, args: string): Pro
     slot.pending.set(id, { resolve, reject, timer })
 
     try {
-      slot.worker.send({ id, type: 'call', module, name, args })
+      slot.worker.send({ id, ...message })
     } catch (err) {
       slot.pending.delete(id)
       clearTimeout(timer)
@@ -264,6 +271,19 @@ export async function callFunction(
   const slot = getOrSpawn(workspacePath, workspaceEnv)
   await slot.readyPromise
   return callInSlot(slot, module, name, args)
+}
+
+// One request to a remote store in the workspace's worker (docs/remote-store.md).
+// Without `name` it resolves with the store's snapshot, with `name` it runs
+// that action. Both resolve with JSON text.
+export async function callStore(
+  workspacePath: string,
+  request: { module: string; name?: string; input?: unknown; callId?: string }
+): Promise<string> {
+  const workspaceEnv = await resolveWorkspaceEnv(workspacePath)
+  const slot = getOrSpawn(workspacePath, workspaceEnv)
+  await slot.readyPromise
+  return callInSlot(slot, request.module, request.name ?? 'load', '', { type: 'store', ...request })
 }
 
 // One-shot, isolated invocation — `moi call-server-fn`'s path. Spawns a fresh

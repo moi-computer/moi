@@ -20,6 +20,7 @@ import { collabManager } from './collab/manager'
 import { EVENTS_TOPIC, HARNESS_EVENTS_TOPIC, workspaceEventsTopic, setEventServer } from './events'
 import { killBuildWorkers } from './applets/build-worker'
 import { killAllWorkers } from './applets/functions'
+import { handleStoreMessage } from './applets/store'
 import { startScratchpadSweeper } from './scratchpad/document'
 import { navigationRelay } from './navigation-relay'
 import { resolveScratchOp } from './scratchpad/relay'
@@ -227,6 +228,13 @@ export const app = Bun.serve<WsData>({
     },
     async message(ws, message) {
       if (ws.data.channel === 'workspace') {
+        // Remote store traffic; the client always writes `type` first.
+        if (String(message).startsWith('{"type":"store:')) {
+          if (getAppConfig().experimental.remoteStore && ws.data.workspacePath) {
+            void handleStoreMessage(ws, String(message), ws.data.workspaceId, ws.data.workspacePath)
+          }
+          return
+        }
         // Presence starts with the first presence message; until then the socket only pings.
         if (!ws.data.presence && String(message) === '{"type":"ping"}') {
           ws.send('{"type":"pong"}')

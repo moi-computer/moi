@@ -1,5 +1,6 @@
 import type { CollabServerMessage } from '@/lib/collab/types'
 import { isSharedWorkspaceEvent, type ServerEvent } from '@/lib/events'
+import type { StoreServerMessage } from '@/lib/store'
 
 export const EVENTS_TOPIC = 'events'
 export const HARNESS_EVENTS_TOPIC = 'harness-events'
@@ -14,6 +15,13 @@ export function setEventServer(server: EventPublisher) {
 
 export function publishWorkspacePresence(workspaceId: string, message: CollabServerMessage) {
   publisher?.publish(workspaceEventsTopic(workspaceId), JSON.stringify(message))
+}
+
+// One topic per store: only sockets that opened the store get its changes.
+export const storeTopic = (workspaceId: string, store: string) => `store:${workspaceId}:${store}`
+
+export function publishStoreMessage(workspaceId: string, message: StoreServerMessage) {
+  publisher?.publish(storeTopic(workspaceId, message.store), JSON.stringify(message))
 }
 
 export function publishEvent(msg: ServerEvent) {
