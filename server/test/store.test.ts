@@ -184,10 +184,20 @@ test('with the experiment off, opens and calls are answered with an error', asyn
 
 test('only store modules and their actions can be addressed', async () => {
   const a = openWindow()
-  // A plain server module and a malformed message are dropped.
-  await a.say({ type: 'store:open', store: 'stateful' })
+  // Text that is not a message is dropped.
   await handleStoreMessage(a.socket, 'not json', 'ws1', FIXTURES)
+  await handleStoreMessage(a.socket, 'null', 'ws1', FIXTURES)
   expect(a.received).toEqual([])
+  // A name the wire format refuses is answered, so the window does not wait.
+  const error = 'Invalid store or action name'
+  await a.say({ type: 'store:open', store: 'stateful' })
+  await a.say({ type: 'store:open', store: 'todo.v2.store' })
+  await a.say({ type: 'store:call', store: STORE, callId: 'bad', name: 'add-item' })
+  expect(a.received.splice(0)).toEqual([
+    { type: 'store:snapshot', store: 'stateful', error },
+    { type: 'store:snapshot', store: 'todo.v2.store', error },
+    { type: 'store:result', store: STORE, callId: 'bad', error }
+  ])
   // Storage hooks and inherited object keys are not actions.
   for (const name of ['save', 'load', 'constructor']) {
     await a.say({ type: 'store:call', store: STORE, callId: name, name, input: { items: [] } })

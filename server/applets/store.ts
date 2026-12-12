@@ -32,6 +32,7 @@ export type StoreSocket = {
 }
 
 const DISABLED = 'Remote store is off. Start Moi with --remote-store'
+const INVALID = 'Invalid store or action name'
 
 function send(ws: StoreSocket, message: StoreServerMessage) {
   ws.send(JSON.stringify(message))
@@ -51,7 +52,17 @@ export async function handleStoreMessage(
   } catch {
     return
   }
-  if (!isStoreClientMessage(message)) return
+  if (!isStoreClientMessage(message)) {
+    // A name the wire format refuses: answer, so the window does not wait forever.
+    const { type, store, callId } = (message ?? {}) as Record<string, unknown>
+    if (typeof store !== 'string') return
+    if (type === 'store:open') {
+      send(ws, { type: 'store:snapshot', store, error: INVALID })
+    } else if (type === 'store:call' && typeof callId === 'string') {
+      send(ws, { type: 'store:result', store, callId, error: INVALID })
+    }
+    return
+  }
   const { store } = message
 
   // Experiment off: answer with an error, so the window does not wait forever.
