@@ -158,6 +158,8 @@ function spawnSlot(workspacePath: string, workspaceEnv: Record<string, string>):
       // re-disposing (the worker is already gone).
       slot.killed = true
       rejectAndClearPending(slot, 'Functions worker exited')
+      // Let go of callers still waiting for a worker that died while starting.
+      readyResolve()
       if (slots.peek(workspacePath) === slot) slots.delete(workspacePath)
     },
     ipc(message) {
@@ -234,6 +236,7 @@ function callInSlot(
   // The IPC frame to send; a plain function call unless the caller says otherwise.
   message: Record<string, unknown> = { type: 'call', module, name, args }
 ): Promise<string> {
+  if (slot.killed) return Promise.reject(new Error('Functions worker exited'))
   slot.calls++
   slot.lastCallAt = Date.now()
 

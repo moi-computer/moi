@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import type { StoreServerMessage } from '@/lib/store'
 import { isStoreClientMessage } from '@/lib/store'
 
-import { restartWorker } from '../applets/functions'
+import { callStore, getWorkersDebugSnapshot, restartWorker } from '../applets/functions'
 import { handleStoreMessage } from '../applets/store'
 import { setEventServer, storeTopic } from '../events'
 
@@ -232,4 +232,16 @@ test('a store without load and save is kept by Moi in a data file', async () => 
   } finally {
     await rm(join(FIXTURES, 'data'), { recursive: true, force: true })
   }
+})
+
+test('a worker killed while it starts fails its request and the next one works', async () => {
+  restartWorker(FIXTURES)
+  const first = callStore(FIXTURES, { module: STORE })
+  const starting = () => getWorkersDebugSnapshot().find(slot => slot.workspacePath === FIXTURES)
+  while (!starting()) await Bun.sleep(1)
+  expect(starting()?.ready).toBe(false)
+  restartWorker(FIXTURES)
+
+  expect(first).rejects.toThrow('Functions worker exited')
+  expect(JSON.parse(await callStore(FIXTURES, { module: STORE }))).toHaveProperty('state')
 })
