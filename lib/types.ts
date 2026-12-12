@@ -2,6 +2,7 @@ import type { RemoteWorkspaceTarget } from './workspace-config'
 import type { PreviewBlock, StreamEvent } from './format'
 import type { IdentityIconId } from './identity-icons'
 import type { Profile } from './collab/types'
+import type { ExperimentalFeatures } from './experimental'
 import type { MoiContext } from './moi-context'
 import type { WorkspaceTheme } from './themes'
 import type { AttachmentInput, WidgetConfig } from 'moi'
@@ -362,6 +363,8 @@ export type ClientAppConfig = {
   demo: boolean
   // Link target for the cloud-demo promo dialog.
   demoInstallUrl: string
+  // Absent means every experiment is off.
+  experimental?: ExperimentalFeatures
 }
 
 export type StartupResponse = {

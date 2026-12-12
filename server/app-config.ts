@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { isAbsolute, join } from 'path'
 
+import { EXPERIMENTAL_DEFAULTS, type ExperimentalFeatures } from '@/lib/experimental'
 import type { AppEnvironment, ClientAppConfig } from '@/lib/types'
 
 import { DATA_DIR } from './data-dir'
@@ -36,7 +37,12 @@ export type AppConfig = {
   agentLauncher: string | null
   // Unix socket file the web side listens on instead of PORT.
   unixSocket: string | null
+  // Set only by `moi start --experimental-<name>`; never by files or env.
+  experimental: ExperimentalFeatures
 }
+
+// The deployment fields that config.json and the environment can set.
+type DeploymentConfig = Omit<AppConfig, 'experimental'>
 
 export type CloudflareAccessConfig = {
   // Token issuer and signing-key host, e.g. https://acme.cloudflareaccess.com.
@@ -45,7 +51,7 @@ export type CloudflareAccessConfig = {
   audience: readonly string[]
 }
 
-const DEFAULTS: AppConfig = {
+const DEFAULTS: DeploymentConfig = {
   environment: 'local',
   demo: false,
   demoInstallUrl: 'https://moi.computer',
@@ -191,8 +197,8 @@ function readConfigFile(file: string): Record<string, unknown> {
   return parsed as Record<string, unknown>
 }
 
-function fileValues(raw: Record<string, unknown>): Partial<AppConfig> {
-  const out: Partial<AppConfig> = {}
+function fileValues(raw: Record<string, unknown>): Partial<DeploymentConfig> {
+  const out: Partial<DeploymentConfig> = {}
   const environment = parseEnvironment(raw.environment)
   if (environment !== undefined) out.environment = environment
   if (raw.demo !== undefined) {
@@ -215,28 +221,30 @@ function fileValues(raw: Record<string, unknown>): Partial<AppConfig> {
 // Pure resolver, exported for tests. `getAppConfig` is the cached entrypoint.
 export function loadAppConfig(
   file: string = APP_CONFIG_FILE,
-  env: Record<string, string | undefined> = process.env
+  env: Record<string, string | undefined> = process.env,
+  cliExperimental: Partial<ExperimentalFeatures> = {}
 ): AppConfig {
   const raw = readConfigFile(file)
   const fromFile = fileValues(raw)
-  const fromEnv: Partial<AppConfig> = {
+  const fromEnv: Partial<DeploymentConfig> = {
     environment: parseEnvironment(env.MOI_ENVIRONMENT),
     demo: parseBool(env.MOI_DEMO),
     demoInstallUrl: parseString(env.MOI_DEMO_INSTALL_URL)
   }
   const merged = { ...DEFAULTS, ...fromFile }
-  for (const key of Object.keys(fromEnv) as (keyof AppConfig)[]) {
+  for (const key of Object.keys(fromEnv) as (keyof DeploymentConfig)[]) {
     if (fromEnv[key] === undefined) delete fromEnv[key]
   }
   const cloudflareAccess = resolveCloudflareAccess(raw.cloudflareAccess, env)
-  return Object.freeze({ ...merged, ...fromEnv, cloudflareAccess })
+  const experimental = Object.freeze({ ...EXPERIMENTAL_DEFAULTS, ...cliExperimental })
+  return Object.freeze({ ...merged, ...fromEnv, cloudflareAccess, experimental })
 }
 
 let _config: AppConfig | null = null
 
 // Resolve deployment settings before importing the web server.
-export function initializeAppConfig(): void {
-  _config = loadAppConfig()
+export function initializeAppConfig(experimental: Partial<ExperimentalFeatures> = {}): void {
+  _config = loadAppConfig(APP_CONFIG_FILE, process.env, experimental)
 }
 
 export function getAppConfig(): AppConfig {
@@ -259,6 +267,6 @@ export function resetAppConfig(): void {
 // The only deployment config that reaches the browser (GET /api/startup). Server-only keys
 // added to AppConfig later stay out unless explicitly forwarded here.
 export function clientAppConfig(): ClientAppConfig {
-  const { environment, demo, demoInstallUrl } = getAppConfig()
-  return { environment, demo, demoInstallUrl }
+  const { environment, demo, demoInstallUrl, experimental } = getAppConfig()
+  return { environment, demo, demoInstallUrl, experimental: { ...experimental } }
 }
