@@ -16,7 +16,7 @@ export const start = defineCommand({
       type: 'string',
       description: 'HTTP port to listen on (default: 13337)'
     },
-    'remote-store': {
+    'experimental-remote-store': {
       type: 'boolean',
       description: 'Enable the experimental remote store'
     }
@@ -73,7 +73,7 @@ export const start = defineCommand({
         ...(dev ? { MOI_DEV: '1' } : {}),
         ...(debug ? { MOI_DEBUG: '1' } : {}),
         // Read back by remoteStoreEnabled() in the server process.
-        ...(args['remote-store'] ? { MOI_REMOTE_STORE: '1' } : {})
+        ...(args['experimental-remote-store'] ? { MOI_REMOTE_STORE: '1' } : {})
       }
       if (dev) {
         await runDevSupervisor(projectRoot, env)

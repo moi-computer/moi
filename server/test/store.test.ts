@@ -178,7 +178,7 @@ test('with the experiment off, opens and calls are answered with an error', asyn
     const a = openWindow()
     await a.say({ type: 'store:open', store: STORE })
     await a.say({ type: 'store:call', store: STORE, callId: 'x1', name: 'add', input: {} })
-    const error = 'Remote store is off. Start Moi with --remote-store'
+    const error = 'Remote store is off. Start Moi with --experimental-remote-store'
     expect(a.received).toEqual([
       { type: 'store:snapshot', store: STORE, error },
       { type: 'store:result', store: STORE, callId: 'x1', error }

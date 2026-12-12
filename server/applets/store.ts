@@ -37,7 +37,7 @@ export type StoreSocket = {
   subscribe: (topic: string) => unknown
 }
 
-const DISABLED = 'Remote store is off. Start Moi with --remote-store'
+const DISABLED = 'Remote store is off. Start Moi with --experimental-remote-store'
 const INVALID = 'Invalid store or action name'
 
 function send(ws: StoreSocket, message: StoreServerMessage) {

@@ -1,7 +1,7 @@
 # Remote store
 
-Status: experimental. Enable it with `moi start --remote-store`
-(`bun run dev -- --remote-store` in a checkout). The author guide for agents, with a full
+Status: experimental. Enable it with `moi start --experimental-remote-store`
+(`bun run dev -- --experimental-remote-store` in a checkout). The author guide for agents, with a full
 todo example, is [STORE.md](../skill/references/STORE.md).
 
 A remote store is shared state for views and widgets. The owner's machine holds the real
@@ -218,7 +218,7 @@ bundle is rebuilt and reloaded anyway, which opens the store again.
 ### Files
 
 - `server/app-config.ts`: `remoteStoreEnabled()` reads `MOI_REMOTE_STORE`.
-- `server/cli/commands/start.ts`: `--remote-store` sets `MOI_REMOTE_STORE=1` for the server.
+- `server/cli/commands/start.ts`: `--experimental-remote-store` sets `MOI_REMOTE_STORE=1` for the server.
 - `lib/store.ts`: New. Message types and one guard for client messages.
 - `server/applets/functions-worker.ts`: New `store` message: load, queue, run with Immer, save.
 - `server/applets/functions.ts`: `callStore()`, reuses `callInSlot` with the new message.
@@ -240,7 +240,7 @@ so there is no hand-written diff or patch code. It is the only new dependency.
 
 ## Feature flag
 
-The flag is `moi start --remote-store`. It sets `MOI_REMOTE_STORE=1` for the server
+The flag is `moi start --experimental-remote-store`. It sets `MOI_REMOTE_STORE=1` for the server
 process, and `remoteStoreEnabled()` in `server/app-config.ts` reads it.
 
 - Server gate: `server/applets/store.ts` answers every `store:*` message with an error

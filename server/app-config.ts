@@ -256,7 +256,7 @@ export function resetAppConfig(): void {
   _config = null
 }
 
-// The experimental remote store (docs/remote-store.md). `moi start --remote-store`
+// The experimental remote store (docs/remote-store.md). `moi start --experimental-remote-store`
 // sets the variable for the server process; it is off otherwise.
 export function remoteStoreEnabled(): boolean {
   return process.env.MOI_REMOTE_STORE === '1'
