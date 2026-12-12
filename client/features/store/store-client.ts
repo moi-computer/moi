@@ -155,8 +155,9 @@ export class StoreHub {
     if (!client) {
       client = new StoreClient(store, message => this.socket?.send(message) ?? false)
       this.clients.set(store, client)
-      if (this.socket?.isOpen) client.socketOpened()
     }
+    // Ask again on every open: a reloaded applet gets a store that failed before.
+    if (this.socket?.isOpen) client.socketOpened()
     return client
   }
 

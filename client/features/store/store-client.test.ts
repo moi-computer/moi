@@ -1,8 +1,9 @@
 import { expect, test } from 'bun:test'
 
+import type { ReconnectingSocket, SocketListener } from '@/client/runtime/reconnecting-socket'
 import type { StoreClientMessage, StoreServerMessage } from '@/lib/store'
 
-import { StoreClient, type Guess } from './store-client'
+import { StoreClient, StoreHub, type Guess } from './store-client'
 
 type Todo = { id: string; text: string }
 type State = { items: Todo[]; title: string }
@@ -166,4 +167,39 @@ test('a failed load shows as a sync error', () => {
   client.socketOpened()
   client.receive({ type: 'store:snapshot', store: STORE, error: 'load failed' })
   expect(client.getView()).toEqual({ loaded: false, state: undefined, syncError: 'load failed' })
+})
+
+test('opening a store again asks the server again', () => {
+  const sent: object[] = []
+  let listener: SocketListener | undefined
+  const socket = {
+    isOpen: true,
+    send: (message: object) => sent.push(message) > 0,
+    subscribe: (next: SocketListener) => {
+      listener = next
+      return () => {}
+    }
+    // Only the parts of the socket the hub uses.
+  } as unknown as ReconnectingSocket
+  const hub = new StoreHub()
+  hub.attach(socket)
+  const deliver = (message: StoreServerMessage) => listener?.message?.(message)
+
+  const client = hub.open('todo.store')
+  deliver({ type: 'store:snapshot', store: 'todo.store', error: 'Broken file' })
+  expect(client.getView().syncError).toBe('Broken file')
+
+  expect(hub.open('todo.store')).toBe(client)
+  expect(sent).toEqual([
+    { type: 'store:open', store: 'todo.store' },
+    { type: 'store:open', store: 'todo.store' }
+  ])
+  deliver({
+    type: 'store:snapshot',
+    store: 'todo.store',
+    epoch: 'e1',
+    rev: 0,
+    state: {}
+  })
+  expect(client.getView()).toEqual({ loaded: true, state: {}, syncError: undefined })
 })
