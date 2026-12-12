@@ -21,8 +21,12 @@ export async function bundledSkillNames(): Promise<string[]> {
 
 export const COLLAB_REFERENCE_SOURCE_PATH = join(BUNDLED_SKILL_DIR, 'references', 'COLLAB.md')
 
-// Only cloud workspaces expose live presence to applets.
+export const STORE_REFERENCE_SOURCE_PATH = join(BUNDLED_SKILL_DIR, 'references', 'STORE.md')
+
+// Only cloud workspaces expose live presence to applets, and the remote store
+// guide ships only while its experiment is on.
 function isDefaultSkillFile(source: string): boolean {
+  if (source === STORE_REFERENCE_SOURCE_PATH) return getAppConfig().experimental.remoteStore
   return source !== COLLAB_REFERENCE_SOURCE_PATH || getAppConfig().environment === 'cloud'
 }
 

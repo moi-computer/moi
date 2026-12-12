@@ -8,8 +8,23 @@ import {
   type StoreSnapshot
 } from '@/lib/store'
 
+import type { HarnessType } from '@/lib/types'
+import { join } from 'node:path'
+
+import { getAppConfig } from '../app-config'
 import { publishStoreMessage, storeTopic } from '../events'
+import { skillsDirFor } from '../workspaces/init'
 import { callStore } from './functions'
+
+// The installed author guide, told to the agent while the experiment is on.
+export async function getStoreReferencePath(
+  workspacePath: string,
+  harness?: HarnessType
+): Promise<string | undefined> {
+  if (!getAppConfig().experimental.remoteStore) return undefined
+  const path = join(skillsDirFor(workspacePath, harness), 'moi-workspace', 'references', 'STORE.md')
+  return (await Bun.file(path).exists()) ? path : undefined
+}
 
 export type StoreSocket = {
   send: (data: string) => unknown

@@ -1,6 +1,8 @@
-# Remote store (spec)
+# Remote store
 
-Status: draft for review. Nothing is implemented yet.
+Status: experimental. Enable it with `moi start --experimental-remote-store`
+(`bun run dev -- --experimental-remote-store` in a checkout). The author guide for agents
+is [STORE.md](../skill/references/STORE.md).
 
 A remote store is shared state for views and widgets. The owner's machine holds the real
 state. Every open window keeps a copy, shows its own changes at once (a guess), and follows
@@ -369,6 +371,9 @@ Window rules:
 
 One socket keeps messages in order, so the window needs no buffer and no timers.
 
+The server handles `store:close`, but the browser does not send it yet: a window stays
+subscribed to a store until its socket closes.
+
 ## Where the code lives
 
 ```text
@@ -398,27 +403,29 @@ bundle is rebuilt and reloaded anyway, which opens the store again.
 
 ### Files
 
-| File                                        | Change                                                        | Size (about) |
-| ------------------------------------------- | ------------------------------------------------------------- | ------------ |
-| `lib/experimental.ts`                       | New. Flag registry, from the recipe.                          | 15 lines     |
-| `server/app-config.ts`, `lib/types.ts`      | `experimental` in config and client config.                   | 20 lines     |
-| `server/cli/commands/start.ts`              | `--experimental-*` args, pass to child.                       | 25 lines     |
-| `server/cli/server.ts`                      | `spawnServer` forwards the flags.                             | 10 lines     |
-| `client/api/app-config.ts`                  | Default flags.                                                | 2 lines      |
-| `lib/store.ts`                              | New. Message types and one guard for client messages.         | 50 lines     |
-| `server/applets/functions-worker.ts`        | New `store` message: load, queue, run with Immer, save.       | 60 lines     |
-| `server/applets/functions.ts`               | `callStore()`, reuses `callInSlot` with the new message.      | 20 lines     |
-| `server/applets/store.ts`                   | New. Relay between socket and worker.                         | 60 lines     |
-| `server/web.ts`                             | One branch in the `workspace` channel, behind the flag.       | 8 lines      |
-| `server/applets/runtime/rpc.ts`             | Stub shows `__rpc`.                                           | 1 line       |
-| `server/applets/runtime/store.ts`           | New. `createStore`, hooks, `useAction`, calls `bridge.store`. | 60 lines     |
-| `server/applets/build-applet.ts`            | Resolve `moi/store` to the runtime file.                      | 4 lines      |
-| `server/applets/dependencies.ts`            | `scanSources` skips `*.store.ts`.                             | 1 line       |
-| `server/applets/declarations/store.d.ts`    | New. Public types.                                            | 40 lines     |
-| `client/features/store/`                    | New. Store client and `applet-api.ts`.                        | 150 lines    |
-| `client/features/applets/applet-runtime.ts` | `store` on the bridge when the flag is on.                    | 5 lines      |
-| `skill/references/STORE.md`, `docs/`        | Author guide; this file becomes the feature doc.              | docs         |
-| `package.json`                              | Add `immer`.                                                  | 1 line       |
+| File                                                                                 | Change                                                         | Size (about) |
+| ------------------------------------------------------------------------------------ | -------------------------------------------------------------- | ------------ |
+| `lib/experimental.ts`                                                                | New. Flag registry, from the recipe.                           | 15 lines     |
+| `server/app-config.ts`, `lib/types.ts`                                               | `experimental` in config and client config.                    | 20 lines     |
+| `server/cli/commands/start.ts`                                                       | `--experimental-*` args, pass to child.                        | 25 lines     |
+| `server/cli/server.ts`                                                               | `spawnServer` forwards the flags.                              | 10 lines     |
+| `client/api/app-config.ts`                                                           | Default flags.                                                 | 2 lines      |
+| `lib/store.ts`                                                                       | New. Message types and one guard for client messages.          | 50 lines     |
+| `server/applets/functions-worker.ts`                                                 | New `store` message: load, queue, run with Immer, save.        | 60 lines     |
+| `server/applets/functions.ts`                                                        | `callStore()`, reuses `callInSlot` with the new message.       | 20 lines     |
+| `server/applets/store.ts`                                                            | New. Relay between socket and worker.                          | 60 lines     |
+| `server/web.ts`                                                                      | One branch in the `workspace` channel, behind the flag.        | 8 lines      |
+| `server/applets/runtime/rpc.ts`                                                      | Stub shows `__rpc`.                                            | 1 line       |
+| `server/applets/runtime/store.ts`                                                    | New. `createStore`, hooks, `useAction`, calls `bridge.store`.  | 60 lines     |
+| `server/applets/build-applet.ts`                                                     | Resolve `moi/store` to the runtime file.                       | 4 lines      |
+| `server/applets/dependencies.ts`                                                     | `scanSources` skips `*.store.ts`.                              | 1 line       |
+| `server/applets/declarations/store.d.ts`                                             | New. Public types.                                             | 40 lines     |
+| `client/features/store/`                                                             | New. Store client, hub, and the hook that attaches the socket. | 200 lines    |
+| `client/app/routes/workspace-route.tsx`                                              | Attach the workspace socket to the hub.                        | 3 lines      |
+| `server/skills/template.ts`, `lib/moi-context.ts`, `server/sessions/send-message.ts` | Install `STORE.md` and tell the agent its path.                | 20 lines     |
+| `client/features/applets/applet-runtime.ts`                                          | `store` on the bridge when the flag is on.                     | 5 lines      |
+| `skill/references/STORE.md`, `docs/`                                                 | Author guide; this file becomes the feature doc.               | docs         |
+| `package.json`                                                                       | Add `immer`.                                                   | 1 line       |
 
 Immer gives patches on the server, structural sharing in the browser, and async mutators,
 so there is no hand-written diff or patch code. It is the only new dependency.
@@ -433,8 +440,9 @@ with one entry, `remoteStore: false`. The flag is `moi start --experimental-remo
 - Browser gate: the host puts `store` on the applet bridge only when
   `useAppConfig().experimental.remoteStore` is true. Without it `moi/store` warns once,
   `useStore` returns `undefined`, and calls reject. Same fallback style as `moi/collab`.
-- The flag installs nothing. `store.d.ts` and `STORE.md` ship with the skill like other
-  references.
+- While the flag is on, `.moi/store.d.ts` is written with the other applet types,
+  `STORE.md` is installed with the workspace skill, and the agent is told its path in the
+  chat context. This follows what collab does in Cloud mode.
 
 ## Collab integration
 
@@ -460,15 +468,6 @@ both directions. If it filters by type, it needs the `store:` prefix added.
 - A mutator must not write to storage. Only `save` writes, so a refused call leaves no trace.
 - Return plain values from a mutator, not parts of `state` (a draft is not valid after the call).
 - `moi call-server-fn` does not call store mutators.
-
-## Build order
-
-Four small steps, each can be reviewed and tried by hand:
-
-1. Flag plumbing (`lib/experimental.ts`, config, CLI). No behavior yet.
-2. Server: worker store, `callStore`, relay, `web.ts` branch. Test with a socket script.
-3. Browser: `client/features/store`, bridge, `moi/store` runtime, types, `__rpc`.
-4. Author guide `STORE.md`, todo example, tests listed in the flag recipe.
 
 ## Decisions
 
