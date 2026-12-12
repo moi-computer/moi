@@ -45,11 +45,6 @@ export function homePath(): string {
   return current.demo ? '/demo' : '/'
 }
 
-// For code outside React; the config is frozen before the app mounts.
-export function getAppConfig(): ClientAppConfig {
-  return current
-}
-
 export function useAppConfig(): ClientAppConfig {
   return useSyncExternalStore(
     subscribe,

@@ -29,8 +29,9 @@ export async function getStoreReferencePath(
 export type StoreSocket = {
   send: (data: string) => unknown
   subscribe: (topic: string) => unknown
-  unsubscribe: (topic: string) => unknown
 }
+
+const DISABLED = 'Remote store is off. Start Moi with --remote-store'
 
 function send(ws: StoreSocket, message: StoreServerMessage) {
   ws.send(JSON.stringify(message))
@@ -53,8 +54,14 @@ export async function handleStoreMessage(
   if (!isStoreClientMessage(message)) return
   const { store } = message
 
-  if (message.type === 'store:close') {
-    ws.unsubscribe(storeTopic(workspaceId, store))
+  // Experiment off: answer with an error, so the window does not wait forever.
+  // The worker is never asked.
+  if (!remoteStoreEnabled()) {
+    if (message.type === 'store:open') {
+      send(ws, { type: 'store:snapshot', store, error: DISABLED })
+    } else {
+      send(ws, { type: 'store:result', store, callId: message.callId, error: DISABLED })
+    }
     return
   }
 

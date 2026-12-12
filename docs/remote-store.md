@@ -19,10 +19,9 @@ the server.
 Two files per store, with the same base name, next to the view or widget that uses them.
 For `.moi/views/todo.tsx`:
 
-| File                   | Runs in        | Holds                                     |
 | ---------------------- | -------------- | ----------------------------------------- |
-| `todo.store.server.ts` | owner's worker | the store: its storage and its actions    |
-| `todo.store.ts`        | every browser  | `createStore` and the guesses for actions |
+| `todo.store.server.ts` | owner's worker | the store: its storage and its actions |
+| `todo.store.ts` | every browser | `createStore` and the guesses for actions |
 
 The server file default-exports one object. It is the single place that says what the
 store is:
@@ -165,7 +164,6 @@ All on the existing workspace socket `${apiBase}/events`. Names start with `stor
 | ---------------- | ---------------- | ------------------------------------------------ |
 | window to server | `store:open`     | `store`                                          |
 | window to server | `store:call`     | `store`, `callId`, `name`, `input`               |
-| window to server | `store:close`    | `store`                                          |
 | server to window | `store:snapshot` | `store`, then `epoch`, `rev`, `state` or `error` |
 | server to all    | `store:change`   | `store`, `epoch`, `rev`, `patches`, `callId`     |
 | server to window | `store:result`   | `store`, `callId`, then `result` or `error`      |
@@ -188,8 +186,7 @@ Window rules:
 
 One socket keeps messages in order, so the window needs no buffer and no timers.
 
-The server handles `store:close`, but the browser does not send it yet: a window stays
-subscribed to a store until its socket closes.
+There is no close message: a window stays subscribed to a store until its socket closes.
 
 ## Where the code lives
 
@@ -220,25 +217,23 @@ bundle is rebuilt and reloaded anyway, which opens the store again.
 
 ### Files
 
-| File                                                                                 | Change                                                                        | Size (about) |
-| ------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------- | ------------ |
-| `server/app-config.ts`                                                               | `remoteStoreEnabled()` reads `MOI_REMOTE_STORE`.                              | 5 lines      |
-| `server/cli/commands/start.ts`                                                       | `--remote-store` sets `MOI_REMOTE_STORE=1` for the server.                    | 6 lines      |
-| `lib/store.ts`                                                                       | New. Message types and one guard for client messages.                         | 50 lines     |
-| `server/applets/functions-worker.ts`                                                 | New `store` message: load, queue, run with Immer, save.                       | 60 lines     |
-| `server/applets/functions.ts`                                                        | `callStore()`, reuses `callInSlot` with the new message.                      | 20 lines     |
-| `server/applets/store.ts`                                                            | New. Relay between socket and worker.                                         | 60 lines     |
-| `server/web.ts`                                                                      | One branch in the `workspace` channel, behind the flag.                       | 8 lines      |
-| `server/applets/runtime/store.ts`                                                    | New. `createStore`, hooks, `useAction`, calls `bridge.store`.                 | 60 lines     |
-| `server/applets/build-applet.ts`                                                     | Resolve `moi/store`; default-export check and name-only stub for store files. | 20 lines     |
-| `server/applets/dependencies.ts`                                                     | `scanSources` skips `*.store.ts`.                                             | 1 line       |
-| `server/applets/declarations/store.d.ts`                                             | New. Public types.                                                            | 40 lines     |
-| `client/features/store/`                                                             | New. Store client, hub, and the hook that attaches the socket.                | 200 lines    |
-| `client/app/routes/workspace-route.tsx`                                              | Attach the workspace socket to the hub.                                       | 3 lines      |
-| `server/skills/template.ts`, `lib/moi-context.ts`, `server/sessions/send-message.ts` | Install `STORE.md` and tell the agent its path.                               | 20 lines     |
-| `client/features/applets/applet-runtime.ts`                                          | `store` on the bridge.                                                        | 3 lines      |
-| `skill/references/STORE.md`, `docs/`                                                 | Author guide; this file becomes the feature doc.                              | docs         |
-| `package.json`                                                                       | Add `immer`.                                                                  | 1 line       |
+- `server/app-config.ts`: `remoteStoreEnabled()` reads `MOI_REMOTE_STORE`.
+- `server/cli/commands/start.ts`: `--remote-store` sets `MOI_REMOTE_STORE=1` for the server.
+- `lib/store.ts`: New. Message types and one guard for client messages.
+- `server/applets/functions-worker.ts`: New `store` message: load, queue, run with Immer, save.
+- `server/applets/functions.ts`: `callStore()`, reuses `callInSlot` with the new message.
+- `server/applets/store.ts`: New. Relay between socket and worker, behind the flag.
+- `server/web.ts`: One branch in the `workspace` channel.
+- `server/applets/runtime/store.ts`: New. `createStore`, hooks, `useAction`, calls `bridge.store`.
+- `server/applets/build-applet.ts`: Resolve `moi/store`; default-export check and name-only stub for store files.
+- `server/applets/dependencies.ts`: `scanSources` skips `*.store.ts`.
+- `server/applets/declarations/store.d.ts`: New. Public types.
+- `client/features/store/`: New. Store client, hub, and the hook that attaches the socket.
+- `client/app/routes/workspace-route.tsx`: Attach the workspace socket to the hub.
+- `server/skills/template.ts`, `lib/moi-context.ts`, `server/sessions/send-message.ts`: Install `STORE.md` and tell the agent its path.
+- `client/features/applets/applet-runtime.ts`: `store` on the bridge.
+- `skill/references/STORE.md`, `docs/`: Author guide; this file becomes the feature doc.
+- `package.json`: Add `immer`.
 
 Immer gives patches on the server, structural sharing in the browser, and async actions,
 so there is no hand-written diff or patch code. It is the only new dependency.
@@ -248,10 +243,10 @@ so there is no hand-written diff or patch code. It is the only new dependency.
 The flag is `moi start --remote-store`. It sets `MOI_REMOTE_STORE=1` for the server
 process, and `remoteStoreEnabled()` in `server/app-config.ts` reads it.
 
-- Server gate: `web.ts` ignores `store:*` messages when the flag is off. The worker is
-  never asked, so no store is loaded and nothing is saved.
+- Server gate: `server/applets/store.ts` answers every `store:*` message with an error
+  when the flag is off. The worker is never asked, so no store is loaded and nothing is saved.
 - No browser gate: the browser does not know the flag. With the flag off, a store never
-  loads, `useStore` returns `undefined`, and a call stays pending until the socket closes.
+  loads, `useStore` returns `{ loaded: false }` with `syncError` set, and a call rejects.
 - While the flag is on, `.moi/store.d.ts` is written with the other applet types,
   `STORE.md` is installed with the workspace skill, and the agent is told its path in the
   chat context. This follows what collab does in Cloud mode.
@@ -276,7 +271,8 @@ both directions. If it filters by type, it needs the `store:` prefix added.
 - Last call wins. No merge of text typed by two people.
 - No offline queue. A call needs an open socket.
 - A call that waits longer than 30 seconds rejects in the window (the worker call timeout).
-  If the action finishes later, its change still arrives as a normal `store:change`.
+  If the action finishes later, the worker keeps its change but no `store:change` is sent.
+  Windows catch up on the next change: its `rev` does not fit, so they ask for a snapshot.
 - An action must not write to storage. Only the save step writes, so a refused call leaves no trace.
 - Return plain values from a action, not parts of `state` (a draft is not valid after the call).
 - `moi call-server-fn` does not call store actions.

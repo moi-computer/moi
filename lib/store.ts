@@ -5,7 +5,6 @@ import type { JsonValue } from 'moi'
 
 export type StoreClientMessage =
   | { type: 'store:open'; store: string }
-  | { type: 'store:close'; store: string }
   | { type: 'store:call'; store: string; callId: string; name: string; input?: JsonValue }
 
 // `epoch` names one loaded copy of the store in the worker; `rev` counts its changes.
@@ -39,7 +38,7 @@ export function isStoreClientMessage(value: unknown): value is StoreClientMessag
   if (typeof value !== 'object' || value === null) return false
   const message = value as { type?: unknown; store?: unknown; callId?: unknown; name?: unknown }
   if (!isStoreKey(message.store)) return false
-  if (message.type === 'store:open' || message.type === 'store:close') return true
+  if (message.type === 'store:open') return true
   return (
     message.type === 'store:call' &&
     typeof message.callId === 'string' &&

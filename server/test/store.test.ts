@@ -19,8 +19,7 @@ function createWindow() {
   const received: StoreServerMessage[] = []
   const socket = {
     send: (data: string) => received.push(JSON.parse(data)),
-    subscribe: (topic: string) => topics.add(topic),
-    unsubscribe: (topic: string) => topics.delete(topic)
+    subscribe: (topic: string) => topics.add(topic)
   }
   const say = (message: object) =>
     handleStoreMessage(socket, JSON.stringify(message), 'ws1', FIXTURES)
@@ -35,9 +34,12 @@ function openWindow() {
 }
 
 let previousFunctionsDir: string | undefined
+let previousFlag: string | undefined
 beforeAll(() => {
   previousFunctionsDir = process.env.MEI_FUNCTIONS_DIR
   process.env.MEI_FUNCTIONS_DIR = FIXTURES
+  previousFlag = process.env.MOI_REMOTE_STORE
+  process.env.MOI_REMOTE_STORE = '1'
   // Stands in for Bun's pub/sub: deliver to every window subscribed to the topic.
   setEventServer({
     publish: (topic, data) => {
@@ -50,6 +52,8 @@ afterAll(() => {
   restartWorker(FIXTURES)
   if (previousFunctionsDir === undefined) delete process.env.MEI_FUNCTIONS_DIR
   else process.env.MEI_FUNCTIONS_DIR = previousFunctionsDir
+  if (previousFlag === undefined) delete process.env.MOI_REMOTE_STORE
+  else process.env.MOI_REMOTE_STORE = previousFlag
 })
 
 test('a call reaches every open window as a change and the caller as a result', async () => {
@@ -161,11 +165,21 @@ test('a result that points into the state arrives as plain data', async () => {
   ])
 })
 
-test('a closed store sends no more changes', async () => {
-  const a = openWindow()
-  await a.say({ type: 'store:open', store: STORE })
-  await a.say({ type: 'store:close', store: STORE })
-  expect(a.topics.has(TOPIC)).toBe(false)
+test('with the experiment off, opens and calls are answered with an error', async () => {
+  delete process.env.MOI_REMOTE_STORE
+  try {
+    const a = openWindow()
+    await a.say({ type: 'store:open', store: STORE })
+    await a.say({ type: 'store:call', store: STORE, callId: 'x1', name: 'add', input: {} })
+    const error = 'Remote store is off. Start Moi with --remote-store'
+    expect(a.received).toEqual([
+      { type: 'store:snapshot', store: STORE, error },
+      { type: 'store:result', store: STORE, callId: 'x1', error }
+    ])
+    expect(a.topics.size).toBe(0)
+  } finally {
+    process.env.MOI_REMOTE_STORE = '1'
+  }
 })
 
 test('only store modules and their actions can be addressed', async () => {

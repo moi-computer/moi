@@ -43,7 +43,7 @@ import { resolveUrl } from '@/lib/navigation'
 
 type HostAppletBridge = SharedAppletBridge & {
   readonly collab: AppletCollabApi | undefined
-  // The workspace's remote stores; absent while the experiment is off.
+  // The workspace's remote stores; absent once the runtime is disposed.
   readonly store: StoreHub | undefined
 }
 

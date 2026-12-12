@@ -45,8 +45,9 @@ export function createStore(server: ServerStub, guesses: Record<string, Guess | 
     {},
     {
       get(_target, name) {
-        // Not `then`: a handle must not look like a promise to `await`.
-        if (typeof name !== 'string' || name === 'then') return undefined
+        // Not `then` or `toJSON`: `await` and `JSON.stringify` look for them
+        // on any object and would call them as actions.
+        if (typeof name !== 'string' || name === 'then' || name === 'toJSON') return undefined
         let action = actions.get(name)
         if (!action) {
           action = input => connect().call(name, input, guesses[name])

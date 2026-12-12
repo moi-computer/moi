@@ -42,6 +42,7 @@ test('actions go over the socket and hooks show the state with guesses', async (
   // The same function every time, so hooks can depend on it; and not a promise.
   expect(todos.add).toBe(todos.add)
   expect(todos.then).toBeUndefined()
+  expect(JSON.stringify({ todos })).toBe('{"todos":{}}')
 
   function View() {
     const { data, loaded } = useStore(todos, state => (state as State).items)
