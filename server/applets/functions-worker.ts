@@ -136,6 +136,9 @@ function openStore(name: string): Promise<Store> {
   const opening = (async (): Promise<Store> => {
     const definition = storeDefinition(name, await loadModule(name))
     const state = await loadStore(name, definition)
+    if (typeof state !== 'object' || state === null) {
+      throw new Error(`${name}.server.ts: the state must be an object or an array`)
+    }
     return { definition, epoch: crypto.randomUUID(), rev: 0, state, queue: Promise.resolve() }
   })()
   stores.set(name, opening)

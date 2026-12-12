@@ -232,6 +232,18 @@ test('a file that is not a store definition answers the open with an error', asy
   ])
 })
 
+test('a state that is not an object or an array answers the open with an error', async () => {
+  const a = openWindow()
+  await a.say({ type: 'store:open', store: 'number.store' })
+  expect(a.received).toEqual([
+    {
+      type: 'store:snapshot',
+      store: 'number.store',
+      error: 'number.store.server.ts: the state must be an object or an array'
+    }
+  ])
+})
+
 test('a store without load and save is kept by Moi in a data file', async () => {
   const file = join(FIXTURES, 'data', 'counter.store.json')
   await rm(file, { force: true })

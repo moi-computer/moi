@@ -84,6 +84,8 @@ export default {
     async clear(state) { state.items = [] }
   }
 } satisfies StoreServer<TodoState>
+// @ts-expect-error The state must be an object or an array.
+export type Wrong = StoreServer<number>
 `
     )
     await Bun.write(

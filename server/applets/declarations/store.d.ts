@@ -12,7 +12,7 @@ declare module 'moi/store' {
 
   // The default export of a `<name>.store.server.ts` file:
   //   export default { initial: { items: [] }, actions: { … } } satisfies StoreServer<State>
-  export type StoreServer<S> = {
+  export type StoreServer<S extends object> = {
     // The first state of a store that Moi keeps itself, in `.moi/data/`.
     initial?: S
     // Own storage: define both, or neither. Moi calls `load` when the store is

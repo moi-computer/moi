@@ -79,7 +79,7 @@ every window. Nobody calls load or save: not the view, and not the actions.
   Do slow work before the call.
 - One action is one change: `rename({ id, text })`, not `saveItem(item)`. A whole-object
   save writes old values over another person's change.
-- Keep the state plain JSON: no `Date`, `Map`, `Set`, or class instances.
+- The state is an object or an array. Keep it plain JSON: no `Date`, `Map`, `Set`, or class instances.
 - Put helpers in plain functions in the same file. Only the keys of `actions` can be
   called from a browser.
 
