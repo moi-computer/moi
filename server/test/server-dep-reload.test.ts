@@ -3,7 +3,8 @@ import { parse, stringify } from 'devalue'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'path'
 
-import { callFunction, killAllWorkers } from '../applets/functions'
+import { callFunction, getWorkersDebugSnapshot, killAllWorkers } from '../applets/functions'
+import { handleBundleViews } from '../applets/views'
 import { handleBundle } from '../applets/widgets'
 import { silenceConsole } from './quiet'
 
@@ -90,6 +91,45 @@ test('editing a helper imported only by a .server.ts reaches a live worker', asy
   seed('.moi/widgets/_schema.ts', `export const table = 'v2'`)
   await bundle()
   expect(await rows()).toBe('v2')
+})
+
+// The browser reloads an applet on its event; the old worker must be gone by then.
+test('the worker is replaced before a rebuilt applet is announced', async () => {
+  const server = (kind: string, version: string) =>
+    seed(`.moi/${kind}/clock.server.ts`, `export async function rows() { return '${version}' }`)
+  for (const kind of ['widgets', 'views']) {
+    seed(
+      `.moi/${kind}/clock.tsx`,
+      [
+        `import { rows } from './clock.server'`,
+        `export default function Clock() { return <div>{String(rows)}</div> }`
+      ].join('\n')
+    )
+    server(kind, 'v1')
+  }
+  await bundle()
+  await handleBundleViews(() => {}, 'test-workspace', WS)
+
+  const workerAlive = () => getWorkersDebugSnapshot().some(slot => slot.workspacePath === WS)
+  for (const kind of ['widgets', 'views']) {
+    expect(await rows()).toBe('v1')
+    expect(workerAlive()).toBe(true)
+    server(kind, 'v2')
+    const aliveWhenAnnounced: boolean[] = []
+    const build = kind === 'widgets' ? handleBundle : handleBundleViews
+    await build(
+      event => {
+        if (event.type === 'widget:changed' || event.type === 'view:changed') {
+          aliveWhenAnnounced.push(workerAlive())
+        }
+      },
+      'test-workspace',
+      WS
+    )
+    expect(aliveWhenAnnounced).toEqual([false])
+    server(kind, 'v1')
+    await build(() => {}, 'test-workspace', WS)
+  }
 })
 
 test('a bundle that changes no server code leaves the worker alone', async () => {
