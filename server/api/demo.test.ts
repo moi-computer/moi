@@ -64,8 +64,7 @@ test('GET /api/startup reports the demo flag and install url', async () => {
   expect(body.config).toEqual({
     environment: 'cloud',
     demo: true,
-    demoInstallUrl: 'https://moi.computer',
-    experimental: { remoteStore: false }
+    demoInstallUrl: 'https://moi.computer'
   })
 })
 

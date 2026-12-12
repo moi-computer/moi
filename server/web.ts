@@ -11,7 +11,7 @@ import { startOperations, stopOperations } from './operations/server'
 import index from '../client/index.html'
 import devSandbox from '../client/dev/index.html'
 import { api } from './api'
-import { getAppConfig } from './app-config'
+import { getAppConfig, remoteStoreEnabled } from './app-config'
 import { harnessStore } from './harness/auth'
 import { PORT } from './constants'
 import { control } from './control'
@@ -230,7 +230,7 @@ export const app = Bun.serve<WsData>({
       if (ws.data.channel === 'workspace') {
         // Remote store traffic; the client always writes `type` first.
         if (String(message).startsWith('{"type":"store:')) {
-          if (getAppConfig().experimental.remoteStore && ws.data.workspacePath) {
+          if (remoteStoreEnabled() && ws.data.workspacePath) {
             void handleStoreMessage(ws, String(message), ws.data.workspaceId, ws.data.workspacePath)
           }
           return

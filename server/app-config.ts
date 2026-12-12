@@ -2,7 +2,6 @@ import { readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { isAbsolute, join } from 'path'
 
-import { EXPERIMENTAL_DEFAULTS, type ExperimentalFeatures } from '@/lib/experimental'
 import type { AppEnvironment, ClientAppConfig } from '@/lib/types'
 
 import { DATA_DIR } from './data-dir'
@@ -37,12 +36,7 @@ export type AppConfig = {
   agentLauncher: string | null
   // Unix socket file the web side listens on instead of PORT.
   unixSocket: string | null
-  // Set only by `moi start --<name>`; never by files or env.
-  experimental: ExperimentalFeatures
 }
-
-// The deployment fields that config.json and the environment can set.
-type DeploymentConfig = Omit<AppConfig, 'experimental'>
 
 export type CloudflareAccessConfig = {
   // Token issuer and signing-key host, e.g. https://acme.cloudflareaccess.com.
@@ -51,7 +45,7 @@ export type CloudflareAccessConfig = {
   audience: readonly string[]
 }
 
-const DEFAULTS: DeploymentConfig = {
+const DEFAULTS: AppConfig = {
   environment: 'local',
   demo: false,
   demoInstallUrl: 'https://moi.computer',
@@ -197,8 +191,8 @@ function readConfigFile(file: string): Record<string, unknown> {
   return parsed as Record<string, unknown>
 }
 
-function fileValues(raw: Record<string, unknown>): Partial<DeploymentConfig> {
-  const out: Partial<DeploymentConfig> = {}
+function fileValues(raw: Record<string, unknown>): Partial<AppConfig> {
+  const out: Partial<AppConfig> = {}
   const environment = parseEnvironment(raw.environment)
   if (environment !== undefined) out.environment = environment
   if (raw.demo !== undefined) {
@@ -221,30 +215,28 @@ function fileValues(raw: Record<string, unknown>): Partial<DeploymentConfig> {
 // Pure resolver, exported for tests. `getAppConfig` is the cached entrypoint.
 export function loadAppConfig(
   file: string = APP_CONFIG_FILE,
-  env: Record<string, string | undefined> = process.env,
-  cliExperimental: Partial<ExperimentalFeatures> = {}
+  env: Record<string, string | undefined> = process.env
 ): AppConfig {
   const raw = readConfigFile(file)
   const fromFile = fileValues(raw)
-  const fromEnv: Partial<DeploymentConfig> = {
+  const fromEnv: Partial<AppConfig> = {
     environment: parseEnvironment(env.MOI_ENVIRONMENT),
     demo: parseBool(env.MOI_DEMO),
     demoInstallUrl: parseString(env.MOI_DEMO_INSTALL_URL)
   }
   const merged = { ...DEFAULTS, ...fromFile }
-  for (const key of Object.keys(fromEnv) as (keyof DeploymentConfig)[]) {
+  for (const key of Object.keys(fromEnv) as (keyof AppConfig)[]) {
     if (fromEnv[key] === undefined) delete fromEnv[key]
   }
   const cloudflareAccess = resolveCloudflareAccess(raw.cloudflareAccess, env)
-  const experimental = Object.freeze({ ...EXPERIMENTAL_DEFAULTS, ...cliExperimental })
-  return Object.freeze({ ...merged, ...fromEnv, cloudflareAccess, experimental })
+  return Object.freeze({ ...merged, ...fromEnv, cloudflareAccess })
 }
 
 let _config: AppConfig | null = null
 
 // Resolve deployment settings before importing the web server.
-export function initializeAppConfig(experimental: Partial<ExperimentalFeatures> = {}): void {
-  _config = loadAppConfig(APP_CONFIG_FILE, process.env, experimental)
+export function initializeAppConfig(): void {
+  _config = loadAppConfig()
 }
 
 export function getAppConfig(): AppConfig {
@@ -264,9 +256,15 @@ export function resetAppConfig(): void {
   _config = null
 }
 
+// The experimental remote store (docs/remote-store.md). `moi start --remote-store`
+// sets the variable for the server process; it is off otherwise.
+export function remoteStoreEnabled(): boolean {
+  return process.env.MOI_REMOTE_STORE === '1'
+}
+
 // The only deployment config that reaches the browser (GET /api/startup). Server-only keys
 // added to AppConfig later stay out unless explicitly forwarded here.
 export function clientAppConfig(): ClientAppConfig {
-  const { environment, demo, demoInstallUrl, experimental } = getAppConfig()
-  return { environment, demo, demoInstallUrl, experimental: { ...experimental } }
+  const { environment, demo, demoInstallUrl } = getAppConfig()
+  return { environment, demo, demoInstallUrl, ...(remoteStoreEnabled() && { remoteStore: true }) }
 }

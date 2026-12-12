@@ -23,18 +23,8 @@ test('defaults apply when no config file exists', () => {
     cloudflareAccess: null,
     workspacesDir: null,
     agentLauncher: null,
-    unixSocket: null,
-    experimental: { remoteStore: false }
+    unixSocket: null
   })
-})
-
-test('experiments are enabled only by the CLI argument', async () => {
-  const file = await configFile(JSON.stringify({ experimental: { remoteStore: true } }))
-  const env = { MOI_EXPERIMENTAL_REMOTE_STORE: '1' }
-  expect(loadAppConfig(file, env).experimental).toEqual({ remoteStore: false })
-  const config = loadAppConfig(file, env, { remoteStore: true })
-  expect(config.experimental).toEqual({ remoteStore: true })
-  expect(Object.isFrozen(config.experimental)).toBe(true)
 })
 
 test('config file values override defaults', async () => {
@@ -47,7 +37,7 @@ test('config file values override defaults', async () => {
   )
   const config = loadAppConfig(file, NO_ENV)
   expect(config.demo).toBe(true)
-  expect(config.experimental).toEqual({ remoteStore: false })
+  expect(config).not.toHaveProperty('experimental')
   expect(config.demoInstallUrl).toBe('https://moi.computer/download')
 })
 
@@ -57,7 +47,7 @@ test('env vars override the config file', async () => {
     MOI_DEMO: '0'
   })
   expect(config.demo).toBe(false)
-  expect(config.experimental).toEqual({ remoteStore: false })
+  expect(config).not.toHaveProperty('experimental')
 })
 
 test('boolean env accepts 1/true/0/false and ignores anything else', () => {
@@ -104,7 +94,7 @@ test('wrong-typed keys are dropped individually, valid keys survive', async () =
   )
   const config = loadAppConfig(file, NO_ENV)
   expect(config.demo).toBe(false)
-  expect(config.experimental).toEqual({ remoteStore: false })
+  expect(config).not.toHaveProperty('experimental')
   expect(config.demoInstallUrl).toBe('https://moi.computer')
 })
 

@@ -1,6 +1,6 @@
 import { packagePath } from '../package-paths'
 import { mkdir, stat } from 'node:fs/promises'
-import { getAppConfig } from '../app-config'
+import { getAppConfig, remoteStoreEnabled } from '../app-config'
 import { dirname, join } from 'node:path'
 
 export const BASE_DECLARATION_SOURCE_PATH = packagePath(
@@ -54,7 +54,7 @@ export async function syncAppletDeclarations(
   }
   // Same rule for the experimental remote store.
   if (
-    getAppConfig().experimental.remoteStore ||
+    remoteStoreEnabled() ||
     (await Bun.file(appletDeclarationPath(workspacePath, 'store.d.ts')).exists())
   ) {
     if (await writeDeclaration(workspacePath, 'store.d.ts')) updated.push('store.d.ts')

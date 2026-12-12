@@ -222,11 +222,8 @@ bundle is rebuilt and reloaded anyway, which opens the store again.
 
 | File                                                                                 | Change                                                                        | Size (about) |
 | ------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------- | ------------ |
-| `lib/experimental.ts`                                                                | New. Flag registry, from the recipe.                                          | 15 lines     |
-| `server/app-config.ts`, `lib/types.ts`                                               | `experimental` in config and client config.                                   | 20 lines     |
-| `server/cli/commands/start.ts`                                                       | Experiment args, pass to child.                                               | 25 lines     |
-| `server/cli/server.ts`                                                               | `spawnServer` forwards the flags.                                             | 10 lines     |
-| `client/api/app-config.ts`                                                           | Default flags.                                                                | 2 lines      |
+| `server/app-config.ts`, `lib/types.ts`                                               | `remoteStoreEnabled()` and `remoteStore` in client config.                    | 10 lines     |
+| `server/cli/commands/start.ts`                                                       | `--remote-store` sets `MOI_REMOTE_STORE=1` for the server.                    | 6 lines      |
 | `lib/store.ts`                                                                       | New. Message types and one guard for client messages.                         | 50 lines     |
 | `server/applets/functions-worker.ts`                                                 | New `store` message: load, queue, run with Immer, save.                       | 60 lines     |
 | `server/applets/functions.ts`                                                        | `callStore()`, reuses `callInSlot` with the new message.                      | 20 lines     |
@@ -248,13 +245,14 @@ so there is no hand-written diff or patch code. It is the only new dependency.
 
 ## Feature flag
 
-Follow [experimental features](experimental-features.md): restore `lib/experimental.ts`
-with one entry, `remoteStore: false`. The flag is `moi start --remote-store`.
+The flag is `moi start --remote-store`. It sets `MOI_REMOTE_STORE=1` for the server
+process, and `remoteStoreEnabled()` in `server/app-config.ts` reads it. The browser gets
+`remoteStore: true` in its startup config only while the flag is on.
 
 - Server gate: `web.ts` ignores `store:*` messages when the flag is off. The worker is
   never asked, so no store is loaded and nothing is saved.
 - Browser gate: the host puts `store` on the applet bridge only when
-  `useAppConfig().experimental.remoteStore` is true. Without it `moi/store` warns once,
+  `useAppConfig().remoteStore` is true. Without it `moi/store` warns once,
   `useStore` returns `undefined`, and calls reject. Same fallback style as `moi/collab`.
 - While the flag is on, `.moi/store.d.ts` is written with the other applet types,
   `STORE.md` is installed with the workspace skill, and the agent is told its path in the

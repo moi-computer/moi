@@ -45,12 +45,11 @@ export function spawnServer(
 // (closing servers + killing function workers), so restarts leak nothing.
 export async function runDevSupervisor(
   projectRoot: string,
-  env: Record<string, string | undefined>,
-  args: string[] = []
+  env: Record<string, string | undefined>
 ): Promise<void> {
   const { watch } = await import('node:fs')
 
-  let child = spawnServer(projectRoot, env, args)
+  let child = spawnServer(projectRoot, env)
   let restarting = false
   let debounce: ReturnType<typeof setTimeout> | undefined
 
@@ -69,7 +68,7 @@ export async function runDevSupervisor(
     await child.exited
     clearTimeout(sigkill)
     restarting = false
-    child = spawnServer(projectRoot, env, args)
+    child = spawnServer(projectRoot, env)
   }
 
   for (const dir of ['server', 'lib']) {

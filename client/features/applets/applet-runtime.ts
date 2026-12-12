@@ -137,7 +137,7 @@ function createRuntime(workspaceId: string) {
           return alive ? appletCollabApi : undefined
         },
         get store() {
-          const enabled = getAppConfig().experimental?.remoteStore
+          const enabled = getAppConfig().remoteStore
           return alive && enabled ? storeHub(workspaceId) : undefined
         },
         addChatAttachment(input) {
