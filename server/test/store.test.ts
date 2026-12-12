@@ -258,6 +258,11 @@ test('a store without load and save is kept by Moi in a data file', async () => 
     restartWorker(FIXTURES)
     await a.say({ type: 'store:open', store: 'counter.store' })
     expect(a.received.at(-1)).toMatchObject({ rev: 0, state: { count: 2 } })
+
+    // One action can call another with `this`.
+    const twice = { type: 'store:call', store: 'counter.store', callId: 'n2', name: 'addTwice' }
+    await a.say({ ...twice, input: 1 })
+    expect(await Bun.file(file).json()).toEqual({ count: 4 })
   } finally {
     await rm(join(FIXTURES, 'data'), { recursive: true, force: true })
   }

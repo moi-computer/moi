@@ -7,6 +7,10 @@ export default {
     add(state, input: number) {
       state.count += input
     },
+    addTwice(state, input: number) {
+      this.add(state, input)
+      this.add(state, input)
+    },
     async addSlowly(state, input: number) {
       await Bun.sleep(200)
       state.count += input

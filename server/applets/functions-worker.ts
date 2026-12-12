@@ -166,7 +166,10 @@ async function storeRequest(raw: StoreMessage): Promise<StoreSnapshot | StoreCal
     // The action changes a draft. If it throws, the draft is dropped and the
     // real state is untouched.
     const draft = createDraft(store.state as object)
-    const returned: unknown = await action(draft, raw.input, { callId: raw.callId })
+    // Called on `actions`, so one action can call another with `this`.
+    const returned: unknown = await action.call(definition.actions, draft, raw.input, {
+      callId: raw.callId
+    })
     // Copy the result while the draft is alive: it may point into the draft.
     const result = returned === undefined ? undefined : JSON.parse(JSON.stringify(returned))
     let patches: Patch[] = []

@@ -63,6 +63,28 @@ test('actions go over the socket and hooks show the state with guesses', async (
   expect(renderToStaticMarkup(<View />)).toBe('<p>Milk open</p>')
 })
 
+test('one guess can call another with this', () => {
+  const { receive } = attachHub()
+  const guesses = {
+    add(state: State, input: string) {
+      state.items.push(input)
+    },
+    addTwice(state: State, input: string) {
+      this.add(state, input)
+      this.add(state, input)
+    }
+  }
+  const todos = createStore(server, guesses as never)
+  function View() {
+    const { data } = useStore(todos, state => (state as State).items)
+    return <p>{(data as string[] | undefined)?.join(',')}</p>
+  }
+  renderToStaticMarkup(<View />)
+  receive({ type: 'store:snapshot', store: STORE, epoch: 'e', rev: 0, state: { items: [] } })
+  void todos.addTwice?.('Milk')
+  expect(renderToStaticMarkup(<View />)).toBe('<p>Milk,Milk</p>')
+})
+
 test('without the host store the hooks stay empty and actions reject', async () => {
   const warn = spyOn(console, 'warn').mockImplementation(() => {})
   try {

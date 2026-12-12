@@ -50,7 +50,8 @@ export function createStore(server: ServerStub, guesses: Record<string, Guess | 
         if (typeof name !== 'string' || name === 'then' || name === 'toJSON') return undefined
         let action = actions.get(name)
         if (!action) {
-          action = input => connect().call(name, input, guesses[name])
+          // Bound, so one guess can call another with `this`, like actions do.
+          action = input => connect().call(name, input, guesses[name]?.bind(guesses))
           actions.set(name, action)
         }
         return action
