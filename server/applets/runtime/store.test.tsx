@@ -6,14 +6,13 @@ import type { StoreClientMessage, StoreServerMessage } from '@/lib/store'
 
 import { StoreHub } from '../../../client/features/store/store-client'
 import { __attachBridge } from './moi'
-import { rpc } from './rpc'
 import { createStore, useStore, useStoreConnection } from './store'
 
 type State = { items: string[] }
 const STORE = 'views/todo.store'
 
-// What the build plugin makes of `import * as server from './todo.store.server'`.
-const server = { load: rpc(STORE, 'load'), save: rpc(STORE, 'save'), add: rpc(STORE, 'add') }
+// What the build plugin makes of `import server from './todo.store.server'`.
+const server = { __store: STORE }
 
 // A hub on a socket that is open and records what the browser sends.
 function attachHub() {
@@ -37,12 +36,12 @@ afterEach(() => __attachBridge({}))
 
 test('actions go over the socket and hooks show the state with guesses', async () => {
   const { sent, receive } = attachHub()
-  const todos = createStore({
-    server,
-    client: { add: ((state: State, input: string) => void state.items.push(input)) as never }
+  const todos = createStore(server, {
+    add: ((state: State, input: string) => void state.items.push(input)) as never
   })
-  // Reserved names are not actions.
-  expect(Object.keys(todos)).toEqual(['add'])
+  // The same function every time, so hooks can depend on it; and not a promise.
+  expect(todos.add).toBe(todos.add)
+  expect(todos.then).toBeUndefined()
 
   function View() {
     const { data, loaded } = useStore(todos, state => (state as State).items)
@@ -66,7 +65,7 @@ test('actions go over the socket and hooks show the state with guesses', async (
 test('without the host store the hooks stay empty and actions reject', async () => {
   const warn = spyOn(console, 'warn').mockImplementation(() => {})
   try {
-    const todos = createStore({ server })
+    const todos = createStore({})
     function View() {
       const { loaded, syncError } = useStore(todos)
       return <p>{String(loaded) + syncError + useStoreConnection(todos)}</p>

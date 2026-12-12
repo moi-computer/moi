@@ -26,20 +26,13 @@ export type StoreServerMessage =
 // What the worker answers for one action call.
 export type StoreCallReply = { epoch: string; rev: number; patches: Patch[]; result?: JsonValue }
 
-// Exports of a `.store.server.ts` file that are not actions.
-export const STORE_RESERVED_NAMES = ['load', 'save', 'dispose']
-
 // A store is a server module whose key ends with `.store`, e.g. `views/todo.store`.
 export function isStoreKey(value: unknown): value is string {
   return typeof value === 'string' && /^[A-Za-z0-9_$-]+(?:\/[A-Za-z0-9_$-]+)*\.store$/.test(value)
 }
 
 function isActionName(value: unknown): value is string {
-  return (
-    typeof value === 'string' &&
-    /^[A-Za-z0-9_$]+$/.test(value) &&
-    !STORE_RESERVED_NAMES.includes(value)
-  )
+  return typeof value === 'string' && /^[A-Za-z0-9_$]+$/.test(value)
 }
 
 export function isStoreClientMessage(value: unknown): value is StoreClientMessage {

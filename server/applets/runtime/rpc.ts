@@ -3,7 +3,7 @@ import { parse, stringify } from 'devalue'
 import { APPLET_API_BASE_SENTINEL } from '../api-base'
 
 export function rpc(module: string, name: string) {
-  const call = async (...args: unknown[]): Promise<unknown> => {
+  return async (...args: unknown[]): Promise<unknown> => {
     const res = await fetch(APPLET_API_BASE_SENTINEL + '/rpc/' + module + '/' + name, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -12,6 +12,4 @@ export function rpc(module: string, name: string) {
     if (!res.ok) throw new Error(await res.text())
     return parse(await res.text())
   }
-  // Lets `moi/store` send the same call over the workspace socket instead.
-  return Object.assign(call, { __rpc: { module, name } })
 }

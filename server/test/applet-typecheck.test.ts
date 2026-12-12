@@ -72,27 +72,28 @@ export default function Members() {
     await Bun.write(join(workspaceRoot, '.moi', 'store.d.ts'), "declare module 'moi/store' {}\n")
     await Bun.write(
       join(workspaceRoot, '.moi', 'views', 'todo.store.server.ts'),
-      `export type TodoState = { items: { id: string; text: string }[] }
-export async function load(): Promise<TodoState> { return { items: [] } }
-export async function save(_state: TodoState) {}
-export async function add(state: TodoState, input: { text: string }, ctx: { callId: string }) {
-  state.items.push({ id: ctx.callId, text: input.text })
-  return state.items.length
-}
-export async function clear(state: TodoState) { state.items = [] }
+      `import type { StoreServer } from 'moi/store'
+export type TodoState = { items: { id: string; text: string }[] }
+export default {
+  initial: { items: [] },
+  actions: {
+    add(state, input: { text: string }, ctx) {
+      state.items.push({ id: ctx.callId, text: input.text })
+      return state.items.length
+    },
+    async clear(state) { state.items = [] }
+  }
+} satisfies StoreServer<TodoState>
 `
     )
     await Bun.write(
       join(workspaceRoot, '.moi', 'views', 'todo.store.ts'),
       `import { createStore } from 'moi/store'
-import * as server from './todo.store.server'
-export const todos = createStore({
-  server,
-  client: {
-    add(state, input, ctx) { state.items.push({ id: ctx.callId, text: input.text }) },
-    // @ts-expect-error Only the server's actions can have a guess.
-    rename(state) { state.items = [] }
-  }
+import server from './todo.store.server'
+export const todos = createStore(server, {
+  add(state, input, ctx) { state.items.push({ id: ctx.callId, text: input.text }) },
+  // @ts-expect-error Only the server's actions can have a guess.
+  rename(state) { state.items = [] }
 })
 `
     )
@@ -113,8 +114,8 @@ export default function Todo() {
   const cleared: Promise<void> = todos.clear()
   // @ts-expect-error The input must match the server action.
   void todos.add({ title: 'Milk' })
-  // @ts-expect-error load is not an action.
-  void todos.load()
+  // @ts-expect-error Storage hooks are not actions.
+  void todos.save()
   void count; void viaHook; void cleared
   return view.data.length + whole.data.items.length + (open ? 1 : 0)
 }

@@ -3,14 +3,39 @@ declare module 'moi/store' {
   // The same value in the browser guess and in the server action of one call.
   export type StoreContext = { callId: string }
 
+  // One step of a change, as Immer reports it.
+  export type StorePatch = {
+    op: 'add' | 'replace' | 'remove'
+    path: (string | number)[]
+    value?: unknown
+  }
+
+  // The default export of a `<name>.store.server.ts` file:
+  //   export default { initial: { items: [] }, actions: { … } } satisfies StoreServer<State>
+  export type StoreServer<S> = {
+    // The first state of a store that Moi keeps itself, in `.moi/data/`.
+    initial?: S
+    // Own storage: define both, or neither. Moi calls `load` when the store is
+    // first needed and `save` after every action that changed the state.
+    load?: () => S | Promise<S>
+    save?: (state: S, patches: StorePatch[]) => void | Promise<void>
+    dispose?: () => void | Promise<void>
+    // The only things a browser can call. Each changes `state` in place, may
+    // return a JSON value to the caller, and throws to refuse.
+    actions: Record<string, (state: S, input: never, ctx: StoreContext) => unknown>
+  }
+
   const state: unique symbol
   // A store whose state has the type S.
   export type Store<S> = { readonly [state]?: S }
 
-  type Reserved = 'load' | 'save' | 'dispose'
-  type StateOf<Server> = Server extends { load: () => Promise<infer S> } ? S : never
-  type ActionNames<Server> = Exclude<keyof Server, Reserved>
-  // `name(state, input, ctx) => Promise<R>` on the server is `name(input) => Promise<R>` here.
+  type AnyServer = { actions: Record<string, unknown> }
+  type StateOf<Server> = Server extends {
+    actions: Record<string, (state: infer S, ...rest: never[]) => unknown>
+  }
+    ? S
+    : never
+  // `name(state, input, ctx) => R` on the server is `name(input) => Promise<R>` here.
   type Action<F> = F extends (state: never, ...rest: infer Rest) => infer R
     ? Rest extends [infer Input, ...unknown[]]
       ? (input: Input) => Promise<Awaited<R>>
@@ -22,12 +47,13 @@ declare module 'moi/store' {
       : (state: S, input: undefined, ctx: StoreContext) => void
     : never
 
-  // `server` is `import * as server from './name.store.server'`. `client` holds
-  // the optional guesses: same names, sync, changing the state draft in place.
-  export function createStore<Server>(definition: {
-    server: Server
-    client?: { [K in ActionNames<Server>]?: GuessOf<StateOf<Server>, Server[K]> }
-  }): Store<StateOf<Server>> & { [K in ActionNames<Server>]: Action<Server[K]> }
+  // `server` is `import server from './name.store.server'`. `guesses` holds the
+  // optional browser versions of the actions: same names, sync, changing the
+  // state draft in place.
+  export function createStore<Server extends AnyServer>(
+    server: Server,
+    guesses?: { [K in keyof Server['actions']]?: GuessOf<StateOf<Server>, Server['actions'][K]> }
+  ): Store<StateOf<Server>> & { [K in keyof Server['actions']]: Action<Server['actions'][K]> }
 
   export type StoreView<T> =
     | { loaded: false; data: undefined; syncError?: string }

@@ -65,10 +65,24 @@ function escapeRegex(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
+const STORE_SERVER_FILE_RE = /\.store\.server\.ts$/
+
 async function validateServerExports(filePath: string): Promise<string[]> {
   const source = await Bun.file(filePath).text()
   const transpiler = new Bun.Transpiler({ loader: 'ts' })
   const { exports } = transpiler.scan(source)
+
+  // A remote store file is one definition object, not a set of functions
+  // (docs/remote-store.md). Nothing in it is callable over RPC.
+  if (STORE_SERVER_FILE_RE.test(filePath)) {
+    if (!exports.includes('default')) {
+      throw new Error(
+        `${basename(filePath)} has no default export. A store file exports its definition: ` +
+          '`export default { actions: { … } }`.'
+      )
+    }
+    return []
+  }
 
   const runtimeExports = exports.filter(name => {
     const escaped = escapeRegex(name)
@@ -192,6 +206,13 @@ function appletRuntimePlugin(
         const moduleName = serverModuleKey(args.path, moiRoot)
 
         serverModules.push({ name: moduleName, exports })
+
+        // The browser gets only the store's name; `moi/store` talks to it over
+        // the workspace socket.
+        if (STORE_SERVER_FILE_RE.test(args.path)) {
+          const contents = `export default { __store: ${JSON.stringify(moduleName)} };`
+          return { contents, loader: 'js' }
+        }
 
         const lines = [
           `import { rpc } from "mei:rpc";`,

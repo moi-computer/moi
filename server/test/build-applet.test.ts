@@ -555,9 +555,9 @@ describe('moi resolveUrl module', () => {
   test('a store import bundles the store runtime and keeps the server code out', async () => {
     const result = await buildApplet(join(FIXTURES, 'with-store.tsx'), undefined, 'view')
     expect(result.js).toContain('function useStore')
-    // The server file became stubs that name the store module for the socket call.
-    expect(result.js).toContain('rpc("todo.store", "add")')
-    expect(result.js).toContain('__rpc')
+    // Of the server file only the store's name reaches the browser.
+    expect(result.js).toContain('__store: "todo.store"')
+    expect(result.js).not.toContain('rpc("todo.store"')
     expect(result.js).not.toContain('Disk is full')
     expect(result.serverModules.map(module => module.name)).toEqual(['todo.store'])
     expect(result.js.match(/function __getBridge\(/g)).toHaveLength(1)

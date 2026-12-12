@@ -4,14 +4,13 @@ import { useRef, useState, useSyncExternalStore } from 'react'
 import type { StoreConnection, StoreView } from 'moi/store'
 import type { Guess, StoreClient, StoreHub } from '../../../client/features/store/store-client'
 
-import { STORE_RESERVED_NAMES } from '../../../lib/store'
 import { __getBridge } from './moi'
 
 type Bridge = { readonly store?: StoreHub }
-// A `.server` import: stubs that know their module and function name (rpc.ts).
-type ServerStubs = Record<string, { __rpc?: { module: string; name: string } }>
-type Definition = { server: ServerStubs; client?: Record<string, Guess | undefined> }
+// What the build puts in place of a `.store.server` import: the store's name.
+type ServerStub = { __store?: string }
 type Client = Pick<StoreClient, 'subscribe' | 'getView' | 'getConnection' | 'call'>
+type Action = (input?: unknown) => Promise<unknown>
 
 const UNAVAILABLE = 'Remote store is unavailable'
 const unavailableView = { loaded: false, state: undefined, syncError: UNAVAILABLE }
@@ -27,24 +26,36 @@ const unavailable: Client = {
 // the first hook or action call.
 const connections = new WeakMap<object, () => Client>()
 
-export function createStore(definition: Definition) {
-  const module = Object.values(definition.server)[0]?.__rpc?.module
+export function createStore(server: ServerStub, guesses: Record<string, Guess | undefined> = {}) {
   let client: Client | undefined
   const connect = (): Client => {
     if (client) return client
     const hub = (__getBridge() as Bridge | null)?.store
-    if (!hub || !module) {
+    if (!hub || !server.__store) {
       console.warn(`[moi/store] ${UNAVAILABLE}. Stores stay empty and actions reject.`)
       return (client = unavailable)
     }
-    return (client = hub.open(module))
+    return (client = hub.open(server.__store))
   }
 
-  const handle: Record<string, (input?: unknown) => Promise<unknown>> = {}
-  for (const name of Object.keys(definition.server)) {
-    if (STORE_RESERVED_NAMES.includes(name)) continue
-    handle[name] = input => connect().call(name, input, definition.client?.[name])
-  }
+  // The browser does not know the server's action names, so every property of
+  // the handle is an action. The server refuses a name it does not have.
+  const actions = new Map<string, Action>()
+  const handle = new Proxy<Record<string, Action>>(
+    {},
+    {
+      get(_target, name) {
+        // Not `then`: a handle must not look like a promise to `await`.
+        if (typeof name !== 'string' || name === 'then') return undefined
+        let action = actions.get(name)
+        if (!action) {
+          action = input => connect().call(name, input, guesses[name])
+          actions.set(name, action)
+        }
+        return action
+      }
+    }
+  )
   connections.set(handle, connect)
   return handle
 }

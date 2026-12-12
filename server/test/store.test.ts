@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test'
+import { rm } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import type { StoreServerMessage } from '@/lib/store'
@@ -169,25 +170,52 @@ test('a closed store sends no more changes', async () => {
 
 test('only store modules and their actions can be addressed', async () => {
   const a = openWindow()
-  // A plain server module, a reserved name, and a malformed message are all dropped.
+  // A plain server module and a malformed message are dropped.
   await a.say({ type: 'store:open', store: 'stateful' })
-  await a.say({ type: 'store:call', store: STORE, callId: 'x', name: 'save', input: { items: [] } })
   await handleStoreMessage(a.socket, 'not json', 'ws1', FIXTURES)
   expect(a.received).toEqual([])
+  // Storage hooks and inherited object keys are not actions.
+  for (const name of ['save', 'load', 'constructor']) {
+    await a.say({ type: 'store:call', store: STORE, callId: name, name, input: { items: [] } })
+  }
+  expect(a.received.map(message => 'error' in message && message.error)).toEqual([
+    '"save" is not an action of todo.store',
+    '"load" is not an action of todo.store',
+    '"constructor" is not an action of todo.store'
+  ])
 
   expect(isStoreClientMessage({ type: 'store:open', store: 'views/todo.store' })).toBe(true)
   expect(isStoreClientMessage({ type: 'store:open', store: '../todo.store' })).toBe(false)
   expect(isStoreClientMessage({ type: 'store:call', store: STORE, name: 'add' })).toBe(false)
 })
 
-test('a store without load() answers the open with an error', async () => {
+test('a file that is not a store definition answers the open with an error', async () => {
   const a = openWindow()
   await a.say({ type: 'store:open', store: 'broken.store' })
   expect(a.received).toEqual([
     {
       type: 'store:snapshot',
       store: 'broken.store',
-      error: 'broken.store.server.ts must export an async load() function'
+      error: 'broken.store.server.ts must default-export a store: { actions: { … } }'
     }
   ])
+})
+
+test('a store without load and save is kept by Moi in a data file', async () => {
+  const file = join(FIXTURES, 'data', 'counter.store.json')
+  await rm(file, { force: true })
+  try {
+    const a = openWindow()
+    await a.say({ type: 'store:open', store: 'counter.store' })
+    expect(a.received[0]).toMatchObject({ rev: 0, state: { count: 0 } })
+    await a.say({ type: 'store:call', store: 'counter.store', callId: 'n1', name: 'add', input: 2 })
+    expect(await Bun.file(file).json()).toEqual({ count: 2 })
+
+    // A new worker starts from the file, not from `initial`.
+    restartWorker(FIXTURES)
+    await a.say({ type: 'store:open', store: 'counter.store' })
+    expect(a.received.at(-1)).toMatchObject({ rev: 0, state: { count: 2 } })
+  } finally {
+    await rm(join(FIXTURES, 'data'), { recursive: true, force: true })
+  }
 })

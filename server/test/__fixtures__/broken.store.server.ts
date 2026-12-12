@@ -1,2 +1,2 @@
-// A store file without load(): opening it must fail with a clear message.
-export async function add() {}
+// A store file that is not a store definition: opening it must fail with a clear message.
+export default { add() {} }
