@@ -76,6 +76,7 @@ describe('the server never loads React', () => {
       for await (const file of glob.scan({ cwd: join(ROOT, dir) })) {
         if (file.endsWith('.test.ts') || file.startsWith('test/')) continue
         if (dir === 'server' && file === 'applets/runtime/collab.ts') continue
+        if (dir === 'server' && file === 'applets/runtime/store.ts') continue
         const path = join(ROOT, dir, file)
         const hits = forbiddenImports(await Bun.file(path).text())
         for (const hit of hits) offenders.push(`${relative(ROOT, path)}: ${hit}`)

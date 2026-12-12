@@ -34,6 +34,7 @@ const EXTERNAL_MODULES = [
 const RPC_MODULE_PATH = appletRuntime('rpc')
 const MOI_MODULE_PATH = appletRuntime('moi')
 const COLLAB_MODULE_PATH = appletRuntime('collab')
+const STORE_MODULE_PATH = appletRuntime('store')
 
 type ServerModule = {
   name: string
@@ -151,6 +152,7 @@ function appletRuntimePlugin(
       build.onResolve({ filter: /^moi\/collab$/ }, () => ({
         path: COLLAB_MODULE_PATH
       }))
+      build.onResolve({ filter: /^moi\/store$/ }, () => ({ path: STORE_MODULE_PATH }))
       // The applet-facing runtime. A bare specifier, so match it exactly.
       build.onResolve({ filter: /^moi$/ }, () => ({ path: MOI_MODULE_PATH }))
 

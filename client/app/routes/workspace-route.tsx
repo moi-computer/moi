@@ -14,6 +14,7 @@ import { useLocation } from 'wouter'
 import { AddWorkspaceDialog } from '@/client/features/workspace/add/add-workspace-dialog'
 import { useChangeWorkspaceHarness, useWorkspaceLayout } from '@/client/features/workspace/api'
 import { useWorkspaceSocket } from '@/client/features/workspace/use-workspace-socket'
+import { useStoreSocket } from '@/client/features/store/use-store-socket'
 
 import { workspaceKeys } from '@/client/api/workspace-keys'
 import { homePath, useAppConfig } from '@/client/api/app-config'
@@ -56,7 +57,7 @@ export function WorkspaceRoute({ id }: WorkspaceRouteProps) {
 }
 
 function WorkspaceStartup({ id }: WorkspaceRouteProps) {
-  const { environment } = useAppConfig()
+  const { environment, experimental } = useAppConfig()
   const [, navigate] = useLocation()
   const queryClient = useQueryClient()
   const change = useChangeWorkspaceHarness(id)
@@ -82,6 +83,7 @@ function WorkspaceStartup({ id }: WorkspaceRouteProps) {
   const live = canOpen && !needsAgent
   // Use the authoritative address for live updates, including the initial catch-up.
   const socket = useWorkspaceSocket(id, live)
+  useStoreSocket(id, socket, live && experimental?.remoteStore === true)
   useWorkspaceHarnessChanges(id, live ? (confirmed?.harness ?? 'claude-code') : null)
   useWorkspaceTheme(live ? confirmed?.theme : undefined)
   useAppletCacheInvalidation()

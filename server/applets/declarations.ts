@@ -16,7 +16,7 @@ export const COLLAB_DECLARATION_SOURCE_PATH = packagePath(
   'collab.d.ts'
 )
 
-export type AppletDeclarationFile = 'base.d.ts' | 'collab.d.ts'
+export type AppletDeclarationFile = 'base.d.ts' | 'collab.d.ts' | 'store.d.ts'
 
 export function appletDeclarationPath(workspacePath: string, file: AppletDeclarationFile): string {
   return join(workspacePath, '.moi', file)
@@ -51,6 +51,13 @@ export async function syncAppletDeclarations(
     (await Bun.file(appletDeclarationPath(workspacePath, 'collab.d.ts')).exists())
   ) {
     if (await writeDeclaration(workspacePath, 'collab.d.ts')) updated.push('collab.d.ts')
+  }
+  // Same rule for the experimental remote store.
+  if (
+    getAppConfig().experimental.remoteStore ||
+    (await Bun.file(appletDeclarationPath(workspacePath, 'store.d.ts')).exists())
+  ) {
+    if (await writeDeclaration(workspacePath, 'store.d.ts')) updated.push('store.d.ts')
   }
   return updated
 }
