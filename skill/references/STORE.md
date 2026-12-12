@@ -5,8 +5,12 @@ other's changes at once: a shared task list, a board, a vote. The owner's machin
 real state. Every window keeps a copy, shows its own changes immediately, and follows the
 server. See `.moi/store.d.ts` for the full API.
 
-Keep using plain `.server.ts` functions for data that one person reads and writes. Use
-`moi/collab` presence for temporary activity such as cursors and focus. A store does not
+For data that a window loads when it needs it and that does not have to update live in
+other windows, keep using an ordinary `name.server.ts` file with exported async functions.
+A `name.store.server.ts` file is different: it default-exports one store object, and other
+exports are not callable from the browser.
+
+Use `moi/collab` presence for temporary activity such as cursors and focus. A store does not
 merge text that two people type into the same field; the last call wins.
 
 ## Files
