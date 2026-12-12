@@ -249,7 +249,8 @@ process, and `remoteStoreEnabled()` in `server/app-config.ts` reads it.
   loads, `useStore` returns `{ loaded: false }` with `syncError` set, and a call rejects.
 - While the flag is on, `.moi/store.d.ts` is written with the other applet types,
   `STORE.md` is installed with the workspace skill, and the agent is told its path in the
-  chat context. This follows what collab does in Cloud mode.
+  chat context. This follows what collab does in Cloud mode. A skill installed while the
+  flag was off gets `STORE.md` added on the next chat message.
 
 ## Collab integration
 

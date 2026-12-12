@@ -13,6 +13,7 @@ import { join } from 'node:path'
 
 import { remoteStoreEnabled } from '../app-config'
 import { publishStoreMessage, storeTopic } from '../events'
+import { STORE_REFERENCE_SOURCE_PATH } from '../skills/template'
 import { skillsDirFor } from '../workspaces/init'
 import { callStore } from './functions'
 
@@ -22,8 +23,13 @@ export async function getStoreReferencePath(
   harness?: HarnessType
 ): Promise<string | undefined> {
   if (!remoteStoreEnabled()) return undefined
-  const path = join(skillsDirFor(workspacePath, harness), 'moi-workspace', 'references', 'STORE.md')
-  return (await Bun.file(path).exists()) ? path : undefined
+  const skill = join(skillsDirFor(workspacePath, harness), 'moi-workspace')
+  const path = join(skill, 'references', 'STORE.md')
+  if (await Bun.file(path).exists()) return path
+  // A skill installed while the experiment was off has no guide yet: add it.
+  if (!(await Bun.file(join(skill, 'SKILL.md')).exists())) return undefined
+  const copied = await Bun.write(path, Bun.file(STORE_REFERENCE_SOURCE_PATH)).catch(() => undefined)
+  return copied === undefined ? undefined : path
 }
 
 export type StoreSocket = {

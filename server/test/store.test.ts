@@ -1,13 +1,15 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test'
-import { rm } from 'node:fs/promises'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import type { StoreServerMessage } from '@/lib/store'
 import { isStoreClientMessage } from '@/lib/store'
 
 import { callStore, getWorkersDebugSnapshot, restartWorker } from '../applets/functions'
-import { handleStoreMessage } from '../applets/store'
+import { getStoreReferencePath, handleStoreMessage } from '../applets/store'
 import { setEventServer, storeTopic } from '../events'
+import { STORE_REFERENCE_SOURCE_PATH } from '../skills/template'
 
 const FIXTURES = join(import.meta.dir, '__fixtures__')
 const STORE = 'todo.store'
@@ -241,6 +243,26 @@ test('a store without load and save is kept by Moi in a data file', async () => 
     expect(a.received.at(-1)).toMatchObject({ rev: 0, state: { count: 2 } })
   } finally {
     await rm(join(FIXTURES, 'data'), { recursive: true, force: true })
+  }
+})
+
+test('the author guide is added to a skill installed while the experiment was off', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'moi-store-guide-'))
+  try {
+    // No skill installed: nothing to tell the agent about.
+    expect(await getStoreReferencePath(root)).toBeUndefined()
+
+    const skill = join(root, '.claude', 'skills', 'moi-workspace')
+    await Bun.write(join(skill, 'SKILL.md'), 'skill')
+    const path = join(skill, 'references', 'STORE.md')
+    expect(await getStoreReferencePath(root)).toBe(path)
+    expect(await Bun.file(path).text()).toBe(await Bun.file(STORE_REFERENCE_SOURCE_PATH).text())
+
+    process.env.MOI_REMOTE_STORE = '0'
+    expect(await getStoreReferencePath(root)).toBeUndefined()
+  } finally {
+    process.env.MOI_REMOTE_STORE = '1'
+    await rm(root, { recursive: true, force: true })
   }
 })
 
