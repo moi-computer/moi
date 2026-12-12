@@ -1,0 +1,250 @@
+# Remote store
+
+Use `moi/store` when several people or several windows must see the same data and see each
+other's changes at once: a shared task list, a board, a vote. The owner's machine holds the
+real state. Every window keeps a copy, shows its own changes immediately, and follows the
+server. See `.moi/store.d.ts` for the full API.
+
+For data that a window loads when it needs it and that does not have to update live in
+other windows, keep using an ordinary `name.server.ts` file with exported async functions.
+A `name.store.server.ts` file is different: it default-exports one store object, and other
+exports are not callable from the browser.
+
+Use `moi/collab` presence for temporary activity such as cursors and focus. A store does not
+merge text that two people type into the same field; the last call wins.
+
+## Files
+
+A store is two files with the same base name, next to the view or widget that uses it:
+
+| File                   | Runs in        | Holds                                     |
+| ---------------------- | -------------- | ----------------------------------------- |
+| `todo.store.server.ts` | owner's server | the store: its storage and its actions    |
+| `todo.store.ts`        | every browser  | `createStore` and the guesses for actions |
+
+The names must end with `.store.server.ts` and `.store.ts`.
+
+## Server file
+
+The server file default-exports one object: the whole store.
+
+```ts
+// .moi/views/todo.store.server.ts
+import type { StoreServer } from 'moi/store'
+
+export type Todo = { id: string; text: string; done: boolean }
+export type TodoState = { items: Todo[] }
+
+export default {
+  // The state before anything was saved.
+  initial: { items: [] },
+
+  // Everything a browser can do to the state.
+  actions: {
+    add(state, input: { text: string }) {
+      const text = input.text.trim()
+      if (!text) throw new Error('Text is empty')
+      const id = crypto.randomUUID()
+      state.items.push({ id, text, done: false })
+      return id
+    },
+    setDone(state, input: { id: string; done: boolean }) {
+      const item = state.items.find(item => item.id === input.id)
+      if (!item) throw new Error('Task not found')
+      item.done = input.done
+    },
+    remove(state, input: { id: string }) {
+      state.items = state.items.filter(item => item.id !== input.id)
+    }
+  }
+} satisfies StoreServer<TodoState>
+```
+
+Moi does the rest. It loads the state when the first window asks for it, runs actions one
+at a time, saves the state after every action that changed it, and sends the change to
+every window. Nobody calls load or save: not the view, and not the actions.
+
+### Actions
+
+- An action is `(state, input, ctx)`. Change `state` in place. `input` is one JSON value
+  from the caller; give it a type. Leave out `input` or `ctx` when they are not needed.
+  `state` and `ctx` are typed by `satisfies StoreServer<TodoState>`.
+- Throw to refuse. Nothing changes and the caller gets the message. Check `input` at the
+  top; it comes from a browser.
+- The returned value goes to the caller. Return plain values such as an ID, not parts of
+  `state`.
+- An action only changes `state`. It must not write files or database rows: a refused
+  action must leave no trace.
+- An action may be `async`, but keep it short: actions of one store run one at a time.
+  Do slow work before the call.
+- One action is one change: `rename({ id, text })`, not `saveItem(item)`. A whole-object
+  save writes old values over another person's change.
+- The state is an object or an array. Keep it plain JSON: no `Date`, `Map`, `Set`, or class instances.
+- Put helpers in plain functions in the same file. Only the keys of `actions` can be
+  called from a browser.
+
+### Storage
+
+With `initial` and no `load`/`save`, Moi keeps the state in `.moi/data/<store>.json`
+(for the example: `.moi/data/views/todo.store.json`). Use this unless there is a reason
+not to.
+
+To keep the state somewhere else, define `load` and `save` together instead of `initial`:
+
+```ts
+import { Database } from 'bun:sqlite'
+
+const db = new Database('.moi/data/todo.sqlite')
+db.run(
+  'CREATE TABLE IF NOT EXISTS todos (id TEXT PRIMARY KEY, text TEXT, done INTEGER, position INTEGER)'
+)
+
+export default {
+  load() {
+    const rows = db.query('SELECT id, text, done FROM todos ORDER BY position').all() as {
+      id: string
+      text: string
+      done: number
+    }[]
+    return { items: rows.map(row => ({ ...row, done: row.done === 1 })) }
+  },
+  save(state) {
+    db.transaction(() => {
+      db.run('DELETE FROM todos')
+      const insert = db.prepare('INSERT INTO todos VALUES (?, ?, ?, ?)')
+      state.items.forEach((item, position) =>
+        insert.run(item.id, item.text, item.done ? 1 : 0, position)
+      )
+    })()
+  },
+  dispose() {
+    db.close()
+  },
+  actions: {
+    // as above
+  }
+} satisfies StoreServer<TodoState>
+```
+
+- Moi calls `load` once, when the store is first needed, and `save(state, patches)` after
+  every action that changed the state. If `save` throws, the action is refused.
+- Write the whole state in one transaction, as above. Read `patches`
+  ([Immer patches](https://immerjs.github.io/immer/patches/)) only when the table is too
+  big for that.
+- IDs must come from storage: `load` must return the same IDs after a restart.
+- `dispose` runs before the server code is reloaded. Close database handles there.
+
+## Browser file
+
+```ts
+// .moi/views/todo.store.ts
+import { createStore } from 'moi/store'
+
+import server from './todo.store.server'
+
+export type { Todo, TodoState } from './todo.store.server'
+
+// The second argument holds the guesses: what the screen shows until the server answers.
+export const todos = createStore(server, {
+  add(state, input, ctx) {
+    // The server makes the real ID. Until then the row uses the call ID.
+    state.items.push({ id: ctx.callId, text: input.text.trim(), done: false })
+  },
+  setDone(state, input) {
+    const item = state.items.find(item => item.id === input.id)
+    if (item) item.done = input.done
+  },
+  remove(state, input) {
+    state.items = state.items.filter(item => item.id !== input.id)
+  }
+})
+```
+
+- The import gives the browser the store's name and types only. No server code reaches it.
+- A guess has the same name as its server action, is synchronous, and uses browser code only.
+- A guess is optional. Without it the change shows when the server answers.
+- A guess can run several times. Do not make random values in it; use `ctx.callId` when a
+  new row needs an ID. The row gets the real ID when the server answers.
+- Types come from the server file. Do not annotate guess parameters.
+
+## Using a store
+
+```tsx
+// .moi/views/todo.tsx
+import { useState } from 'react'
+import { useAction, useStore, useStoreConnection } from 'moi/store'
+
+import { Button } from '../ui/button'
+import { Checkbox } from '../ui/checkbox'
+import { Input } from '../ui/input'
+import { todos } from './todo.store'
+
+export default function TodoView() {
+  const { data: items, loaded, syncError } = useStore(todos, state => state.items)
+  const [text, setText] = useState('')
+  const add = useAction(todos.add)
+
+  if (syncError) return <p className="text-destructive">{syncError}</p>
+  if (!loaded) return <p>Loading</p>
+
+  return (
+    <div className="flex flex-col gap-2 p-4">
+      <form
+        className="flex gap-2"
+        onSubmit={event => {
+          event.preventDefault()
+          setText('')
+          void add.run({ text })
+        }}
+      >
+        <Input value={text} onChange={event => setText(event.target.value)} aria-label="New task" />
+        <AddButton />
+      </form>
+      {add.error && <p className="text-destructive">{add.error}</p>}
+      {items.map(item => (
+        <div key={item.id} className="flex items-center gap-2">
+          <Checkbox
+            checked={item.done}
+            onCheckedChange={done => void todos.setDone({ id: item.id, done: done === true })}
+          />
+          <span className="flex-1">{item.text}</span>
+          <Button variant="ghost" onClick={() => void todos.remove({ id: item.id })}>
+            Remove
+          </Button>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function AddButton() {
+  const connection = useStoreConnection(todos)
+  return (
+    <Button type="submit" disabled={connection !== 'open'}>
+      Add
+    </Button>
+  )
+}
+```
+
+- `useStore(store, select)` returns `{ data, loaded, syncError }`. Check `loaded` before
+  using `data`. Select the smallest part a component needs; it renders again only when
+  that part changes. Return an existing part of the state from the selector, not a new
+  array or object.
+- `syncError` means the store cannot be read at all, for example `load` threw. A refused
+  action is not a sync error.
+- An action is a plain async function: `await todos.add({ text })` resolves with the
+  server's return value and rejects when the server refuses. It also works outside React.
+- `useAction(todos.add)` keeps `isPending` and `error` for one form. Its `run` never throws.
+- `useStoreConnection(store)` is `'connecting'`, `'open'`, or `'closed'`. Actions reject
+  while it is not `'open'`; there is no offline queue. Read it in a small component, so a
+  reconnect does not render the whole view again.
+- When the connection drops, the last data stays on screen and `loaded` stays `true`.
+
+## Limits
+
+- The whole state is kept in memory and sent to each window. Use it for hundreds of
+  records, not for an archive.
+- The state in memory is loaded again from storage after the server code changes or the
+  server restarts.
+- A call that takes longer than 30 seconds rejects in the browser.

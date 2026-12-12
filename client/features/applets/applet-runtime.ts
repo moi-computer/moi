@@ -16,6 +16,7 @@ import { getWorkspaceApiBase } from '@/client/features/workspace/remote'
 // if a host → applet direction is ever added (`moi.on(...)`), `dispose` must
 // also unbind those listeners or a disposed module leaks.
 import { appletCollabApi, type AppletCollabApi } from '@/client/features/collab/applet-api'
+import { storeHub, type StoreHub } from '@/client/features/store/store-client'
 import {
   MAX_ATTACHMENT_LABEL_CHARS,
   MAX_TEXT_ATTACHMENT_CHARS,
@@ -42,6 +43,8 @@ import { resolveUrl } from '@/lib/navigation'
 
 type HostAppletBridge = SharedAppletBridge & {
   readonly collab: AppletCollabApi | undefined
+  // The workspace's remote stores; absent once the runtime is disposed.
+  readonly store: StoreHub | undefined
 }
 
 // Which applet a bridge belongs to, supplied by the host at attach time.
@@ -131,6 +134,9 @@ function createRuntime(workspaceId: string) {
       const bridge: HostAppletBridge = {
         get collab() {
           return alive ? appletCollabApi : undefined
+        },
+        get store() {
+          return alive ? storeHub(workspaceId) : undefined
         },
         addChatAttachment(input) {
           if (!alive) return

@@ -26,7 +26,7 @@ export async function scanSources(sourceDir: string): Promise<string[]> {
   try {
     const entries = await readdir(sourceDir)
     return entries
-      .filter(f => /\.(tsx|ts)$/.test(f) && !f.startsWith('_') && !f.endsWith('.server.ts'))
+      .filter(f => /\.(tsx|ts)$/.test(f) && !f.startsWith('_') && !/\.(server|store)\.ts$/.test(f))
       .map(f => f.replace(/\.tsx?$/, ''))
   } catch (error) {
     if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return []

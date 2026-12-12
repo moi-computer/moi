@@ -6,6 +6,7 @@ import { appletId } from '@/client/features/applets/applet-cache'
 
 import { buildApplet } from '../applets/build-applet'
 import { extractViewConfig, extractWidgetConfig } from '../applets/config'
+import { scanSources } from '../applets/dependencies'
 
 const FIXTURES = join(import.meta.dir, '__fixtures__')
 
@@ -549,6 +550,19 @@ describe('moi resolveUrl module', () => {
     expect(result.js.match(/function __attachBridge\(/g)).toHaveLength(1)
     expect(result.js.match(/function __getBridge\(/g)).toHaveLength(1)
     expect(result.js).not.toContain('window.moi')
+  })
+
+  test('a store import bundles the store runtime and keeps the server code out', async () => {
+    const result = await buildApplet(join(FIXTURES, 'with-store.tsx'), undefined, 'view')
+    expect(result.js).toContain('function useStore')
+    // Of the server file only the store's name reaches the browser.
+    expect(result.js).toContain('__store: "todo.store"')
+    expect(result.js).not.toContain('rpc("todo.store"')
+    expect(result.js).not.toContain('Disk is full')
+    expect(result.serverModules.map(module => module.name)).toEqual(['todo.store'])
+    expect(result.js.match(/function __getBridge\(/g)).toHaveLength(1)
+    // The browser half of a store is not an applet of its own.
+    expect(await scanSources(FIXTURES)).not.toContain('todo.store')
   })
 
   test('every bundle entry exports the bridge wiring, even without a moi import', async () => {

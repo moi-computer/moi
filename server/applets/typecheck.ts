@@ -66,10 +66,12 @@ export async function typecheckApplets(
 
   await syncAppletDeclarations(workspaceRoot)
   const collabTypes = appletDeclarationPath(workspaceRoot, 'collab.d.ts')
+  const storeTypes = appletDeclarationPath(workspaceRoot, 'store.d.ts')
   const program = ts.createProgram({
     rootNames: [
       appletDeclarationPath(workspaceRoot, 'base.d.ts'),
       ...(existsSync(collabTypes) ? [collabTypes] : []),
+      ...(existsSync(storeTypes) ? [storeTypes] : []),
       ...files
     ],
     options: {

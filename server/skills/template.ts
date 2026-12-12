@@ -3,7 +3,7 @@
 // workspace). Both commands take a fresh or existing directory and lay
 // down the same set of skill folders.
 import { cp, lstat, mkdir, readFile, readdir, readlink } from 'node:fs/promises'
-import { getAppConfig } from '../app-config'
+import { getAppConfig, remoteStoreEnabled } from '../app-config'
 import { join } from 'node:path'
 import { packagePath } from '../package-paths'
 
@@ -21,8 +21,12 @@ export async function bundledSkillNames(): Promise<string[]> {
 
 export const COLLAB_REFERENCE_SOURCE_PATH = join(BUNDLED_SKILL_DIR, 'references', 'COLLAB.md')
 
-// Only cloud workspaces expose live presence to applets.
+export const STORE_REFERENCE_SOURCE_PATH = join(BUNDLED_SKILL_DIR, 'references', 'STORE.md')
+
+// Only cloud workspaces expose live presence to applets, and the remote store
+// guide ships only while its experiment is on.
 function isDefaultSkillFile(source: string): boolean {
+  if (source === STORE_REFERENCE_SOURCE_PATH) return remoteStoreEnabled()
   return source !== COLLAB_REFERENCE_SOURCE_PATH || getAppConfig().environment === 'cloud'
 }
 

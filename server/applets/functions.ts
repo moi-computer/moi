@@ -74,6 +74,9 @@ function killSlot(slot: Slot, reason: string) {
 // before we kill it outright.
 const SHUTDOWN_GRACE_MS = 2_000
 
+// Each workspace's last worker asked to exit. It may still be saving a store.
+const leaving = new Map<string, Promise<unknown>>()
+
 // Same end state as killSlot — a dead worker — but the worker is asked to exit
 // so it can run each cached module's `dispose()` first. Used when server code
 // changed: a hard kill would strand whatever those modules hold open (db
@@ -86,6 +89,10 @@ function gracefulKillSlot(slot: Slot, reason: string) {
   if (slot.killed) return
   slot.killed = true
   rejectAndClearPending(slot, reason)
+  leaving.set(
+    slot.workspacePath,
+    slot.worker.exited.catch(() => {})
+  )
 
   const timer = setTimeout(() => {
     try {
@@ -158,6 +165,8 @@ function spawnSlot(workspacePath: string, workspaceEnv: Record<string, string>):
       // re-disposing (the worker is already gone).
       slot.killed = true
       rejectAndClearPending(slot, 'Functions worker exited')
+      // Let go of callers still waiting for a worker that died while starting.
+      readyResolve()
       if (slots.peek(workspacePath) === slot) slots.delete(workspacePath)
     },
     ipc(message) {
@@ -226,7 +235,15 @@ export function parseFunctionPath(tail: string): { module: string; name: string 
 // Issue one call against a live slot: register a pending entry, send the IPC
 // frame, settle from the worker's reply (or the timeout). Shared by the warm
 // pool path (callFunction) and the ephemeral path (callFunctionEphemeral).
-function callInSlot(slot: Slot, module: string, name: string, args: string): Promise<string> {
+function callInSlot(
+  slot: Slot,
+  module: string,
+  name: string,
+  args: string,
+  // The IPC frame to send; a plain function call unless the caller says otherwise.
+  message: Record<string, unknown> = { type: 'call', module, name, args }
+): Promise<string> {
+  if (slot.killed) return Promise.reject(new Error('Functions worker exited'))
   slot.calls++
   slot.lastCallAt = Date.now()
 
@@ -241,7 +258,7 @@ function callInSlot(slot: Slot, module: string, name: string, args: string): Pro
     slot.pending.set(id, { resolve, reject, timer })
 
     try {
-      slot.worker.send({ id, type: 'call', module, name, args })
+      slot.worker.send({ id, ...message })
     } catch (err) {
       slot.pending.delete(id)
       clearTimeout(timer)
@@ -264,6 +281,42 @@ export async function callFunction(
   const slot = getOrSpawn(workspacePath, workspaceEnv)
   await slot.readyPromise
   return callInSlot(slot, module, name, args)
+}
+
+// Tail of each workspace's line of store requests waiting to be handed to the worker.
+const storeSendOrder = new Map<string, Promise<unknown>>()
+
+// One request to a remote store in the workspace's worker (docs/remote-store.md).
+// Without `name` it resolves with the store's snapshot, with `name` it runs
+// that action. Both resolve with JSON text.
+//
+// Requests reach the worker in the order they were made here. Getting a worker
+// ready is async and takes a different time for each request, so without the
+// line two calls from one window could swap places.
+export async function callStore(
+  workspacePath: string,
+  request: { module: string; name?: string; input?: unknown; callId?: string }
+): Promise<string> {
+  const previous = storeSendOrder.get(workspacePath) ?? Promise.resolve()
+  const sent = previous.then(async () => {
+    const workspaceEnv = await resolveWorkspaceEnv(workspacePath)
+    // A new worker must read the store only after the old one saved it.
+    await leaving.get(workspacePath)
+    const slot = getOrSpawn(workspacePath, workspaceEnv)
+    await slot.readyPromise
+    // Wrapped, so the line waits for the hand-over only, not for the answer.
+    return {
+      reply: callInSlot(slot, request.module, request.name ?? 'load', '', {
+        type: 'store',
+        ...request
+      })
+    }
+  })
+  storeSendOrder.set(
+    workspacePath,
+    sent.catch(() => {})
+  )
+  return (await sent).reply
 }
 
 // One-shot, isolated invocation — `moi call-server-fn`'s path. Spawns a fresh

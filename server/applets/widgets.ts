@@ -160,7 +160,15 @@ export async function handleBundle(
     [...before].some(n => !after.has(n)) ||
     [...after].some(n => !before.has(n))
 
-  const changedServerModules = new Set<string>()
+  // Replace the worker before announcing the builds: an applet reloads on its
+  // event and must reach the new server code, which also opens its stores again.
+  const changedServerModules = new Set(
+    results.flatMap(r => (r.status === 'built' ? (r.serverModules ?? []) : []))
+  )
+  if (changedServerModules.size > 0) {
+    reloadModules([...changedServerModules], workspacePath)
+  }
+
   for (const r of results) {
     if (r.status === 'built') {
       const revision = getAppletRevision(workspacePath, 'widget', r.name)
@@ -170,12 +178,7 @@ export async function handleBundle(
         name: r.name,
         ...(revision ? { revision } : {})
       })
-      for (const m of r.serverModules ?? []) changedServerModules.add(m)
     }
-  }
-
-  if (changedServerModules.size > 0) {
-    reloadModules([...changedServerModules], workspacePath)
   }
 
   if (layoutChanged) {

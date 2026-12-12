@@ -1,0 +1,324 @@
+import { afterAll, beforeAll, expect, test } from 'bun:test'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+import type { StoreServerMessage } from '@/lib/store'
+import { isStoreClientMessage } from '@/lib/store'
+
+import {
+  callStore,
+  getWorkersDebugSnapshot,
+  reloadModules,
+  restartWorker
+} from '../applets/functions'
+import { getStoreReferencePath, handleStoreMessage } from '../applets/store'
+import { setEventServer, storeTopic } from '../events'
+import { STORE_REFERENCE_SOURCE_PATH } from '../skills/template'
+
+const FIXTURES = join(import.meta.dir, '__fixtures__')
+const STORE = 'todo.store'
+const TOPIC = storeTopic('ws1', STORE)
+
+// A window: its socket, the topics it subscribed to, and every message it got.
+function createWindow() {
+  const topics = new Set<string>()
+  const received: StoreServerMessage[] = []
+  const socket = {
+    send: (data: string) => received.push(JSON.parse(data)),
+    subscribe: (topic: string) => topics.add(topic)
+  }
+  const say = (message: object) =>
+    handleStoreMessage(socket, JSON.stringify(message), 'ws1', FIXTURES)
+  return { topics, received, socket, say }
+}
+
+const windows: ReturnType<typeof createWindow>[] = []
+function openWindow() {
+  const window = createWindow()
+  windows.push(window)
+  return window
+}
+
+let previousFunctionsDir: string | undefined
+let previousFlag: string | undefined
+beforeAll(() => {
+  previousFunctionsDir = process.env.MEI_FUNCTIONS_DIR
+  process.env.MEI_FUNCTIONS_DIR = FIXTURES
+  previousFlag = process.env.MOI_REMOTE_STORE
+  process.env.MOI_REMOTE_STORE = '1'
+  // Stands in for Bun's pub/sub: deliver to every window subscribed to the topic.
+  setEventServer({
+    publish: (topic, data) => {
+      for (const window of windows) if (window.topics.has(topic)) window.socket.send(data)
+    }
+  })
+})
+
+afterAll(() => {
+  restartWorker(FIXTURES)
+  if (previousFunctionsDir === undefined) delete process.env.MEI_FUNCTIONS_DIR
+  else process.env.MEI_FUNCTIONS_DIR = previousFunctionsDir
+  if (previousFlag === undefined) delete process.env.MOI_REMOTE_STORE
+  else process.env.MOI_REMOTE_STORE = previousFlag
+})
+
+test('a call reaches every open window as a change and the caller as a result', async () => {
+  const a = openWindow()
+  const b = openWindow()
+  await a.say({ type: 'store:open', store: STORE })
+  await b.say({ type: 'store:open', store: STORE })
+  expect(a.topics.has(TOPIC)).toBe(true)
+  const snapshot = a.received[0]
+  if (snapshot?.type !== 'store:snapshot' || 'error' in snapshot) throw new Error('No snapshot')
+  expect(snapshot).toMatchObject({ rev: 0, state: { items: [] } })
+
+  await a.say({
+    type: 'store:call',
+    store: STORE,
+    callId: 'c1',
+    name: 'add',
+    input: { text: 'Milk' }
+  })
+
+  const change = {
+    type: 'store:change',
+    store: STORE,
+    epoch: snapshot.epoch,
+    rev: 1,
+    callId: 'c1',
+    patches: [{ op: 'add', path: ['items', 0], value: { id: 't1', text: 'Milk', done: false } }]
+  }
+  // The caller gets the change before the result.
+  expect(a.received.slice(1)).toEqual([
+    change,
+    { type: 'store:result', store: STORE, callId: 'c1', result: { id: 't1', callId: 'c1' } }
+  ] as StoreServerMessage[])
+  expect(b.received.slice(1)).toEqual([change] as StoreServerMessage[])
+})
+
+test('a refused call changes nothing and only the caller hears about it', async () => {
+  const a = openWindow()
+  const b = openWindow()
+  await a.say({ type: 'store:open', store: STORE })
+  await b.say({ type: 'store:open', store: STORE })
+  const before = a.received[0]
+
+  await a.say({ type: 'store:call', store: STORE, callId: 'c2', name: 'add', input: { text: '' } })
+  await a.say({
+    type: 'store:call',
+    store: STORE,
+    callId: 'c3',
+    name: 'add',
+    input: { text: 'unsavable' }
+  })
+  await a.say({ type: 'store:call', store: STORE, callId: 'c4', name: 'missing' })
+
+  expect(a.received.slice(1)).toEqual([
+    { type: 'store:result', store: STORE, callId: 'c2', error: 'Text is empty' },
+    { type: 'store:result', store: STORE, callId: 'c3', error: 'Disk is full' },
+    {
+      type: 'store:result',
+      store: STORE,
+      callId: 'c4',
+      error: '"missing" is not an action of todo.store'
+    }
+  ])
+  expect(b.received).toHaveLength(1)
+  await a.say({ type: 'store:open', store: STORE })
+  expect(a.received.at(-1)).toEqual(before)
+})
+
+test('calls of one store run one at a time, in arrival order', async () => {
+  const a = openWindow()
+  await a.say({ type: 'store:open', store: STORE })
+  await Promise.all([
+    a.say({
+      type: 'store:call',
+      store: STORE,
+      callId: 's1',
+      name: 'slowAdd',
+      input: { text: 'slow' }
+    }),
+    a.say({ type: 'store:call', store: STORE, callId: 's2', name: 'add', input: { text: 'fast' } })
+  ])
+  const order = a.received.filter(message => message.type === 'store:change').map(m => m.callId)
+  expect(order).toEqual(['s1', 's2'])
+})
+
+test('calls sent without waiting keep the order they were sent in', async () => {
+  const a = openWindow()
+  await a.say({ type: 'store:open', store: STORE })
+  const ids = Array.from({ length: 20 }, (_, index) => `o${index}`)
+  await Promise.all(
+    ids.map(callId =>
+      a.say({ type: 'store:call', store: STORE, callId, name: 'add', input: { text: callId } })
+    )
+  )
+  const order = a.received.filter(message => message.type === 'store:change').map(m => m.callId)
+  expect(order).toEqual(ids)
+})
+
+test('a result that points into the state arrives as plain data', async () => {
+  const a = openWindow()
+  await a.say({ type: 'store:call', store: STORE, callId: 'f1', name: 'first' })
+  expect(a.received).toEqual([
+    {
+      type: 'store:result',
+      store: STORE,
+      callId: 'f1',
+      result: { id: 't1', text: 'Milk', done: false }
+    }
+  ])
+})
+
+test('with the experiment off, opens and calls are answered with an error', async () => {
+  delete process.env.MOI_REMOTE_STORE
+  try {
+    const a = openWindow()
+    await a.say({ type: 'store:open', store: STORE })
+    await a.say({ type: 'store:call', store: STORE, callId: 'x1', name: 'add', input: {} })
+    const error = 'Remote store is off. Start Moi with --experimental-remote-store'
+    expect(a.received).toEqual([
+      { type: 'store:snapshot', store: STORE, error },
+      { type: 'store:result', store: STORE, callId: 'x1', error }
+    ])
+    expect(a.topics.size).toBe(0)
+  } finally {
+    process.env.MOI_REMOTE_STORE = '1'
+  }
+})
+
+test('only store modules and their actions can be addressed', async () => {
+  const a = openWindow()
+  // Text that is not a message is dropped.
+  await handleStoreMessage(a.socket, 'not json', 'ws1', FIXTURES)
+  await handleStoreMessage(a.socket, 'null', 'ws1', FIXTURES)
+  expect(a.received).toEqual([])
+  // A name the wire format refuses is answered, so the window does not wait.
+  const error = 'Invalid store or action name'
+  await a.say({ type: 'store:open', store: 'stateful' })
+  await a.say({ type: 'store:open', store: 'todo.v2.store' })
+  await a.say({ type: 'store:call', store: STORE, callId: 'bad', name: 'add-item' })
+  expect(a.received.splice(0)).toEqual([
+    { type: 'store:snapshot', store: 'stateful', error },
+    { type: 'store:snapshot', store: 'todo.v2.store', error },
+    { type: 'store:result', store: STORE, callId: 'bad', error }
+  ])
+  // Storage hooks and inherited object keys are not actions.
+  for (const name of ['save', 'load', 'constructor']) {
+    await a.say({ type: 'store:call', store: STORE, callId: name, name, input: { items: [] } })
+  }
+  expect(a.received.map(message => 'error' in message && message.error)).toEqual([
+    '"save" is not an action of todo.store',
+    '"load" is not an action of todo.store',
+    '"constructor" is not an action of todo.store'
+  ])
+
+  expect(isStoreClientMessage({ type: 'store:open', store: 'views/todo.store' })).toBe(true)
+  expect(isStoreClientMessage({ type: 'store:open', store: '../todo.store' })).toBe(false)
+  expect(isStoreClientMessage({ type: 'store:call', store: STORE, name: 'add' })).toBe(false)
+})
+
+test('a file that is not a store definition answers the open with an error', async () => {
+  const a = openWindow()
+  await a.say({ type: 'store:open', store: 'broken.store' })
+  expect(a.received).toEqual([
+    {
+      type: 'store:snapshot',
+      store: 'broken.store',
+      error: 'broken.store.server.ts must default-export a store: { actions: { … } }'
+    }
+  ])
+})
+
+test('a state that is not an object or an array answers the open with an error', async () => {
+  const a = openWindow()
+  await a.say({ type: 'store:open', store: 'number.store' })
+  expect(a.received).toEqual([
+    {
+      type: 'store:snapshot',
+      store: 'number.store',
+      error: 'number.store.server.ts: the state must be an object or an array'
+    }
+  ])
+})
+
+test('a store without load and save is kept by Moi in a data file', async () => {
+  const file = join(FIXTURES, 'data', 'counter.store.json')
+  await rm(file, { force: true })
+  try {
+    const a = openWindow()
+    await a.say({ type: 'store:open', store: 'counter.store' })
+    expect(a.received[0]).toMatchObject({ rev: 0, state: { count: 0 } })
+    await a.say({ type: 'store:call', store: 'counter.store', callId: 'n1', name: 'add', input: 2 })
+    expect(await Bun.file(file).json()).toEqual({ count: 2 })
+
+    // A new worker starts from the file, not from `initial`.
+    restartWorker(FIXTURES)
+    await a.say({ type: 'store:open', store: 'counter.store' })
+    expect(a.received.at(-1)).toMatchObject({ rev: 0, state: { count: 2 } })
+
+    // One action can call another with `this`.
+    const twice = { type: 'store:call', store: 'counter.store', callId: 'n2', name: 'addTwice' }
+    await a.say({ ...twice, input: 1 })
+    expect(await Bun.file(file).json()).toEqual({ count: 4 })
+  } finally {
+    await rm(join(FIXTURES, 'data'), { recursive: true, force: true })
+  }
+})
+
+test('an action running when server code changes is saved before the new worker loads', async () => {
+  // Start from `initial`: no worker with the store in memory, no data file.
+  restartWorker(FIXTURES)
+  await rm(join(FIXTURES, 'data'), { recursive: true, force: true })
+  try {
+    const a = openWindow()
+    await a.say({ type: 'store:open', store: 'counter.store' })
+    const call = { type: 'store:call', store: 'counter.store', callId: 's1', name: 'addSlowly' }
+    const calling = a.say({ ...call, input: 3 })
+    const worker = () => getWorkersDebugSnapshot().find(slot => slot.workspacePath === FIXTURES)
+    while (worker()?.pending !== 1) await Bun.sleep(1)
+    reloadModules(['counter.store'], FIXTURES)
+    await calling
+    expect(a.received.at(-1)).toMatchObject({ error: 'Server code changed (counter.store)' })
+
+    await a.say({ type: 'store:open', store: 'counter.store' })
+    expect(a.received.at(-1)).toMatchObject({ rev: 0, state: { count: 3 } })
+  } finally {
+    restartWorker(FIXTURES)
+    await rm(join(FIXTURES, 'data'), { recursive: true, force: true })
+  }
+})
+
+test('the author guide is added to a skill installed while the experiment was off', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'moi-store-guide-'))
+  try {
+    // No skill installed: nothing to tell the agent about.
+    expect(await getStoreReferencePath(root)).toBeUndefined()
+
+    const skill = join(root, '.claude', 'skills', 'moi-workspace')
+    await Bun.write(join(skill, 'SKILL.md'), 'skill')
+    const path = join(skill, 'references', 'STORE.md')
+    expect(await getStoreReferencePath(root)).toBe(path)
+    expect(await Bun.file(path).text()).toBe(await Bun.file(STORE_REFERENCE_SOURCE_PATH).text())
+
+    process.env.MOI_REMOTE_STORE = '0'
+    expect(await getStoreReferencePath(root)).toBeUndefined()
+  } finally {
+    process.env.MOI_REMOTE_STORE = '1'
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('a worker killed while it starts fails its request and the next one works', async () => {
+  restartWorker(FIXTURES)
+  const first = callStore(FIXTURES, { module: STORE })
+  const starting = () => getWorkersDebugSnapshot().find(slot => slot.workspacePath === FIXTURES)
+  while (!starting()) await Bun.sleep(1)
+  expect(starting()?.ready).toBe(false)
+  restartWorker(FIXTURES)
+
+  expect(first).rejects.toThrow('Functions worker exited')
+  expect(JSON.parse(await callStore(FIXTURES, { module: STORE }))).toHaveProperty('state')
+})

@@ -1,7 +1,13 @@
 // MEI Functions Worker — child process that loads and executes .server.ts modules.
 // Spawned by the main process with IPC. Receives call/reload messages.
 import { parse, stringify } from 'devalue'
+import { createDraft, enablePatches, finishDraft, type Patch } from 'immer'
+import { rename } from 'node:fs/promises'
 import { join, resolve, sep } from 'path'
+
+import { isStoreKey, type StoreCallReply, type StoreSnapshot } from '../../lib/store'
+
+enablePatches()
 
 const MEI_DIR =
   process.env.MEI_FUNCTIONS_DIR ?? join(import.meta.dir, '..', '..', 'test-workspace', '.moi')
@@ -54,9 +60,11 @@ async function evictModule(name: string) {
   const mod = moduleCache.get(name)
   if (!mod) return
 
-  if (typeof mod.dispose === 'function') {
+  // A plain server module exports dispose; a store keeps it in its definition.
+  const dispose = mod.dispose ?? (mod.default as { dispose?: unknown } | undefined)?.dispose
+  if (typeof dispose === 'function') {
     try {
-      await (mod.dispose as () => Promise<void>)()
+      await (dispose as () => Promise<void>)()
     } catch (err) {
       console.error(`[mei] dispose error in ${name}.server.ts:`, err)
     }
@@ -65,10 +73,133 @@ async function evictModule(name: string) {
   moduleCache.delete(name)
 }
 
+// Remote stores (docs/remote-store.md). The real state of every store lives
+// here, in this worker's memory, next to the module that defines it.
+type StoreDefinition = {
+  initial?: unknown
+  load?: () => unknown
+  save?: (state: unknown, patches: Patch[]) => unknown
+  dispose?: () => unknown
+  actions: Record<string, unknown>
+}
+type Store = {
+  definition: StoreDefinition
+  epoch: string
+  rev: number
+  state: unknown
+  // Tail of the store's queue: calls run one at a time, in arrival order.
+  queue: Promise<unknown>
+}
+const stores = new Map<string, Promise<Store>>()
+
+// The default export of a `.store.server.ts` file.
+function storeDefinition(name: string, mod: Record<string, unknown>): StoreDefinition {
+  const definition = mod.default as Partial<StoreDefinition> | undefined
+  if (typeof definition?.actions !== 'object' || definition.actions === null) {
+    throw new Error(`${name}.server.ts must default-export a store: { actions: { … } }`)
+  }
+  if ((definition.load === undefined) !== (definition.save === undefined)) {
+    throw new Error(`${name}.server.ts must define both load and save, or neither`)
+  }
+  return definition as StoreDefinition
+}
+
+// Where Moi keeps the state of a store that defines no load and save.
+const storeFile = (name: string) => join(MEI_DIR, 'data', `${name}.json`)
+
+async function loadStore(name: string, definition: StoreDefinition): Promise<unknown> {
+  if (definition.load) return definition.load()
+  const file = Bun.file(storeFile(name))
+  if (await file.exists()) return file.json()
+  if (definition.initial === undefined) {
+    throw new Error(`${name}.server.ts must define initial, or load and save`)
+  }
+  return definition.initial
+}
+
+async function saveStore(
+  name: string,
+  definition: StoreDefinition,
+  state: unknown,
+  patches: Patch[]
+) {
+  if (definition.save) return definition.save(state, patches)
+  // Write beside the file and swap, so a crash never leaves half a file.
+  const path = storeFile(name)
+  await Bun.write(`${path}.tmp`, JSON.stringify(state, null, 2))
+  await rename(`${path}.tmp`, path)
+}
+
+function openStore(name: string): Promise<Store> {
+  const existing = stores.get(name)
+  if (existing) return existing
+  const opening = (async (): Promise<Store> => {
+    const definition = storeDefinition(name, await loadModule(name))
+    const state = await loadStore(name, definition)
+    if (typeof state !== 'object' || state === null) {
+      throw new Error(`${name}.server.ts: the state must be an object or an array`)
+    }
+    return { definition, epoch: crypto.randomUUID(), rev: 0, state, queue: Promise.resolve() }
+  })()
+  stores.set(name, opening)
+  // A failed load is tried again on the next open.
+  opening.catch(() => stores.delete(name))
+  return opening
+}
+
+// Without `name`: the current snapshot. With `name`: run that action.
+async function storeRequest(raw: StoreMessage): Promise<StoreSnapshot | StoreCallReply> {
+  if (!isStoreKey(raw.module)) throw new Error(`"${raw.module}" is not a store`)
+  const store = await openStore(raw.module)
+  const run = store.queue.then(async () => {
+    const { epoch, definition } = store
+    if (raw.name === undefined)
+      return { epoch, rev: store.rev, state: store.state } as StoreSnapshot
+
+    // Own keys only: `constructor` and friends are not actions.
+    const action = Object.hasOwn(definition.actions, raw.name)
+      ? definition.actions[raw.name]
+      : undefined
+    if (typeof action !== 'function') {
+      throw new Error(`"${raw.name}" is not an action of ${raw.module}`)
+    }
+    // The action changes a draft. If it throws, the draft is dropped and the
+    // real state is untouched.
+    const draft = createDraft(store.state as object)
+    // Called on `actions`, so one action can call another with `this`.
+    const returned: unknown = await action.call(definition.actions, draft, raw.input, {
+      callId: raw.callId
+    })
+    // Copy the result while the draft is alive: it may point into the draft.
+    const result = returned === undefined ? undefined : JSON.parse(JSON.stringify(returned))
+    let patches: Patch[] = []
+    const next: unknown = finishDraft(draft, made => {
+      patches = made
+    })
+    if (patches.length > 0) {
+      // Storage first: if saving throws, memory keeps the old state too.
+      await saveStore(raw.module, definition, next, patches)
+      store.state = next
+      store.rev++
+    }
+    return { epoch, rev: store.rev, patches, result } as StoreCallReply
+  })
+  store.queue = run.catch(() => {})
+  return run
+}
+
+type StoreMessage = {
+  id: string
+  type: 'store'
+  module: string
+  name?: string
+  input?: unknown
+  callId?: string
+}
 type CallMessage = { id: string; type: 'call'; module: string; name: string; args: string }
 type ReloadMessage = { type: 'reload'; modules: string[] }
 type ShutdownMessage = { type: 'shutdown' }
-type IncomingMessage = CallMessage | ReloadMessage | ShutdownMessage
+type IncomingMessage = CallMessage | ReloadMessage | ShutdownMessage | StoreMessage
 
 process.on('message', async (raw: IncomingMessage) => {
   if (raw.type === 'reload') {
@@ -85,10 +216,25 @@ process.on('message', async (raw: IncomingMessage) => {
   // every cached module's `dispose()` first so a hard kill doesn't strand a db
   // handle or timer; the parent hard-kills us if we take too long.
   if (raw.type === 'shutdown') {
+    // Let store actions that already started finish and save first.
+    for (const opening of stores.values()) await opening.then(store => store.queue).catch(() => {})
     for (const name of [...moduleCache.keys()]) {
       await evictModule(name)
     }
     process.exit(0)
+  }
+
+  if (raw.type === 'store') {
+    try {
+      send({ id: raw.id, type: 'result', data: JSON.stringify(await storeRequest(raw)) })
+    } catch (err) {
+      send({
+        id: raw.id,
+        type: 'error',
+        message: err instanceof Error ? err.message : 'Unknown error'
+      })
+    }
+    return
   }
 
   if (raw.type === 'call') {
