@@ -57,7 +57,7 @@ export function WorkspaceRoute({ id }: WorkspaceRouteProps) {
 }
 
 function WorkspaceStartup({ id }: WorkspaceRouteProps) {
-  const { environment, remoteStore } = useAppConfig()
+  const { environment } = useAppConfig()
   const [, navigate] = useLocation()
   const queryClient = useQueryClient()
   const change = useChangeWorkspaceHarness(id)
@@ -83,7 +83,7 @@ function WorkspaceStartup({ id }: WorkspaceRouteProps) {
   const live = canOpen && !needsAgent
   // Use the authoritative address for live updates, including the initial catch-up.
   const socket = useWorkspaceSocket(id, live)
-  useStoreSocket(id, socket, live && remoteStore === true)
+  useStoreSocket(id, socket, live)
   useWorkspaceHarnessChanges(id, live ? (confirmed?.harness ?? 'claude-code') : null)
   useWorkspaceTheme(live ? confirmed?.theme : undefined)
   useAppletCacheInvalidation()

@@ -15,7 +15,6 @@ import { getWorkspaceApiBase } from '@/client/features/workspace/remote'
 // — no central handlers object assembled by the screen. Applet → host only;
 // if a host → applet direction is ever added (`moi.on(...)`), `dispose` must
 // also unbind those listeners or a disposed module leaks.
-import { getAppConfig } from '@/client/api/app-config'
 import { appletCollabApi, type AppletCollabApi } from '@/client/features/collab/applet-api'
 import { storeHub, type StoreHub } from '@/client/features/store/store-client'
 import {
@@ -137,8 +136,7 @@ function createRuntime(workspaceId: string) {
           return alive ? appletCollabApi : undefined
         },
         get store() {
-          const enabled = getAppConfig().remoteStore
-          return alive && enabled ? storeHub(workspaceId) : undefined
+          return alive ? storeHub(workspaceId) : undefined
         },
         addChatAttachment(input) {
           if (!alive) return

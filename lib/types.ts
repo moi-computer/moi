@@ -362,8 +362,6 @@ export type ClientAppConfig = {
   demo: boolean
   // Link target for the cloud-demo promo dialog.
   demoInstallUrl: string
-  // Set only while the experimental remote store is on.
-  remoteStore?: boolean
 }
 
 export type StartupResponse = {

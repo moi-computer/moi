@@ -266,5 +266,5 @@ export function remoteStoreEnabled(): boolean {
 // added to AppConfig later stay out unless explicitly forwarded here.
 export function clientAppConfig(): ClientAppConfig {
   const { environment, demo, demoInstallUrl } = getAppConfig()
-  return { environment, demo, demoInstallUrl, ...(remoteStoreEnabled() && { remoteStore: true }) }
+  return { environment, demo, demoInstallUrl }
 }

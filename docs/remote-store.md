@@ -222,7 +222,7 @@ bundle is rebuilt and reloaded anyway, which opens the store again.
 
 | File                                                                                 | Change                                                                        | Size (about) |
 | ------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------- | ------------ |
-| `server/app-config.ts`, `lib/types.ts`                                               | `remoteStoreEnabled()` and `remoteStore` in client config.                    | 10 lines     |
+| `server/app-config.ts`                                                               | `remoteStoreEnabled()` reads `MOI_REMOTE_STORE`.                              | 5 lines      |
 | `server/cli/commands/start.ts`                                                       | `--remote-store` sets `MOI_REMOTE_STORE=1` for the server.                    | 6 lines      |
 | `lib/store.ts`                                                                       | New. Message types and one guard for client messages.                         | 50 lines     |
 | `server/applets/functions-worker.ts`                                                 | New `store` message: load, queue, run with Immer, save.                       | 60 lines     |
@@ -236,7 +236,7 @@ bundle is rebuilt and reloaded anyway, which opens the store again.
 | `client/features/store/`                                                             | New. Store client, hub, and the hook that attaches the socket.                | 200 lines    |
 | `client/app/routes/workspace-route.tsx`                                              | Attach the workspace socket to the hub.                                       | 3 lines      |
 | `server/skills/template.ts`, `lib/moi-context.ts`, `server/sessions/send-message.ts` | Install `STORE.md` and tell the agent its path.                               | 20 lines     |
-| `client/features/applets/applet-runtime.ts`                                          | `store` on the bridge when the flag is on.                                    | 5 lines      |
+| `client/features/applets/applet-runtime.ts`                                          | `store` on the bridge.                                                        | 3 lines      |
 | `skill/references/STORE.md`, `docs/`                                                 | Author guide; this file becomes the feature doc.                              | docs         |
 | `package.json`                                                                       | Add `immer`.                                                                  | 1 line       |
 
@@ -246,14 +246,12 @@ so there is no hand-written diff or patch code. It is the only new dependency.
 ## Feature flag
 
 The flag is `moi start --remote-store`. It sets `MOI_REMOTE_STORE=1` for the server
-process, and `remoteStoreEnabled()` in `server/app-config.ts` reads it. The browser gets
-`remoteStore: true` in its startup config only while the flag is on.
+process, and `remoteStoreEnabled()` in `server/app-config.ts` reads it.
 
 - Server gate: `web.ts` ignores `store:*` messages when the flag is off. The worker is
   never asked, so no store is loaded and nothing is saved.
-- Browser gate: the host puts `store` on the applet bridge only when
-  `useAppConfig().remoteStore` is true. Without it `moi/store` warns once,
-  `useStore` returns `undefined`, and calls reject. Same fallback style as `moi/collab`.
+- No browser gate: the browser does not know the flag. With the flag off, a store never
+  loads, `useStore` returns `undefined`, and a call stays pending until the socket closes.
 - While the flag is on, `.moi/store.d.ts` is written with the other applet types,
   `STORE.md` is installed with the workspace skill, and the agent is told its path in the
   chat context. This follows what collab does in Cloud mode.
