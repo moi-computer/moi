@@ -11,22 +11,20 @@ import {
 import type { HarnessType } from '@/lib/types'
 import { join } from 'node:path'
 
-import { remoteStoreEnabled } from '../app-config'
 import { publishStoreMessage, storeTopic } from '../events'
 import { STORE_REFERENCE_SOURCE_PATH } from '../skills/template'
 import { skillsDirFor } from '../workspaces/init'
 import { callStore } from './functions'
 
-// The installed author guide, told to the agent while the experiment is on.
+// The installed author guide, told to the agent in the chat context.
 export async function getStoreReferencePath(
   workspacePath: string,
   harness?: HarnessType
 ): Promise<string | undefined> {
-  if (!remoteStoreEnabled()) return undefined
   const skill = join(skillsDirFor(workspacePath, harness), 'moi-workspace')
   const path = join(skill, 'references', 'STORE.md')
   if (await Bun.file(path).exists()) return path
-  // A skill installed while the experiment was off has no guide yet: add it.
+  // A skill installed before the remote store shipped has no guide yet: add it.
   if (!(await Bun.file(join(skill, 'SKILL.md')).exists())) return undefined
   const copied = await Bun.write(path, Bun.file(STORE_REFERENCE_SOURCE_PATH)).catch(() => undefined)
   return copied === undefined ? undefined : path
@@ -37,7 +35,6 @@ export type StoreSocket = {
   subscribe: (topic: string) => unknown
 }
 
-const DISABLED = 'Remote store is off. Start Moi with --experimental-remote-store'
 const INVALID = 'Invalid store or action name'
 
 function send(ws: StoreSocket, message: StoreServerMessage) {
@@ -70,17 +67,6 @@ export async function handleStoreMessage(
     return
   }
   const { store } = message
-
-  // Experiment off: answer with an error, so the window does not wait forever.
-  // The worker is never asked.
-  if (!remoteStoreEnabled()) {
-    if (message.type === 'store:open') {
-      send(ws, { type: 'store:snapshot', store, error: DISABLED })
-    } else {
-      send(ws, { type: 'store:result', store, callId: message.callId, error: DISABLED })
-    }
-    return
-  }
 
   if (message.type === 'store:open') {
     try {

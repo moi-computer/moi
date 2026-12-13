@@ -1,8 +1,7 @@
 # Remote store
 
-Status: experimental. Enable it with `moi start --experimental-remote-store`
-(`bun run dev -- --experimental-remote-store` in a checkout). The author guide for agents, with a full
-todo example, is [STORE.md](../skill/references/STORE.md).
+The author guide for agents, with a full todo example, is
+[STORE.md](../skill/references/STORE.md).
 
 A remote store is shared state for views and widgets. The owner's machine holds the real
 state. Every open window keeps a copy, shows its own changes at once (a guess), and follows
@@ -129,8 +128,8 @@ What makes a component render again:
   screen, so forms are not unmounted and text typed in inputs is kept.
 - After a reconnect the snapshot replaces the state only if its `epoch` or `rev` differs
   from what the window has. If nothing changed while offline, nothing renders.
-- `syncError` is set when the store cannot be read at all: loading failed on the server,
-  or the feature flag is off. A refused action is not a sync error; it rejects its promise.
+- `syncError` is set when the store cannot be read at all: loading failed on the server.
+  A refused action is not a sync error; it rejects its promise.
 
 ## How one call runs
 
@@ -217,12 +216,10 @@ bundle is rebuilt and reloaded anyway, which opens the store again.
 
 ### Files
 
-- `server/app-config.ts`: `remoteStoreEnabled()` reads `MOI_REMOTE_STORE`.
-- `server/cli/commands/start.ts`: `--experimental-remote-store` sets `MOI_REMOTE_STORE=1` for the server.
 - `lib/store.ts`: New. Message types and one guard for client messages.
 - `server/applets/functions-worker.ts`: New `store` message: load, queue, run with Immer, save.
 - `server/applets/functions.ts`: `callStore()`, reuses `callInSlot` with the new message.
-- `server/applets/store.ts`: New. Relay between socket and worker, behind the flag.
+- `server/applets/store.ts`: New. Relay between socket and worker.
 - `server/web.ts`: One branch in the `workspace` channel.
 - `server/applets/runtime/store.ts`: New. `createStore`, hooks, `useAction`, calls `bridge.store`.
 - `server/applets/build-applet.ts`: Resolve `moi/store`; default-export check and name-only stub for store files.
@@ -237,20 +234,6 @@ bundle is rebuilt and reloaded anyway, which opens the store again.
 
 Immer gives patches on the server, structural sharing in the browser, and async actions,
 so there is no hand-written diff or patch code. It is the only new dependency.
-
-## Feature flag
-
-The flag is `moi start --experimental-remote-store`. It sets `MOI_REMOTE_STORE=1` for the server
-process, and `remoteStoreEnabled()` in `server/app-config.ts` reads it.
-
-- Server gate: `server/applets/store.ts` answers every `store:*` message with an error
-  when the flag is off. The worker is never asked, so no store is loaded and nothing is saved.
-- No browser gate: the browser does not know the flag. With the flag off, a store never
-  loads, `useStore` returns `{ loaded: false }` with `syncError` set, and a call rejects.
-- While the flag is on, `.moi/store.d.ts` is written with the other applet types,
-  `STORE.md` is installed with the workspace skill, and the agent is told its path in the
-  chat context. This follows what collab does in Cloud mode. A skill installed while the
-  flag was off gets `STORE.md` added on the next chat message.
 
 ## Collab integration
 

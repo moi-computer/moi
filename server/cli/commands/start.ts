@@ -15,10 +15,6 @@ export const start = defineCommand({
     port: {
       type: 'string',
       description: 'HTTP port to listen on (default: 13337)'
-    },
-    'experimental-remote-store': {
-      type: 'boolean',
-      description: 'Enable the experimental remote store'
     }
   },
   async run({ args }) {
@@ -71,9 +67,7 @@ export const start = defineCommand({
         PUBLIC_TLDRAW_LICENSE_KEY: process.env.PUBLIC_TLDRAW_LICENSE_KEY ?? '',
         ...(args.port ? { PORT: args.port } : {}),
         ...(dev ? { MOI_DEV: '1' } : {}),
-        ...(debug ? { MOI_DEBUG: '1' } : {}),
-        // Read back by remoteStoreEnabled() in the server process.
-        ...(args['experimental-remote-store'] ? { MOI_REMOTE_STORE: '1' } : {})
+        ...(debug ? { MOI_DEBUG: '1' } : {})
       }
       if (dev) {
         await runDevSupervisor(projectRoot, env)

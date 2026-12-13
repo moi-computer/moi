@@ -41,12 +41,9 @@ function openWindow() {
 }
 
 let previousFunctionsDir: string | undefined
-let previousFlag: string | undefined
 beforeAll(() => {
   previousFunctionsDir = process.env.MEI_FUNCTIONS_DIR
   process.env.MEI_FUNCTIONS_DIR = FIXTURES
-  previousFlag = process.env.MOI_REMOTE_STORE
-  process.env.MOI_REMOTE_STORE = '1'
   // Stands in for Bun's pub/sub: deliver to every window subscribed to the topic.
   setEventServer({
     publish: (topic, data) => {
@@ -59,8 +56,6 @@ afterAll(() => {
   restartWorker(FIXTURES)
   if (previousFunctionsDir === undefined) delete process.env.MEI_FUNCTIONS_DIR
   else process.env.MEI_FUNCTIONS_DIR = previousFunctionsDir
-  if (previousFlag === undefined) delete process.env.MOI_REMOTE_STORE
-  else process.env.MOI_REMOTE_STORE = previousFlag
 })
 
 test('a call reaches every open window as a change and the caller as a result', async () => {
@@ -172,23 +167,6 @@ test('a result that points into the state arrives as plain data', async () => {
   ])
 })
 
-test('with the experiment off, opens and calls are answered with an error', async () => {
-  delete process.env.MOI_REMOTE_STORE
-  try {
-    const a = openWindow()
-    await a.say({ type: 'store:open', store: STORE })
-    await a.say({ type: 'store:call', store: STORE, callId: 'x1', name: 'add', input: {} })
-    const error = 'Remote store is off. Start Moi with --experimental-remote-store'
-    expect(a.received).toEqual([
-      { type: 'store:snapshot', store: STORE, error },
-      { type: 'store:result', store: STORE, callId: 'x1', error }
-    ])
-    expect(a.topics.size).toBe(0)
-  } finally {
-    process.env.MOI_REMOTE_STORE = '1'
-  }
-})
-
 test('only store modules and their actions can be addressed', async () => {
   const a = openWindow()
   // Text that is not a message is dropped.
@@ -291,7 +269,7 @@ test('an action running when server code changes is saved before the new worker 
   }
 })
 
-test('the author guide is added to a skill installed while the experiment was off', async () => {
+test('the author guide is added to a skill installed without it', async () => {
   const root = await mkdtemp(join(tmpdir(), 'moi-store-guide-'))
   try {
     // No skill installed: nothing to tell the agent about.
@@ -302,11 +280,7 @@ test('the author guide is added to a skill installed while the experiment was of
     const path = join(skill, 'references', 'STORE.md')
     expect(await getStoreReferencePath(root)).toBe(path)
     expect(await Bun.file(path).text()).toBe(await Bun.file(STORE_REFERENCE_SOURCE_PATH).text())
-
-    process.env.MOI_REMOTE_STORE = '0'
-    expect(await getStoreReferencePath(root)).toBeUndefined()
   } finally {
-    process.env.MOI_REMOTE_STORE = '1'
     await rm(root, { recursive: true, force: true })
   }
 })
