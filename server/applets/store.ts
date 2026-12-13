@@ -12,7 +12,6 @@ import type { HarnessType } from '@/lib/types'
 import { join } from 'node:path'
 
 import { publishStoreMessage, storeTopic } from '../events'
-import { STORE_REFERENCE_SOURCE_PATH } from '../skills/template'
 import { skillsDirFor } from '../workspaces/init'
 import { callStore } from './functions'
 
@@ -23,11 +22,8 @@ export async function getStoreReferencePath(
 ): Promise<string | undefined> {
   const skill = join(skillsDirFor(workspacePath, harness), 'moi-workspace')
   const path = join(skill, 'references', 'STORE.md')
-  if (await Bun.file(path).exists()) return path
-  // A skill installed before the remote store shipped has no guide yet: add it.
-  if (!(await Bun.file(join(skill, 'SKILL.md')).exists())) return undefined
-  const copied = await Bun.write(path, Bun.file(STORE_REFERENCE_SOURCE_PATH)).catch(() => undefined)
-  return copied === undefined ? undefined : path
+  // A skill installed before the remote store shipped gets the guide from `moi skill update`.
+  return (await Bun.file(path).exists()) ? path : undefined
 }
 
 export type StoreSocket = {

@@ -14,7 +14,6 @@ import {
 } from '../applets/functions'
 import { getStoreReferencePath, handleStoreMessage } from '../applets/store'
 import { setEventServer, storeTopic } from '../events'
-import { STORE_REFERENCE_SOURCE_PATH } from '../skills/template'
 
 const FIXTURES = join(import.meta.dir, '__fixtures__')
 const STORE = 'todo.store'
@@ -269,17 +268,21 @@ test('an action running when server code changes is saved before the new worker 
   }
 })
 
-test('the author guide is added to a skill installed without it', async () => {
+test('the agent is told about the author guide only when the skill has it', async () => {
   const root = await mkdtemp(join(tmpdir(), 'moi-store-guide-'))
   try {
     // No skill installed: nothing to tell the agent about.
     expect(await getStoreReferencePath(root)).toBeUndefined()
 
+    // A skill from before the remote store: the guide is not added here.
     const skill = join(root, '.claude', 'skills', 'moi-workspace')
     await Bun.write(join(skill, 'SKILL.md'), 'skill')
     const path = join(skill, 'references', 'STORE.md')
+    expect(await getStoreReferencePath(root)).toBeUndefined()
+    expect(await Bun.file(path).exists()).toBe(false)
+
+    await Bun.write(path, 'guide')
     expect(await getStoreReferencePath(root)).toBe(path)
-    expect(await Bun.file(path).text()).toBe(await Bun.file(STORE_REFERENCE_SOURCE_PATH).text())
   } finally {
     await rm(root, { recursive: true, force: true })
   }

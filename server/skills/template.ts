@@ -21,8 +21,6 @@ export async function bundledSkillNames(): Promise<string[]> {
 
 export const COLLAB_REFERENCE_SOURCE_PATH = join(BUNDLED_SKILL_DIR, 'references', 'COLLAB.md')
 
-export const STORE_REFERENCE_SOURCE_PATH = join(BUNDLED_SKILL_DIR, 'references', 'STORE.md')
-
 // Only cloud workspaces expose live presence to applets.
 function isDefaultSkillFile(source: string): boolean {
   return source !== COLLAB_REFERENCE_SOURCE_PATH || getAppConfig().environment === 'cloud'
