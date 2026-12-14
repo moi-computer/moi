@@ -7,7 +7,7 @@ import type { Guess, StoreClient, StoreHub } from '../../../client/features/stor
 import { __getBridge } from './moi'
 
 type Bridge = { readonly store?: StoreHub }
-// What the build puts in place of a `.store.server` import: the store's name.
+// What the build puts in place of a store's default export: the store's name.
 type ServerStub = { __store?: string }
 type Client = Pick<StoreClient, 'subscribe' | 'getView' | 'getConnection' | 'call'>
 type Action = (input?: unknown) => Promise<unknown>

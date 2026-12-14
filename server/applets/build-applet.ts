@@ -65,24 +65,17 @@ function escapeRegex(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
-const STORE_SERVER_FILE_RE = /\.store\.server\.ts$/
-
-async function validateServerExports(filePath: string): Promise<string[]> {
+async function validateServerExports(
+  filePath: string
+): Promise<{ exports: string[]; store: boolean }> {
   const source = await Bun.file(filePath).text()
   const transpiler = new Bun.Transpiler({ loader: 'ts' })
-  const { exports } = transpiler.scan(source)
+  const scanned = transpiler.scan(source).exports
 
-  // A remote store file is one definition object, not a set of functions
-  // (docs/remote-store.md). Nothing in it is callable over RPC.
-  if (STORE_SERVER_FILE_RE.test(filePath)) {
-    if (!exports.includes('default')) {
-      throw new Error(
-        `${basename(filePath)} has no default export. A store file exports its definition: ` +
-          '`export default { actions: { … } }`.'
-      )
-    }
-    return []
-  }
+  // A default export is a remote store definition (docs/remote-store.md).
+  // Nothing in it is callable over RPC; the named exports stay plain functions.
+  const store = scanned.includes('default')
+  const exports = scanned.filter(name => name !== 'default')
 
   const runtimeExports = exports.filter(name => {
     const escaped = escapeRegex(name)
@@ -105,7 +98,7 @@ async function validateServerExports(filePath: string): Promise<string[]> {
     }
   }
 
-  return runtimeExports
+  return { exports: runtimeExports, store }
 }
 
 // Server modules are keyed by their path relative to the Moi root
@@ -202,25 +195,19 @@ function appletRuntimePlugin(
 
       // Generate proxy stubs using mei:rpc
       build.onLoad({ filter: /.*/, namespace: 'server-proxy' }, async args => {
-        const exports = await validateServerExports(args.path)
+        const { exports, store } = await validateServerExports(args.path)
         const moduleName = serverModuleKey(args.path, moiRoot)
 
         serverModules.push({ name: moduleName, exports })
 
-        // The browser gets only the store's name; `moi/store` talks to it over
-        // the workspace socket.
-        if (STORE_SERVER_FILE_RE.test(args.path)) {
-          const contents = `export default { __store: ${JSON.stringify(moduleName)} };`
-          return { contents, loader: 'js' }
-        }
-
-        const lines = [
-          `import { rpc } from "mei:rpc";`,
-          ...exports.map(
-            name =>
-              `export const ${name} = rpc(${JSON.stringify(moduleName)}, ${JSON.stringify(name)});`
-          )
-        ]
+        const lines = exports.map(
+          name =>
+            `export const ${name} = rpc(${JSON.stringify(moduleName)}, ${JSON.stringify(name)});`
+        )
+        if (lines.length > 0) lines.unshift(`import { rpc } from "mei:rpc";`)
+        // Of a store the browser gets only the name; `moi/store` talks to it
+        // over the workspace socket.
+        if (store) lines.push(`export default { __store: ${JSON.stringify(moduleName)} };`)
 
         return { contents: lines.join('\n'), loader: 'js' }
       })

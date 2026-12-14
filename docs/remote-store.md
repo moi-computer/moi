@@ -15,12 +15,12 @@ the server.
 
 ## What an applet author writes
 
-Two files per store, with the same base name, next to the view or widget that uses them.
-For `.moi/views/todo.tsx`:
+One server file per store, next to the view or widget that uses it. The applet itself
+calls `createStore`. For `.moi/views/todo.tsx`:
 
 | ---------------------- | -------------- | ----------------------------------------- |
-| `todo.store.server.ts` | owner's worker | the store: its storage and its actions |
-| `todo.store.ts` | every browser | `createStore` and the guesses for actions |
+| `todo.server.ts` | owner's worker | the store: its storage and its actions |
+| `todo.tsx` | every browser | `createStore` and the guesses for actions |
 
 The server file default-exports one object. It is the single place that says what the
 store is:
@@ -45,9 +45,9 @@ export default {
 ```ts
 import { createStore } from 'moi/store'
 
-import server from './todo.store.server'
+import server from './todo.server'
 
-export const todos = createStore(server, {
+const todos = createStore(server, {
   add(state, input, ctx) {
     state.items.push({ id: ctx.callId, text: input.text, done: false })
   }
@@ -59,35 +59,36 @@ export const todos = createStore(server, {
 | `actions` | The only things a browser can call: `(state, input, ctx)`, changing a draft. |
 | `initial` | First state of a store that Moi keeps itself in `.moi/data/<store>.json`.    |
 | `load`    | Own storage: read the state. Moi calls it when the store is first needed.    |
-| `save`    | Own storage: `save(state, patches)`. Moi calls it after every change.        |
+| `save`    | Optional with `load`: `save(state, patches)`, called after every change.     |
 | `dispose` | Runs before the worker reloads the code.                                     |
 
-- A store defines `load` and `save` together, or neither. With neither, Moi reads and
+- With `load`, the actions write to the storage themselves: check the input, write, then
+  make the same change to `state`. `save` is the other way to do it and is not in the
+  author guide: one place that writes the state after every change.
+- Without `load`, Moi reads and
   writes the JSON file itself and starts from `initial`.
-- An action only changes `state`. It never writes to storage, so a refused action leaves
-  no trace, and memory and storage cannot drift apart.
+- With `initial`, an action only changes `state` and never writes to storage.
 - `input` is one JSON value from the caller. `ctx.callId` is the same string in the guess
   and in the server action of one call. `input` and `ctx` can be left out.
 - The server action may return a JSON value; the caller's promise resolves with it. It
   throws to refuse; the promise rejects with the message.
 - A guess is optional: without it the change shows when the server answers.
 
-`scanSources` skips `*.store.ts`, as it skips `*.server.ts`, so the browser half of a
-store is not listed as a view.
-
 ### How the build treats a store file
 
-A `.store.server.ts` file goes through the same `.server` import rule as other server
-files, with two differences:
+A store is a `.server.ts` file with a default export. It goes through the same `.server`
+import rule as other server files, with two differences:
 
-- The export check wants one default export instead of "only async functions".
-- The browser gets `export default { __store: 'views/todo.store' }` instead of one RPC
-  stub per function. Action names are not needed at build time: `createStore` returns a
-  proxy, and the types come from the server file.
+- The export check lets the default export be an object. Named exports still must be
+  async functions.
+- For the default export the browser gets `export default { __store: 'views/todo' }`.
+  Action names are not needed at build time: `createStore` returns a proxy, and the types
+  come from the server file.
 
-The store's module key ends with `.store`. The HTTP route `/rpc/*` does not accept a dot
-in a module key, and the file has no function exports, so nothing in a store can be called
-around the queue.
+The store's name is the module key of its file. RPC reaches only the named function
+exports of a module, and the default export is an object, so nothing in a store can be
+called around the queue. Named functions in the same file are plain server functions: they
+run outside the queue and must not touch the store's state.
 
 ### Public API (`moi/store`)
 
@@ -141,9 +142,9 @@ Example: window A calls `todos.add({ text: 'Milk' })`.
 3. The Moi server passes the call to the workspace's functions worker.
 4. The worker runs calls of one store one at a time. It runs the server action on a draft
    of the real state and gets the patches.
-5. If there are patches: the worker saves the new state (the store's `save`, or the JSON
-   file), then keeps it and raises `rev` by one. If the action or the save throws,
-   nothing is kept.
+5. If there are patches: the worker saves the new state (the JSON file, or the store's
+   `save` if it has one; a store with only `load` already wrote in the action), then keeps
+   it and raises `rev` by one. If the action or the save throws, nothing is kept in memory.
 6. The Moi server publishes `store:change` (with `callId`) to every window that opened the
    store, window A too. Then it sends `store:result` to window A only.
 7. Each window applies the patches to its confirmed state. Window A sees its own `callId`
@@ -167,7 +168,7 @@ All on the existing workspace socket `${apiBase}/events`. Names start with `stor
 | server to all    | `store:change`   | `store`, `epoch`, `rev`, `patches`, `callId`     |
 | server to window | `store:result`   | `store`, `callId`, then `result` or `error`      |
 
-- `store` is the module key, for example `views/todo.store`.
+- `store` is the module key, for example `views/todo`.
 - `epoch` is a random string made when the worker loads the store. `rev` starts at 0.
 - `patches` are Immer patches (`op`, `path`, `value`).
 - Values are plain JSON. No `Date`, `Map`, `Set`.
@@ -193,7 +194,7 @@ There is no close message: a window stays subscribed to a store until its socket
 browser                               owner's Moi server              functions worker
 -------                               ------------------              ----------------
 applet bundle
-  todo.store.ts (guesses)
+  todo.tsx (guesses)
   moi/store runtime (thin)
         | bridge.store
 host: client/features/store           web.ts, 'workspace' channel
@@ -222,8 +223,7 @@ bundle is rebuilt and reloaded anyway, which opens the store again.
 - `server/applets/store.ts`: New. Relay between socket and worker.
 - `server/web.ts`: One branch in the `workspace` channel.
 - `server/applets/runtime/store.ts`: New. `createStore`, hooks, `useAction`, calls `bridge.store`.
-- `server/applets/build-applet.ts`: Resolve `moi/store`; default-export check and name-only stub for store files.
-- `server/applets/dependencies.ts`: `scanSources` skips `*.store.ts`.
+- `server/applets/build-applet.ts`: Resolve `moi/store`; a default export in a `.server.ts` file becomes a name-only stub.
 - `server/applets/declarations/store.d.ts`: New. Public types.
 - `client/features/store/`: New. Store client, hub, and the hook that attaches the socket.
 - `client/app/routes/workspace-route.tsx`: Attach the workspace socket to the hub.
@@ -257,14 +257,14 @@ both directions. If it filters by type, it needs the `store:` prefix added.
 - A call that waits longer than 30 seconds rejects in the window (the worker call timeout).
   If the action finishes later, the worker keeps its change but no `store:change` is sent.
   Windows catch up on the next change: its `rev` does not fit, so they ask for a snapshot.
-- An action must not write to storage. Only the save step writes, so a refused call leaves no trace.
+- An action of a store with `load` writes to storage itself. It must do so after all checks and before it changes `state`, so a refused call leaves no trace.
 - Return plain values from a action, not parts of `state` (a draft is not valid after the call).
 - `moi call-server-fn` does not call store actions.
 
 ## Decisions
 
 - One default-exported definition per store on the server; storage hooks are not exports.
-- Storage: Moi's JSON file by default, or the store's own `load` and `save`.
+- Storage: Moi's JSON file by default, or the store's own `load` with actions that write.
 - Actions take one `input` value plus an optional `ctx`.
 - Store files live next to the view or widget.
 - Immer makes and applies the patches.

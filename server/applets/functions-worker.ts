@@ -92,19 +92,19 @@ type Store = {
 }
 const stores = new Map<string, Promise<Store>>()
 
-// The default export of a `.store.server.ts` file.
+// The default export of a `.server.ts` file that holds a store.
 function storeDefinition(name: string, mod: Record<string, unknown>): StoreDefinition {
   const definition = mod.default as Partial<StoreDefinition> | undefined
   if (typeof definition?.actions !== 'object' || definition.actions === null) {
     throw new Error(`${name}.server.ts must default-export a store: { actions: { … } }`)
   }
-  if ((definition.load === undefined) !== (definition.save === undefined)) {
-    throw new Error(`${name}.server.ts must define both load and save, or neither`)
+  if (definition.save !== undefined && definition.load === undefined) {
+    throw new Error(`${name}.server.ts defines save without load`)
   }
   return definition as StoreDefinition
 }
 
-// Where Moi keeps the state of a store that defines no load and save.
+// Where Moi keeps the state of a store that defines no load.
 const storeFile = (name: string) => join(MEI_DIR, 'data', `${name}.json`)
 
 async function loadStore(name: string, definition: StoreDefinition): Promise<unknown> {
@@ -112,7 +112,7 @@ async function loadStore(name: string, definition: StoreDefinition): Promise<unk
   const file = Bun.file(storeFile(name))
   if (await file.exists()) return file.json()
   if (definition.initial === undefined) {
-    throw new Error(`${name}.server.ts must define initial, or load and save`)
+    throw new Error(`${name}.server.ts must define initial or load`)
   }
   return definition.initial
 }
@@ -124,6 +124,8 @@ async function saveStore(
   patches: Patch[]
 ) {
   if (definition.save) return definition.save(state, patches)
+  // Own storage without `save`: the actions wrote to it themselves.
+  if (definition.load) return
   // Write beside the file and swap, so a crash never leaves half a file.
   const path = storeFile(name)
   await Bun.write(`${path}.tmp`, JSON.stringify(state, null, 2))

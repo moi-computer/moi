@@ -7,29 +7,32 @@ server. See `.moi/store.d.ts` for the full API.
 
 For data that a window loads when it needs it and that does not have to update live in
 other windows, keep using an ordinary `name.server.ts` file with exported async functions.
-A `name.store.server.ts` file is different: it default-exports one store object, and other
-exports are not callable from the browser.
+A store is the default export of such a file: one store object. A file can hold a store
+and exported async functions together; the functions stay ordinary server functions and
+must not change the store's state.
 
 Use `moi/collab` presence for temporary activity such as cursors and focus. A store does not
 merge text that two people type into the same field; the last call wins.
 
 ## Files
 
-A store is two files with the same base name, next to the view or widget that uses it:
+A store is one server file next to the view or widget that uses it. The applet calls
+`createStore` itself:
 
-| File                   | Runs in        | Holds                                     |
-| ---------------------- | -------------- | ----------------------------------------- |
-| `todo.store.server.ts` | owner's server | the store: its storage and its actions    |
-| `todo.store.ts`        | every browser  | `createStore` and the guesses for actions |
+| File             | Runs in        | Holds                                     |
+| ---------------- | -------------- | ----------------------------------------- |
+| `todo.server.ts` | owner's server | the store: its storage and its actions    |
+| `todo.tsx`       | every browser  | `createStore` and the guesses for actions |
 
-The names must end with `.store.server.ts` and `.store.ts`.
+When several applets share one store, put `createStore` in a `_`-prefixed file, for example
+`_todos.ts`, and import it from each applet.
 
 ## Server file
 
 The server file default-exports one object: the whole store.
 
 ```ts
-// .moi/views/todo.store.server.ts
+// .moi/views/todo.server.ts
 import type { StoreServer } from 'moi/store'
 
 export type Todo = { id: string; text: string; done: boolean }
@@ -61,8 +64,8 @@ export default {
 ```
 
 Moi does the rest. It loads the state when the first window asks for it, runs actions one
-at a time, saves the state after every action that changed it, and sends the change to
-every window. Nobody calls load or save: not the view, and not the actions.
+at a time, writes the state to a file after every action that changed it, and sends the
+change to every window.
 
 ### Actions
 
@@ -73,8 +76,8 @@ every window. Nobody calls load or save: not the view, and not the actions.
   top; it comes from a browser.
 - The returned value goes to the caller. Return plain values such as an ID, not parts of
   `state`.
-- An action only changes `state`. It must not write files or database rows: a refused
-  action must leave no trace.
+- With `initial`, an action only changes `state`; Moi writes the file. With a database,
+  the action writes its own rows too. See Storage.
 - An action may be `async`, but keep it short: actions of one store run one at a time.
   Do slow work before the call.
 - One action is one change: `rename({ id, text })`, not `saveItem(item)`. A whole-object
@@ -85,67 +88,79 @@ every window. Nobody calls load or save: not the view, and not the actions.
 
 ### Storage
 
-With `initial` and no `load`/`save`, Moi keeps the state in `.moi/data/<store>.json`
-(for the example: `.moi/data/views/todo.store.json`). Use this unless there is a reason
-not to.
+With `initial`, Moi keeps the state in `.moi/data/<store>.json` (for the example:
+`.moi/data/views/todo.json`). Use this unless there is a reason not to.
 
-To keep the state somewhere else, define `load` and `save` together instead of `initial`:
+To keep the state in a database, define `load` instead of `initial`, and let every action
+write its own change:
 
 ```ts
 import { Database } from 'bun:sqlite'
 
 const db = new Database('.moi/data/todo.sqlite')
-db.run(
-  'CREATE TABLE IF NOT EXISTS todos (id TEXT PRIMARY KEY, text TEXT, done INTEGER, position INTEGER)'
-)
+db.run('CREATE TABLE IF NOT EXISTS todos (id TEXT PRIMARY KEY, text TEXT, done INTEGER)')
 
 export default {
+  // Runs once, when the store is first needed.
   load() {
-    const rows = db.query('SELECT id, text, done FROM todos ORDER BY position').all() as {
+    const rows = db.query('SELECT id, text, done FROM todos ORDER BY rowid').all() as {
       id: string
       text: string
       done: number
     }[]
     return { items: rows.map(row => ({ ...row, done: row.done === 1 })) }
   },
-  save(state) {
-    db.transaction(() => {
-      db.run('DELETE FROM todos')
-      const insert = db.prepare('INSERT INTO todos VALUES (?, ?, ?, ?)')
-      state.items.forEach((item, position) =>
-        insert.run(item.id, item.text, item.done ? 1 : 0, position)
-      )
-    })()
-  },
   dispose() {
     db.close()
   },
   actions: {
-    // as above
+    add(state, input: { text: string }) {
+      // 1. Check.
+      const text = input.text.trim()
+      if (!text) throw new Error('Text is empty')
+      // 2. Write to the database.
+      const id = crypto.randomUUID()
+      db.run('INSERT INTO todos (id, text, done) VALUES (?, ?, 0)', [id, text])
+      // 3. Make the same change to the state.
+      state.items.push({ id, text, done: false })
+      return id
+    },
+    setDone(state, input: { id: string; done: boolean }) {
+      const item = state.items.find(item => item.id === input.id)
+      if (!item) throw new Error('Task not found')
+      db.run('UPDATE todos SET done = ? WHERE id = ?', [input.done ? 1 : 0, input.id])
+      item.done = input.done
+    },
+    remove(state, input: { id: string }) {
+      db.run('DELETE FROM todos WHERE id = ?', [input.id])
+      state.items = state.items.filter(item => item.id !== input.id)
+    }
   }
 } satisfies StoreServer<TodoState>
 ```
 
-- Moi calls `load` once, when the store is first needed, and `save(state, patches)` after
-  every action that changed the state. If `save` throws, the action is refused.
-- Write the whole state in one transaction, as above. Read `patches`
-  ([Immer patches](https://immerjs.github.io/immer/patches/)) only when the table is too
-  big for that.
+- Keep the order in every action: check, write to the database, change `state`. A throw
+  before the write refuses the action and leaves no trace. Nothing may throw after the
+  write: the database would have a change that the windows do not show.
+- `state` is what the windows see. The database is what survives a restart. Each action
+  must make the same change to both; a change to only one of them is a bug.
+- An action that writes several rows wraps them in one transaction.
+- Moi calls `load` once, when the store is first needed. Nothing else reads the database.
 - IDs must come from storage: `load` must return the same IDs after a restart.
 - `dispose` runs before the server code is reloaded. Close database handles there.
 
-## Browser file
+## Creating the store
+
+At the top of the applet, outside the component:
 
 ```ts
-// .moi/views/todo.store.ts
+// .moi/views/todo.tsx
 import { createStore } from 'moi/store'
 
-import server from './todo.store.server'
-
-export type { Todo, TodoState } from './todo.store.server'
+import server from './todo.server'
 
 // The second argument holds the guesses: what the screen shows until the server answers.
-export const todos = createStore(server, {
+const todos = createStore(server, {
   add(state, input, ctx) {
     // The server makes the real ID. Until then the row uses the call ID.
     state.items.push({ id: ctx.callId, text: input.text.trim(), done: false })
@@ -177,7 +192,8 @@ import { useAction, useStore, useStoreConnection } from 'moi/store'
 import { Button } from '../ui/button'
 import { Checkbox } from '../ui/checkbox'
 import { Input } from '../ui/input'
-import { todos } from './todo.store'
+
+// `todos` is the store created above, in this same file.
 
 export default function TodoView() {
   const { data: items, loaded, syncError } = useStore(todos, state => state.items)

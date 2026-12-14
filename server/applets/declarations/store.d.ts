@@ -10,14 +10,17 @@ declare module 'moi/store' {
     value?: unknown
   }
 
-  // The default export of a `<name>.store.server.ts` file:
+  // The default export of a `<name>.server.ts` file:
   //   export default { initial: { items: [] }, actions: { … } } satisfies StoreServer<State>
   export type StoreServer<S extends object> = {
     // The first state of a store that Moi keeps itself, in `.moi/data/`.
     initial?: S
-    // Own storage: define both, or neither. Moi calls `load` when the store is
-    // first needed and `save` after every action that changed the state.
+    // Own storage, such as a database. Moi calls `load` when the store is first
+    // needed. With `load`, each action writes its own change to the storage and
+    // then makes the same change to `state`.
     load?: () => S | Promise<S>
+    // Optional, only with `load`: instead of writing in the actions, write the
+    // state here. Moi calls it after every action that changed the state.
     save?: (state: S, patches: StorePatch[]) => void | Promise<void>
     dispose?: () => void | Promise<void>
     // The only things a browser can call. Each changes `state` in place, may
@@ -47,7 +50,7 @@ declare module 'moi/store' {
       : (state: S, input: undefined, ctx: StoreContext) => void
     : never
 
-  // `server` is `import server from './name.store.server'`. `guesses` holds the
+  // `server` is `import server from './name.server'`. `guesses` holds the
   // optional browser versions of the actions: same names, sync, changing the
   // state draft in place.
   export function createStore<Server extends AnyServer>(
