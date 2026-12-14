@@ -1,4 +1,4 @@
-import type { StoreServer } from 'moi/store'
+import { defineStore } from 'moi/store'
 
 type Todo = { id: string; text: string; done: boolean }
 type TodoState = { items: Todo[] }
@@ -7,7 +7,7 @@ type TodoState = { items: Todo[] }
 let saved: TodoState = { items: [] }
 let nextId = 1
 
-export default {
+export default defineStore({
   load: () => saved,
   save(state) {
     if (state.items.some(item => item.text === 'unsavable')) throw new Error('Disk is full')
@@ -34,4 +34,4 @@ export default {
       state.items.push({ id: `t${nextId++}`, text: input.text, done: false })
     }
   }
-} satisfies StoreServer<TodoState>
+})

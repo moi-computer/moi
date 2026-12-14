@@ -1,9 +1,9 @@
-import type { StoreServer } from 'moi/store'
+import { defineStore } from 'moi/store'
 
 // Stands in for a database table. The actions write to it themselves; there is no save.
 const rows: string[] = ['first']
 
-export default {
+export default defineStore({
   load: () => ({ rows: [...rows] }),
   actions: {
     add(state, input: string) {
@@ -12,4 +12,4 @@ export default {
       state.rows.push(input)
     }
   }
-} satisfies StoreServer<{ rows: string[] }>
+})

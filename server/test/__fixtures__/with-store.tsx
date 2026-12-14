@@ -1,8 +1,8 @@
-import { createStore, useAction, useStore, useStoreConnection } from 'moi/store'
+import { useAction, useStore, useStoreConnection } from 'moi/store'
 
-import server from './with-store.server'
+import todos from './with-store.server'
 
-const todos = createStore(server, {
+todos.optimistic({
   add(state, input, ctx) {
     state.items.push({ id: ctx.callId, text: input.text, done: false })
   },

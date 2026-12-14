@@ -207,7 +207,12 @@ function appletRuntimePlugin(
         if (lines.length > 0) lines.unshift(`import { rpc } from "mei:rpc";`)
         // Of a store the browser gets only the name; `moi/store` talks to it
         // over the workspace socket.
-        if (store) lines.push(`export default { __store: ${JSON.stringify(moduleName)} };`)
+        if (store) {
+          lines.push(
+            `import { __store } from "moi/store";`,
+            `export default __store(${JSON.stringify(moduleName)});`
+          )
+        }
 
         return { contents: lines.join('\n'), loader: 'js' }
       })

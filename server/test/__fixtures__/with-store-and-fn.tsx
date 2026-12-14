@@ -1,8 +1,6 @@
-import { createStore, useStore } from 'moi/store'
+import { useStore } from 'moi/store'
 
-import server, { countWords } from './with-store-and-fn.server'
-
-const notes = createStore(server)
+import notes, { countWords } from './with-store-and-fn.server'
 
 export default function StoreAndFunctionFixture() {
   const { data } = useStore(notes, state => state.notes)

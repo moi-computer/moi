@@ -7,8 +7,6 @@ import type { Guess, StoreClient, StoreHub } from '../../../client/features/stor
 import { __getBridge } from './moi'
 
 type Bridge = { readonly store?: StoreHub }
-// What the build puts in place of a store's default export: the store's name.
-type ServerStub = { __store?: string }
 type Client = Pick<StoreClient, 'subscribe' | 'getView' | 'getConnection' | 'call'>
 type Action = (input?: unknown) => Promise<unknown>
 
@@ -21,25 +19,31 @@ const unavailable: Client = {
   call: () => Promise.reject(new Error(UNAVAILABLE))
 }
 
-// Handle → its lazy connection. `createStore` runs while the applet module is
+// Handle → its lazy connection. A handle is made while the applet module is
 // evaluated, before the host attaches the bridge, so nothing connects until
 // the first hook or action call.
 const connections = new WeakMap<object, () => Client>()
 
-export function createStore(server: ServerStub, guesses: Record<string, Guess | undefined> = {}) {
+// What the build puts in place of a store's default export: `__store(name)`.
+// The browser never runs `defineStore`; it gets only the store's name.
+export function __store(name?: string) {
+  const guesses: Record<string, Guess | undefined> = {}
   let client: Client | undefined
   const connect = (): Client => {
     if (client) return client
     const hub = (__getBridge() as Bridge | null)?.store
-    if (!hub || !server.__store) {
+    if (!hub || !name) {
       console.warn(`[moi/store] ${UNAVAILABLE}. Stores stay empty and actions reject.`)
       return (client = unavailable)
     }
-    return (client = hub.open(server.__store))
+    return (client = hub.open(name))
   }
+  // Adds the browser versions of the actions, shown until the server answers.
+  const optimistic = (added: Record<string, Guess | undefined>) =>
+    void Object.assign(guesses, added)
 
-  // The browser does not know the server's action names, so every property of
-  // the handle is an action. The server refuses a name it does not have.
+  // The browser does not know the server's action names, so every other
+  // property of the handle is an action. The server refuses a name it does not have.
   const actions = new Map<string, Action>()
   const handle = new Proxy<Record<string, Action>>(
     {},
@@ -48,6 +52,7 @@ export function createStore(server: ServerStub, guesses: Record<string, Guess | 
         // Not `then` or `toJSON`: `await` and `JSON.stringify` look for them
         // on any object and would call them as actions.
         if (typeof name !== 'string' || name === 'then' || name === 'toJSON') return undefined
+        if (name === 'optimistic') return optimistic
         let action = actions.get(name)
         if (!action) {
           // Bound, so one guess can call another with `this`, like actions do.

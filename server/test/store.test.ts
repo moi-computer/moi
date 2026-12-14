@@ -205,7 +205,7 @@ test('a file that is not a store definition answers the open with an error', asy
     {
       type: 'store:snapshot',
       store: 'broken-store',
-      error: 'broken-store.server.ts must default-export a store: { actions: { … } }'
+      error: 'broken-store.server.ts must default-export a store: defineStore({ actions: { … } })'
     }
   ])
 })

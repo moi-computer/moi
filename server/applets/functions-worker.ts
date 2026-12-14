@@ -9,6 +9,18 @@ import { isModuleKey, type StoreCallReply, type StoreSnapshot } from '../../lib/
 
 enablePatches()
 
+// A server file wraps its store in `defineStore` from `moi/store`. Here it only
+// gives the definition back; the browser gets a handle instead (build-applet.ts).
+Bun.plugin({
+  name: 'moi-store',
+  setup(build) {
+    build.module('moi/store', () => ({
+      exports: { defineStore: (definition: unknown) => definition },
+      loader: 'object'
+    }))
+  }
+})
+
 const MEI_DIR =
   process.env.MEI_FUNCTIONS_DIR ?? join(import.meta.dir, '..', '..', 'test-workspace', '.moi')
 
@@ -96,7 +108,12 @@ const stores = new Map<string, Promise<Store>>()
 function storeDefinition(name: string, mod: Record<string, unknown>): StoreDefinition {
   const definition = mod.default as Partial<StoreDefinition> | undefined
   if (typeof definition?.actions !== 'object' || definition.actions === null) {
-    throw new Error(`${name}.server.ts must default-export a store: { actions: { … } }`)
+    throw new Error(
+      `${name}.server.ts must default-export a store: defineStore({ actions: { … } })`
+    )
+  }
+  if (Object.hasOwn(definition.actions, 'optimistic')) {
+    throw new Error(`${name}.server.ts: "optimistic" is a reserved name, not an action`)
   }
   if (definition.save !== undefined && definition.load === undefined) {
     throw new Error(`${name}.server.ts defines save without load`)

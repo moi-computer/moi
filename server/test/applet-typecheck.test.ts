@@ -72,10 +72,10 @@ export default function Members() {
     await Bun.write(join(workspaceRoot, '.moi', 'store.d.ts'), "declare module 'moi/store' {}\n")
     await Bun.write(
       join(workspaceRoot, '.moi', 'views', 'todo.server.ts'),
-      `import type { StoreServer } from 'moi/store'
+      `import { defineStore } from 'moi/store'
 export type TodoState = { items: { id: string; text: string }[] }
-export default {
-  initial: { items: [] },
+export default defineStore({
+  initial: { items: [] } as TodoState,
   actions: {
     add(state, input: { text: string }, ctx) {
       state.items.push({ id: ctx.callId, text: input.text })
@@ -83,16 +83,16 @@ export default {
     },
     async clear(state) { state.items = [] }
   }
-} satisfies StoreServer<TodoState>
+})
 // @ts-expect-error The state must be an object or an array.
-export type Wrong = StoreServer<number>
+export const wrong = defineStore({ initial: 5, actions: {} })
 `
     )
     await Bun.write(
       join(workspaceRoot, '.moi', 'views', 'todo.tsx'),
-      `import { createStore, useAction, useStore, useStoreConnection } from 'moi/store'
-import server from './todo.server'
-const todos = createStore(server, {
+      `import { useAction, useStore, useStoreConnection } from 'moi/store'
+import todos from './todo.server'
+todos.optimistic({
   add(state, input, ctx) { state.items.push({ id: ctx.callId, text: input.text }) },
   // @ts-expect-error Only the server's actions can have a guess.
   rename(state) { state.items = [] }

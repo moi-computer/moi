@@ -555,7 +555,7 @@ describe('moi resolveUrl module', () => {
     const result = await buildApplet(join(FIXTURES, 'with-store.tsx'), undefined, 'view')
     expect(result.js).toContain('function useStore')
     // Of the server file only the store's name reaches the browser.
-    expect(result.js).toContain('__store: "with-store"')
+    expect(result.js).toContain('__store("with-store")')
     expect(result.js).not.toContain('rpc("with-store"')
     expect(result.js).not.toContain('Disk is full')
     expect(result.serverModules).toEqual([{ name: 'with-store', exports: [] }])
@@ -564,7 +564,7 @@ describe('moi resolveUrl module', () => {
 
   test('a server file can hold a store and plain functions', async () => {
     const result = await buildApplet(join(FIXTURES, 'with-store-and-fn.tsx'), undefined, 'view')
-    expect(result.js).toContain('__store: "with-store-and-fn"')
+    expect(result.js).toContain('__store("with-store-and-fn")')
     expect(result.js).toContain('rpc("with-store-and-fn", "countWords")')
     expect(result.serverModules).toEqual([{ name: 'with-store-and-fn', exports: ['countWords'] }])
   })

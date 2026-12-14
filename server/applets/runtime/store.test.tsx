@@ -6,13 +6,10 @@ import type { StoreClientMessage, StoreServerMessage } from '@/lib/store'
 
 import { StoreHub } from '../../../client/features/store/store-client'
 import { __attachBridge } from './moi'
-import { createStore, useStore, useStoreConnection } from './store'
+import { __store, useStore, useStoreConnection } from './store'
 
 type State = { items: string[] }
 const STORE = 'views/todo'
-
-// What the build plugin makes of `import server from './todo.server'`.
-const server = { __store: STORE }
 
 // A hub on a socket that is open and records what the browser sends.
 function attachHub() {
@@ -36,7 +33,9 @@ afterEach(() => __attachBridge({}))
 
 test('actions go over the socket and hooks show the state with guesses', async () => {
   const { sent, receive } = attachHub()
-  const todos = createStore(server, {
+  // What the build makes of `import todos from './todo.server'`.
+  const todos = __store(STORE)
+  todos.optimistic?.({
     add: ((state: State, input: string) => void state.items.push(input)) as never
   })
   // The same function every time, so hooks can depend on it; and not a promise.
@@ -74,7 +73,8 @@ test('one guess can call another with this', () => {
       this.add(state, input)
     }
   }
-  const todos = createStore(server, guesses as never)
+  const todos = __store(STORE)
+  todos.optimistic?.(guesses as never)
   function View() {
     const { data } = useStore(todos, state => (state as State).items)
     return <p>{(data as string[] | undefined)?.join(',')}</p>
@@ -88,7 +88,7 @@ test('one guess can call another with this', () => {
 test('without the host store the hooks stay empty and actions reject', async () => {
   const warn = spyOn(console, 'warn').mockImplementation(() => {})
   try {
-    const todos = createStore({})
+    const todos = __store()
     function View() {
       const { loaded, syncError } = useStore(todos)
       return <p>{String(loaded) + syncError + useStoreConnection(todos)}</p>

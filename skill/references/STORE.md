@@ -16,31 +16,27 @@ merge text that two people type into the same field; the last call wins.
 
 ## Files
 
-A store is one server file next to the view or widget that uses it. The applet calls
-`createStore` itself:
+A store is one server file next to the view or widget that uses it. The applet imports it:
 
-| File             | Runs in        | Holds                                     |
-| ---------------- | -------------- | ----------------------------------------- |
-| `todo.server.ts` | owner's server | the store: its storage and its actions    |
-| `todo.tsx`       | every browser  | `createStore` and the guesses for actions |
-
-When several applets share one store, put `createStore` in a `_`-prefixed file, for example
-`_todos.ts`, and import it from each applet.
+| File             | Runs in        | Holds                                   |
+| ---------------- | -------------- | --------------------------------------- |
+| `todo.server.ts` | owner's server | the store: its storage and its actions  |
+| `todo.tsx`       | every browser  | the import, and the guesses for actions |
 
 ## Server file
 
-The server file default-exports one object: the whole store.
+The server file default-exports one `defineStore(...)`: the whole store.
 
 ```ts
 // .moi/views/todo.server.ts
-import type { StoreServer } from 'moi/store'
+import { defineStore } from 'moi/store'
 
 export type Todo = { id: string; text: string; done: boolean }
 export type TodoState = { items: Todo[] }
 
-export default {
+export default defineStore({
   // The state before anything was saved.
-  initial: { items: [] },
+  initial: { items: [] } as TodoState,
 
   // Everything a browser can do to the state.
   actions: {
@@ -60,7 +56,7 @@ export default {
       state.items = state.items.filter(item => item.id !== input.id)
     }
   }
-} satisfies StoreServer<TodoState>
+})
 ```
 
 Moi does the rest. It loads the state when the first window asks for it, runs actions one
@@ -71,7 +67,9 @@ change to every window.
 
 - An action is `(state, input, ctx)`. Change `state` in place. `input` is one JSON value
   from the caller; give it a type. Leave out `input` or `ctx` when they are not needed.
-  `state` and `ctx` are typed by `satisfies StoreServer<TodoState>`.
+  `state` and `ctx` are typed by `defineStore`. The state type comes from `initial` or from
+  what `load` returns, so give one of them the type: `initial: { items: [] } as TodoState`
+  or `load(): TodoState`.
 - Throw to refuse. Nothing changes and the caller gets the message. Check `input` at the
   top; it comes from a browser.
 - The returned value goes to the caller. Return plain values such as an ID, not parts of
@@ -96,13 +94,14 @@ write its own change:
 
 ```ts
 import { Database } from 'bun:sqlite'
+import { defineStore } from 'moi/store'
 
 const db = new Database('.moi/data/todo.sqlite')
 db.run('CREATE TABLE IF NOT EXISTS todos (id TEXT PRIMARY KEY, text TEXT, done INTEGER)')
 
-export default {
+export default defineStore({
   // Runs once, when the store is first needed.
-  load() {
+  load(): TodoState {
     const rows = db.query('SELECT id, text, done FROM todos ORDER BY rowid').all() as {
       id: string
       text: string
@@ -136,7 +135,7 @@ export default {
       state.items = state.items.filter(item => item.id !== input.id)
     }
   }
-} satisfies StoreServer<TodoState>
+})
 ```
 
 - Keep the order in every action: check, write to the database, change `state`. A throw
@@ -149,18 +148,18 @@ export default {
 - IDs must come from storage: `load` must return the same IDs after a restart.
 - `dispose` runs before the server code is reloaded. Close database handles there.
 
-## Creating the store
+## Using the store in an applet
 
-At the top of the applet, outside the component:
+The default export of the server file is the store. Import it and use it; there is nothing
+to create:
 
 ```ts
 // .moi/views/todo.tsx
-import { createStore } from 'moi/store'
+import todos from './todo.server'
 
-import server from './todo.server'
-
-// The second argument holds the guesses: what the screen shows until the server answers.
-const todos = createStore(server, {
+// Optional. The guesses: what the screen shows until the server answers.
+// Call it once, at the top of the applet, outside the component.
+todos.optimistic({
   add(state, input, ctx) {
     // The server makes the real ID. Until then the row uses the call ID.
     state.items.push({ id: ctx.callId, text: input.text.trim(), done: false })
@@ -177,12 +176,14 @@ const todos = createStore(server, {
 
 - The import gives the browser the store's name and types only. No server code reaches it.
 - A guess has the same name as its server action, is synchronous, and uses browser code only.
-- A guess is optional. Without it the change shows when the server answers.
+- A guess is optional. Without it the change shows when the server answers. A store with
+  no guesses needs no `optimistic` call at all.
+- `optimistic` is a reserved name. Do not name an action `optimistic`.
 - A guess can run several times. Do not make random values in it; use `ctx.callId` when a
   new row needs an ID. The row gets the real ID when the server answers.
 - Types come from the server file. Do not annotate guess parameters.
 
-## Using a store
+## A whole view
 
 ```tsx
 // .moi/views/todo.tsx
@@ -193,7 +194,7 @@ import { Button } from '../ui/button'
 import { Checkbox } from '../ui/checkbox'
 import { Input } from '../ui/input'
 
-// `todos` is the store created above, in this same file.
+import todos from './todo.server'
 
 export default function TodoView() {
   const { data: items, loaded, syncError } = useStore(todos, state => state.items)

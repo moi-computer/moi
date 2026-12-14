@@ -15,23 +15,23 @@ the server.
 
 ## What an applet author writes
 
-One server file per store, next to the view or widget that uses it. The applet itself
-calls `createStore`. For `.moi/views/todo.tsx`:
+One server file per store, next to the view or widget that uses it. The applet imports
+its default export and uses it as the store. For `.moi/views/todo.tsx`:
 
 | ---------------------- | -------------- | ----------------------------------------- |
 | `todo.server.ts` | owner's worker | the store: its storage and its actions |
-| `todo.tsx` | every browser | `createStore` and the guesses for actions |
+| `todo.tsx` | every browser | the import, and the guesses for actions |
 
-The server file default-exports one object. It is the single place that says what the
+The server file default-exports one `defineStore(...)`. It is the single place that says what the
 store is:
 
 ```ts
-import type { StoreServer } from 'moi/store'
+import { defineStore } from 'moi/store'
 
 export type TodoState = { items: { id: string; text: string; done: boolean }[] }
 
-export default {
-  initial: { items: [] },
+export default defineStore({
+  initial: { items: [] } as TodoState,
   actions: {
     add(state, input: { text: string }) {
       const id = crypto.randomUUID() // made on the server only
@@ -39,15 +39,13 @@ export default {
       return id
     }
   }
-} satisfies StoreServer<TodoState>
+})
 ```
 
 ```ts
-import { createStore } from 'moi/store'
+import todos from './todo.server'
 
-import server from './todo.server'
-
-const todos = createStore(server, {
+todos.optimistic({
   add(state, input, ctx) {
     state.items.push({ id: ctx.callId, text: input.text, done: false })
   }
@@ -81,9 +79,14 @@ import rule as other server files, with two differences:
 
 - The export check lets the default export be an object. Named exports still must be
   async functions.
-- For the default export the browser gets `export default { __store: 'views/todo' }`.
-  Action names are not needed at build time: `createStore` returns a proxy, and the types
-  come from the server file.
+- For the default export the browser gets `export default __store('views/todo')`, a handle
+  from the `moi/store` runtime. Action names are not needed at build time: the handle is a
+  proxy, and the types come from the server file.
+
+`defineStore` does nothing at run time. In the worker, `moi/store` is a virtual module
+whose `defineStore` gives the definition back. It exists for the types: the default export
+is typed as what the browser gets, so an applet needs no second step to make a store.
+`optimistic` is a reserved name; the worker refuses a store with an action of that name.
 
 The store's name is the module key of its file. RPC reaches only the named function
 exports of a module, and the default export is an object, so nothing in a store can be
@@ -97,7 +100,8 @@ type StoreContext = { callId: string }
 
 // Each action `name(state, input, ctx) => R` becomes `store.name(input) => Promise<R>`.
 // The promise rejects when the server refuses the call or the connection is lost.
-function createStore(server, guesses?): Store<State> & Actions
+// `optimistic(guesses)` adds the browser versions of the actions.
+function defineStore(definition): Store<State> & Actions & { optimistic }
 
 // State on screen (confirmed state plus guesses). Without a selector, T is the whole state.
 type StoreView<T> =
@@ -115,8 +119,8 @@ function useAction(action): { run; isPending: boolean; error?: string }
 
 The exact types are in `server/applets/declarations/store.d.ts`.
 
-`createStore` only makes a handle. It runs when the module is loaded, before the host
-attaches the bridge, so it connects on first use (`useStore` or a call).
+The handle is made when the module is loaded, before the host attaches the bridge, so it
+connects on first use (`useStore` or a call).
 
 What makes a component render again:
 
@@ -222,7 +226,7 @@ bundle is rebuilt and reloaded anyway, which opens the store again.
 - `server/applets/functions.ts`: `callStore()`, reuses `callInSlot` with the new message.
 - `server/applets/store.ts`: New. Relay between socket and worker.
 - `server/web.ts`: One branch in the `workspace` channel.
-- `server/applets/runtime/store.ts`: New. `createStore`, hooks, `useAction`, calls `bridge.store`.
+- `server/applets/runtime/store.ts`: New. The store handle, hooks, `useAction`, calls `bridge.store`.
 - `server/applets/build-applet.ts`: Resolve `moi/store`; a default export in a `.server.ts` file becomes a name-only stub.
 - `server/applets/declarations/store.d.ts`: New. Public types.
 - `client/features/store/`: New. Store client, hub, and the hook that attaches the socket.

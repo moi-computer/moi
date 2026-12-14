@@ -1,7 +1,7 @@
-import type { StoreServer } from 'moi/store'
+import { defineStore } from 'moi/store'
 
 // No load and save: Moi keeps this state itself, in `data/counter-store.json`.
-export default {
+export default defineStore({
   initial: { count: 0 },
   actions: {
     add(state, input: number) {
@@ -16,4 +16,4 @@ export default {
       state.count += input
     }
   }
-} satisfies StoreServer<{ count: number }>
+})

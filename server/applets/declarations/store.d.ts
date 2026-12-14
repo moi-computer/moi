@@ -10,9 +10,10 @@ declare module 'moi/store' {
     value?: unknown
   }
 
-  // The default export of a `<name>.server.ts` file:
-  //   export default { initial: { items: [] }, actions: { … } } satisfies StoreServer<State>
-  export type StoreServer<S extends object> = {
+  type Actions<S> = Record<string, (state: S, input: never, ctx: StoreContext) => unknown>
+
+  // What a `<name>.server.ts` file gives to `defineStore`.
+  export type StoreDefinition<S, A> = {
     // The first state of a store that Moi keeps itself, in `.moi/data/`.
     initial?: S
     // Own storage, such as a database. Moi calls `load` when the store is first
@@ -25,19 +26,13 @@ declare module 'moi/store' {
     dispose?: () => void | Promise<void>
     // The only things a browser can call. Each changes `state` in place, may
     // return a JSON value to the caller, and throws to refuse.
-    actions: Record<string, (state: S, input: never, ctx: StoreContext) => unknown>
+    actions: A & ThisType<A>
   }
 
   const state: unique symbol
   // A store whose state has the type S.
   export type Store<S> = { readonly [state]?: S }
 
-  type AnyServer = { actions: Record<string, unknown> }
-  type StateOf<Server> = Server extends {
-    actions: Record<string, (state: infer S, ...rest: never[]) => unknown>
-  }
-    ? S
-    : never
   // `name(state, input, ctx) => R` on the server is `name(input) => Promise<R>` here.
   type Action<F> = F extends (state: never, ...rest: infer Rest) => infer R
     ? Rest extends [infer Input, ...unknown[]]
@@ -50,13 +45,21 @@ declare module 'moi/store' {
       : (state: S, input: undefined, ctx: StoreContext) => void
     : never
 
-  // `server` is `import server from './name.server'`. `guesses` holds the
-  // optional browser versions of the actions: same names, sync, changing the
-  // state draft in place.
-  export function createStore<Server extends AnyServer>(
-    server: Server,
-    guesses?: { [K in keyof Server['actions']]?: GuessOf<StateOf<Server>, Server['actions'][K]> }
-  ): Store<StateOf<Server>> & { [K in keyof Server['actions']]: Action<Server['actions'][K]> }
+  type Guesses<S, A> = { [K in keyof A]?: GuessOf<S, A[K]> }
+
+  // The default export of a `<name>.server.ts` file: `export default defineStore({ … })`.
+  // The state type comes from `initial` or from what `load` returns.
+  // An applet imports the result and uses it as the store:
+  //   import todos from './todo.server'
+  //   todos.add({ text })            calls the server action
+  //   todos.optimistic({ add() {} }) optional browser versions of the actions:
+  //                                  same names, sync, changing the state draft in
+  //                                  place; shown until the server answers.
+  export function defineStore<S extends object, A extends Actions<S>>(
+    definition: StoreDefinition<S, A>
+  ): Store<S> & { [K in keyof A]: Action<A[K]> } & {
+    optimistic(guesses: Guesses<S, A> & ThisType<Guesses<S, A>>): void
+  }
 
   export type StoreView<T> =
     | { loaded: false; data: undefined; syncError?: string }
