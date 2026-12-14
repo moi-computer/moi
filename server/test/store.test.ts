@@ -16,7 +16,7 @@ import { getStoreReferencePath, handleStoreMessage } from '../applets/store'
 import { setEventServer, storeTopic } from '../events'
 
 const FIXTURES = join(import.meta.dir, '__fixtures__')
-const STORE = 'todo.store'
+const STORE = 'with-store'
 const TOPIC = storeTopic('ws1', STORE)
 
 // A window: its socket, the topics it subscribed to, and every message it got.
@@ -115,7 +115,7 @@ test('a refused call changes nothing and only the caller hears about it', async 
       type: 'store:result',
       store: STORE,
       callId: 'c4',
-      error: '"missing" is not an action of todo.store'
+      error: '"missing" is not an action of with-store'
     }
   ])
   expect(b.received).toHaveLength(1)
@@ -174,12 +174,12 @@ test('only store modules and their actions can be addressed', async () => {
   expect(a.received).toEqual([])
   // A name the wire format refuses is answered, so the window does not wait.
   const error = 'Invalid store or action name'
-  await a.say({ type: 'store:open', store: 'stateful' })
-  await a.say({ type: 'store:open', store: 'todo.v2.store' })
+  await a.say({ type: 'store:open', store: 'todo store' })
+  await a.say({ type: 'store:open', store: 'todo..store' })
   await a.say({ type: 'store:call', store: STORE, callId: 'bad', name: 'add-item' })
   expect(a.received.splice(0)).toEqual([
-    { type: 'store:snapshot', store: 'stateful', error },
-    { type: 'store:snapshot', store: 'todo.v2.store', error },
+    { type: 'store:snapshot', store: 'todo store', error },
+    { type: 'store:snapshot', store: 'todo..store', error },
     { type: 'store:result', store: STORE, callId: 'bad', error }
   ])
   // Storage hooks and inherited object keys are not actions.
@@ -187,12 +187,13 @@ test('only store modules and their actions can be addressed', async () => {
     await a.say({ type: 'store:call', store: STORE, callId: name, name, input: { items: [] } })
   }
   expect(a.received.map(message => 'error' in message && message.error)).toEqual([
-    '"save" is not an action of todo.store',
-    '"load" is not an action of todo.store',
-    '"constructor" is not an action of todo.store'
+    '"save" is not an action of with-store',
+    '"load" is not an action of with-store',
+    '"constructor" is not an action of with-store'
   ])
 
   expect(isStoreClientMessage({ type: 'store:open', store: 'views/todo.store' })).toBe(true)
+  expect(isStoreClientMessage({ type: 'store:open', store: 'views/todo' })).toBe(true)
   expect(isStoreClientMessage({ type: 'store:open', store: '../todo.store' })).toBe(false)
   expect(isStoreClientMessage({ type: 'store:call', store: STORE, name: 'add' })).toBe(false)
 })
@@ -207,6 +208,23 @@ test('a file that is not a store definition answers the open with an error', asy
       error: 'broken.store.server.ts must default-export a store: { actions: { … } }'
     }
   ])
+})
+
+test('a store with load and no save lets its actions write to the storage', async () => {
+  const a = openWindow()
+  const store = 'own-storage'
+  await a.say({ type: 'store:open', store })
+  expect(a.received.splice(0)).toMatchObject([{ rev: 0, state: { rows: ['first'] } }])
+  await a.say({ type: 'store:call', store, callId: 'o1', name: 'add', input: 'second' })
+  await a.say({ type: 'store:call', store, callId: 'o2', name: 'add', input: '' })
+  expect(a.received.splice(0)).toMatchObject([
+    { type: 'store:change', callId: 'o1', rev: 1 },
+    { type: 'store:result', callId: 'o1' },
+    { type: 'store:result', callId: 'o2', error: 'Text is empty' }
+  ])
+  // The refused call changed nothing.
+  await a.say({ type: 'store:open', store })
+  expect(a.received.at(-1)).toMatchObject({ rev: 1, state: { rows: ['first', 'second'] } })
 })
 
 test('a state that is not an object or an array answers the open with an error', async () => {

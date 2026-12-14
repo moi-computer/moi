@@ -1,6 +1,16 @@
-import { useAction, useStore, useStoreConnection } from 'moi/store'
+import { createStore, useAction, useStore, useStoreConnection } from 'moi/store'
 
-import { todos } from './todo.store'
+import server from './with-store.server'
+
+const todos = createStore(server, {
+  add(state, input, ctx) {
+    state.items.push({ id: ctx.callId, text: input.text, done: false })
+  },
+  setDone(state, input) {
+    const item = state.items.find(item => item.id === input.id)
+    if (item) item.done = input.done
+  }
+})
 
 export default function StoreFixture() {
   const { data: items, loaded } = useStore(todos, state => state.items)

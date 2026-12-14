@@ -71,7 +71,7 @@ export default function Members() {
   test('types a store from its server file', async () => {
     await Bun.write(join(workspaceRoot, '.moi', 'store.d.ts'), "declare module 'moi/store' {}\n")
     await Bun.write(
-      join(workspaceRoot, '.moi', 'views', 'todo.store.server.ts'),
+      join(workspaceRoot, '.moi', 'views', 'todo.server.ts'),
       `import type { StoreServer } from 'moi/store'
 export type TodoState = { items: { id: string; text: string }[] }
 export default {
@@ -89,20 +89,14 @@ export type Wrong = StoreServer<number>
 `
     )
     await Bun.write(
-      join(workspaceRoot, '.moi', 'views', 'todo.store.ts'),
-      `import { createStore } from 'moi/store'
-import server from './todo.store.server'
-export const todos = createStore(server, {
+      join(workspaceRoot, '.moi', 'views', 'todo.tsx'),
+      `import { createStore, useAction, useStore, useStoreConnection } from 'moi/store'
+import server from './todo.server'
+const todos = createStore(server, {
   add(state, input, ctx) { state.items.push({ id: ctx.callId, text: input.text }) },
   // @ts-expect-error Only the server's actions can have a guess.
   rename(state) { state.items = [] }
 })
-`
-    )
-    await Bun.write(
-      join(workspaceRoot, '.moi', 'views', 'todo.tsx'),
-      `import { useAction, useStore, useStoreConnection } from 'moi/store'
-import { todos } from './todo.store'
 export default function Todo() {
   const view = useStore(todos, state => state.items)
   const whole = useStore(todos)

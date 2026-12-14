@@ -6,7 +6,6 @@ import { appletId } from '@/client/features/applets/applet-cache'
 
 import { buildApplet } from '../applets/build-applet'
 import { extractViewConfig, extractWidgetConfig } from '../applets/config'
-import { scanSources } from '../applets/dependencies'
 
 const FIXTURES = join(import.meta.dir, '__fixtures__')
 
@@ -556,13 +555,18 @@ describe('moi resolveUrl module', () => {
     const result = await buildApplet(join(FIXTURES, 'with-store.tsx'), undefined, 'view')
     expect(result.js).toContain('function useStore')
     // Of the server file only the store's name reaches the browser.
-    expect(result.js).toContain('__store: "todo.store"')
-    expect(result.js).not.toContain('rpc("todo.store"')
+    expect(result.js).toContain('__store: "with-store"')
+    expect(result.js).not.toContain('rpc("with-store"')
     expect(result.js).not.toContain('Disk is full')
-    expect(result.serverModules.map(module => module.name)).toEqual(['todo.store'])
+    expect(result.serverModules).toEqual([{ name: 'with-store', exports: [] }])
     expect(result.js.match(/function __getBridge\(/g)).toHaveLength(1)
-    // The browser half of a store is not an applet of its own.
-    expect(await scanSources(FIXTURES)).not.toContain('todo.store')
+  })
+
+  test('a server file can hold a store and plain functions', async () => {
+    const result = await buildApplet(join(FIXTURES, 'with-store-and-fn.tsx'), undefined, 'view')
+    expect(result.js).toContain('__store: "with-store-and-fn"')
+    expect(result.js).toContain('rpc("with-store-and-fn", "countWords")')
+    expect(result.serverModules).toEqual([{ name: 'with-store-and-fn', exports: ['countWords'] }])
   })
 
   test('every bundle entry exports the bridge wiring, even without a moi import', async () => {
