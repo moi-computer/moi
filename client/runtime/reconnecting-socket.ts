@@ -1,3 +1,5 @@
+import { machine } from '@/client/features/machine/store'
+
 export type SocketListener = {
   open?: () => void
   message?: (message: { type?: unknown }) => void
@@ -7,17 +9,20 @@ export type SocketListener = {
 export type ReconnectingSocketOptions = {
   // Ping the server and drop a connection that has gone silent.
   ping?: boolean
+  // Remote workspaces run on their owner's machine, independently of ours.
+  isRemote?: () => boolean
   // Delay before reopening after a drop. It doubles on repeated drops, up to
   // ten seconds, and resets once a socket opens.
   baseDelayMs?: number
 }
 
 // The one WebSocket wrapper for the app, harness and workspace connections.
-// It stays open while anything holds it and reopens on its own after a drop.
+// Cloud Events has its own connection and supplies the wake signal.
 export class ReconnectingSocket {
   private readonly listeners = new Set<SocketListener>()
   private socket: WebSocket | undefined
   private holders = 0
+  private unsubscribeMachine?: () => void
   private attempts = 0
   private lastMessageAt = 0
   private retry: ReturnType<typeof setTimeout> | undefined
@@ -42,11 +47,22 @@ export class ReconnectingSocket {
 
   start(): () => void {
     let held = true
-    if (this.holders++ === 0) this.open()
+    if (this.holders++ === 0) {
+      this.unsubscribeMachine = machine.subscribe((next, prev) => {
+        if (this.options.isRemote?.()) return
+        if (next && next.status !== 'running') this.drop()
+        else if (prev && prev.status !== 'running') this.open()
+      })
+      this.open()
+    }
     return () => {
       if (!held) return
       held = false
-      if (--this.holders === 0) this.drop()
+      if (--this.holders === 0) {
+        this.unsubscribeMachine?.()
+        this.unsubscribeMachine = undefined
+        this.drop()
+      }
     }
   }
 
@@ -69,6 +85,9 @@ export class ReconnectingSocket {
 
   private open() {
     if (this.socket || !this.holders) return
+    // No snapshot in standalone Moi or before the first Cloud Events update.
+    const snapshot = machine.getSnapshot()
+    if (snapshot && snapshot.status !== 'running' && !this.options.isRemote?.()) return
     const socket = new WebSocket(this.url())
     this.socket = socket
     socket.onopen = () => {

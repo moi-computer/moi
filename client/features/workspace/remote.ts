@@ -33,6 +33,7 @@ export function getWorkspaceAddress(localId: string, client: QueryClient = appQu
 // The address is read on every connect: a remote workspace resolves to its owner.
 export function createWorkspaceSocket(workspaceId: string): ReconnectingSocket {
   return new ReconnectingSocket(() => wsUrl(`${getWorkspaceApiBase(workspaceId)}/events`), {
-    ping: true
+    ping: true,
+    isRemote: () => isRemoteWorkspace(workspaceId)
   })
 }

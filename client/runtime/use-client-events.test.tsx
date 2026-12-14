@@ -1,3 +1,5 @@
+import { machine as localMachine } from '@/client/features/machine/store'
+import { createWorkspaceSocket } from '@/client/features/workspace/remote'
 import { useWorkspaceSocket } from '@/client/features/workspace/use-workspace-socket'
 import { seedWorkspaceInfo } from '@/client/features/workspace/workspace-test-utils'
 import { workspaceKeys } from '@/client/api/workspace-keys'
@@ -222,6 +224,71 @@ test('a dropped socket reopens on its own and delivers events again', async () =
   })
   expect(received).toEqual(['app:connected', 'app:connected', 'workspace-config:changed'])
   client.close()
+})
+
+test('sleep cancels pending retries and wake reconnects only held local sockets', async () => {
+  installDom()
+  seedWorkspaceInfo('local-board')
+  seedWorkspaceInfo('remote-board', { user_id: 'alice', workspace_id: 'board' })
+  const app = new AppEventsClient(undefined, { reconnectBaseDelayMs: 1 })
+  const local = createWorkspaceSocket('local-board')
+  const remote = createWorkspaceSocket('remote-board')
+  const sockets = FakeWebSocket.instances
+  let revision = localMachine.getSnapshot()?.revision ?? 0
+  localMachine.set({ status: 'running', revision: ++revision })
+  app.connect()
+  const release = local.start()
+  const releaseSecond = local.start()
+  const releaseRemote = remote.start()
+  try {
+    expect(sockets).toHaveLength(3)
+    for (const socket of sockets) socket.open()
+    sockets[0]!.close()
+    localMachine.set({ status: 'stopping', revision: ++revision })
+    expect(sockets[1]!.closed).toBe(true)
+    expect(sockets[2]!.closed).toBe(false)
+    localMachine.set({ status: 'hibernated', revision: ++revision })
+    local.reconnect()
+    await Bun.sleep(20)
+    expect(sockets).toHaveLength(3)
+    app.close()
+    release()
+    localMachine.set({ status: 'provisioning', revision: ++revision })
+    localMachine.set({ status: 'running', revision: revision - 1 })
+    expect(sockets).toHaveLength(3)
+    localMachine.set({ status: 'running', revision: ++revision })
+    localMachine.set({ status: 'running', revision: ++revision })
+    expect(sockets).toHaveLength(4)
+    expect(sockets[3]!.url).toEndWith('/api/workspaces/local-board/events')
+    expect(sockets[2]!.closed).toBe(false)
+  } finally {
+    app.close()
+    release()
+    releaseSecond()
+    releaseRemote()
+    localMachine.set({ status: 'running', revision: ++revision })
+    queryClient.clear()
+  }
+})
+
+test('an app mounted during sleep waits for running and resumes its event stream', () => {
+  installDom()
+  const app = new AppEventsClient()
+  const sockets = FakeWebSocket.instances
+  let revision = localMachine.getSnapshot()?.revision ?? 0
+  localMachine.set({ status: 'stopped', revision: ++revision })
+  try {
+    app.connect()
+    app.syncRemoteWorkspaces()
+    expect(sockets).toHaveLength(0)
+    localMachine.set({ status: 'running', revision: ++revision })
+    expect(sockets).toHaveLength(1)
+    sockets[0]!.open()
+    expect(sockets[0]!.sent).toContain(JSON.stringify({ type: 'remote-workspaces:updated' }))
+  } finally {
+    app.close()
+    localMachine.set({ status: 'running', revision: ++revision })
+  }
 })
 
 test('scoped listeners isolate workspaces and share app connection events', async () => {
