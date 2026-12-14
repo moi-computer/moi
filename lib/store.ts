@@ -26,7 +26,7 @@ export type StoreServerMessage =
 export type StoreCallReply = { epoch: string; rev: number; patches: Patch[]; result?: JsonValue }
 
 // A store is named by the key of its server module, e.g. `views/todo`.
-export function isStoreKey(value: unknown): value is string {
+export function isModuleKey(value: unknown): value is string {
   return typeof value === 'string' && /^[A-Za-z0-9_$-]+(?:[./][A-Za-z0-9_$-]+)*$/.test(value)
 }
 
@@ -37,7 +37,7 @@ function isActionName(value: unknown): value is string {
 export function isStoreClientMessage(value: unknown): value is StoreClientMessage {
   if (typeof value !== 'object' || value === null) return false
   const message = value as { type?: unknown; store?: unknown; callId?: unknown; name?: unknown }
-  if (!isStoreKey(message.store)) return false
+  if (!isModuleKey(message.store)) return false
   if (message.type === 'store:open') return true
   return (
     message.type === 'store:call' &&

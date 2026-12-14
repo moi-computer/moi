@@ -5,7 +5,7 @@ import { createDraft, enablePatches, finishDraft, type Patch } from 'immer'
 import { rename } from 'node:fs/promises'
 import { join, resolve, sep } from 'path'
 
-import { isStoreKey, type StoreCallReply, type StoreSnapshot } from '../../lib/store'
+import { isModuleKey, type StoreCallReply, type StoreSnapshot } from '../../lib/store'
 
 enablePatches()
 
@@ -151,7 +151,7 @@ function openStore(name: string): Promise<Store> {
 
 // Without `name`: the current snapshot. With `name`: run that action.
 async function storeRequest(raw: StoreMessage): Promise<StoreSnapshot | StoreCallReply> {
-  if (!isStoreKey(raw.module)) throw new Error(`"${raw.module}" is not a store`)
+  if (!isModuleKey(raw.module)) throw new Error(`"${raw.module}" is not a store`)
   const store = await openStore(raw.module)
   const run = store.queue.then(async () => {
     const { epoch, definition } = store

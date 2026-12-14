@@ -8,7 +8,7 @@ import { StoreClient, StoreHub, type Guess } from './store-client'
 type Todo = { id: string; text: string }
 type State = { items: Todo[]; title: string }
 
-const STORE = 'views/todo.store'
+const STORE = 'views/todo'
 const addGuess = ((state: State, input: { text: string }, ctx: { callId: string }) => {
   state.items.push({ id: ctx.callId, text: input.text })
 }) as unknown as Guess
@@ -185,18 +185,18 @@ test('opening a store again asks the server again', () => {
   hub.attach(socket)
   const deliver = (message: StoreServerMessage) => listener?.message?.(message)
 
-  const client = hub.open('todo.store')
-  deliver({ type: 'store:snapshot', store: 'todo.store', error: 'Broken file' })
+  const client = hub.open('todo')
+  deliver({ type: 'store:snapshot', store: 'todo', error: 'Broken file' })
   expect(client.getView().syncError).toBe('Broken file')
 
-  expect(hub.open('todo.store')).toBe(client)
+  expect(hub.open('todo')).toBe(client)
   expect(sent).toEqual([
-    { type: 'store:open', store: 'todo.store' },
-    { type: 'store:open', store: 'todo.store' }
+    { type: 'store:open', store: 'todo' },
+    { type: 'store:open', store: 'todo' }
   ])
   deliver({
     type: 'store:snapshot',
-    store: 'todo.store',
+    store: 'todo',
     epoch: 'e1',
     rev: 0,
     state: {}

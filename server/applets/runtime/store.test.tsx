@@ -9,9 +9,9 @@ import { __attachBridge } from './moi'
 import { createStore, useStore, useStoreConnection } from './store'
 
 type State = { items: string[] }
-const STORE = 'views/todo.store'
+const STORE = 'views/todo'
 
-// What the build plugin makes of `import server from './todo.store.server'`.
+// What the build plugin makes of `import server from './todo.server'`.
 const server = { __store: STORE }
 
 // A hub on a socket that is open and records what the browser sends.

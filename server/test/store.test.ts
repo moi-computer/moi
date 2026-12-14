@@ -175,11 +175,11 @@ test('only store modules and their actions can be addressed', async () => {
   // A name the wire format refuses is answered, so the window does not wait.
   const error = 'Invalid store or action name'
   await a.say({ type: 'store:open', store: 'todo store' })
-  await a.say({ type: 'store:open', store: 'todo..store' })
+  await a.say({ type: 'store:open', store: 'todo..server' })
   await a.say({ type: 'store:call', store: STORE, callId: 'bad', name: 'add-item' })
   expect(a.received.splice(0)).toEqual([
     { type: 'store:snapshot', store: 'todo store', error },
-    { type: 'store:snapshot', store: 'todo..store', error },
+    { type: 'store:snapshot', store: 'todo..server', error },
     { type: 'store:result', store: STORE, callId: 'bad', error }
   ])
   // Storage hooks and inherited object keys are not actions.
@@ -192,20 +192,20 @@ test('only store modules and their actions can be addressed', async () => {
     '"constructor" is not an action of with-store'
   ])
 
-  expect(isStoreClientMessage({ type: 'store:open', store: 'views/todo.store' })).toBe(true)
+  expect(isStoreClientMessage({ type: 'store:open', store: 'views/todo.v2' })).toBe(true)
   expect(isStoreClientMessage({ type: 'store:open', store: 'views/todo' })).toBe(true)
-  expect(isStoreClientMessage({ type: 'store:open', store: '../todo.store' })).toBe(false)
+  expect(isStoreClientMessage({ type: 'store:open', store: '../todo' })).toBe(false)
   expect(isStoreClientMessage({ type: 'store:call', store: STORE, name: 'add' })).toBe(false)
 })
 
 test('a file that is not a store definition answers the open with an error', async () => {
   const a = openWindow()
-  await a.say({ type: 'store:open', store: 'broken.store' })
+  await a.say({ type: 'store:open', store: 'broken-store' })
   expect(a.received).toEqual([
     {
       type: 'store:snapshot',
-      store: 'broken.store',
-      error: 'broken.store.server.ts must default-export a store: { actions: { … } }'
+      store: 'broken-store',
+      error: 'broken-store.server.ts must default-export a store: { actions: { … } }'
     }
   ])
 })
@@ -229,33 +229,33 @@ test('a store with load and no save lets its actions write to the storage', asyn
 
 test('a state that is not an object or an array answers the open with an error', async () => {
   const a = openWindow()
-  await a.say({ type: 'store:open', store: 'number.store' })
+  await a.say({ type: 'store:open', store: 'number-store' })
   expect(a.received).toEqual([
     {
       type: 'store:snapshot',
-      store: 'number.store',
-      error: 'number.store.server.ts: the state must be an object or an array'
+      store: 'number-store',
+      error: 'number-store.server.ts: the state must be an object or an array'
     }
   ])
 })
 
 test('a store without load and save is kept by Moi in a data file', async () => {
-  const file = join(FIXTURES, 'data', 'counter.store.json')
+  const file = join(FIXTURES, 'data', 'counter-store.json')
   await rm(file, { force: true })
   try {
     const a = openWindow()
-    await a.say({ type: 'store:open', store: 'counter.store' })
+    await a.say({ type: 'store:open', store: 'counter-store' })
     expect(a.received[0]).toMatchObject({ rev: 0, state: { count: 0 } })
-    await a.say({ type: 'store:call', store: 'counter.store', callId: 'n1', name: 'add', input: 2 })
+    await a.say({ type: 'store:call', store: 'counter-store', callId: 'n1', name: 'add', input: 2 })
     expect(await Bun.file(file).json()).toEqual({ count: 2 })
 
     // A new worker starts from the file, not from `initial`.
     restartWorker(FIXTURES)
-    await a.say({ type: 'store:open', store: 'counter.store' })
+    await a.say({ type: 'store:open', store: 'counter-store' })
     expect(a.received.at(-1)).toMatchObject({ rev: 0, state: { count: 2 } })
 
     // One action can call another with `this`.
-    const twice = { type: 'store:call', store: 'counter.store', callId: 'n2', name: 'addTwice' }
+    const twice = { type: 'store:call', store: 'counter-store', callId: 'n2', name: 'addTwice' }
     await a.say({ ...twice, input: 1 })
     expect(await Bun.file(file).json()).toEqual({ count: 4 })
   } finally {
@@ -269,16 +269,16 @@ test('an action running when server code changes is saved before the new worker 
   await rm(join(FIXTURES, 'data'), { recursive: true, force: true })
   try {
     const a = openWindow()
-    await a.say({ type: 'store:open', store: 'counter.store' })
-    const call = { type: 'store:call', store: 'counter.store', callId: 's1', name: 'addSlowly' }
+    await a.say({ type: 'store:open', store: 'counter-store' })
+    const call = { type: 'store:call', store: 'counter-store', callId: 's1', name: 'addSlowly' }
     const calling = a.say({ ...call, input: 3 })
     const worker = () => getWorkersDebugSnapshot().find(slot => slot.workspacePath === FIXTURES)
     while (worker()?.pending !== 1) await Bun.sleep(1)
-    reloadModules(['counter.store'], FIXTURES)
+    reloadModules(['counter-store'], FIXTURES)
     await calling
-    expect(a.received.at(-1)).toMatchObject({ error: 'Server code changed (counter.store)' })
+    expect(a.received.at(-1)).toMatchObject({ error: 'Server code changed (counter-store)' })
 
-    await a.say({ type: 'store:open', store: 'counter.store' })
+    await a.say({ type: 'store:open', store: 'counter-store' })
     expect(a.received.at(-1)).toMatchObject({ rev: 0, state: { count: 3 } })
   } finally {
     restartWorker(FIXTURES)
