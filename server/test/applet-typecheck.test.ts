@@ -75,7 +75,7 @@ export default function Members() {
       `import { defineStore } from 'moi/store'
 export type TodoState = { items: { id: string; text: string }[] }
 export default defineStore({
-  initial: { items: [] } as TodoState,
+  load: (): TodoState => ({ items: [] }),
   actions: {
     add(state, input: { text: string }, ctx) {
       state.items.push({ id: ctx.callId, text: input.text })
@@ -85,7 +85,7 @@ export default defineStore({
   }
 })
 // @ts-expect-error The state must be an object or an array.
-export const wrong = defineStore({ initial: 5, actions: {} })
+export const wrong = defineStore({ load: () => 5, actions: {} })
 `
     )
     await Bun.write(
@@ -111,7 +111,7 @@ export default function Todo() {
   // @ts-expect-error The input must match the server action.
   void todos.add({ title: 'Milk' })
   // @ts-expect-error Storage hooks are not actions.
-  void todos.save()
+  void todos.load()
   void count; void viaHook; void cleared
   return view.data.length + whole.data.items.length + (open ? 1 : 0)
 }

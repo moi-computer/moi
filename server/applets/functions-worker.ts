@@ -2,7 +2,6 @@
 // Spawned by the main process with IPC. Receives call/reload messages.
 import { parse, stringify } from 'devalue'
 import { createDraft, enablePatches, finishDraft, type Patch } from 'immer'
-import { rename } from 'node:fs/promises'
 import { join, resolve, sep } from 'path'
 
 import { isModuleKey, type StoreCallReply, type StoreSnapshot } from '../../lib/store'
@@ -88,9 +87,7 @@ async function evictModule(name: string) {
 // Remote stores (docs/remote-store.md). The real state of every store lives
 // here, in this worker's memory, next to the module that defines it.
 type StoreDefinition = {
-  initial?: unknown
-  load?: () => unknown
-  save?: (state: unknown, patches: Patch[]) => unknown
+  load: () => unknown
   dispose?: () => unknown
   actions: Record<string, unknown>
 }
@@ -115,38 +112,10 @@ function storeDefinition(name: string, mod: Record<string, unknown>): StoreDefin
   if (Object.hasOwn(definition.actions, 'optimistic')) {
     throw new Error(`${name}.server.ts: "optimistic" is a reserved name, not an action`)
   }
-  if (definition.save !== undefined && definition.load === undefined) {
-    throw new Error(`${name}.server.ts defines save without load`)
+  if (typeof definition.load !== 'function') {
+    throw new Error(`${name}.server.ts must define load`)
   }
   return definition as StoreDefinition
-}
-
-// Where Moi keeps the state of a store that defines no load.
-const storeFile = (name: string) => join(MEI_DIR, 'data', `${name}.json`)
-
-async function loadStore(name: string, definition: StoreDefinition): Promise<unknown> {
-  if (definition.load) return definition.load()
-  const file = Bun.file(storeFile(name))
-  if (await file.exists()) return file.json()
-  if (definition.initial === undefined) {
-    throw new Error(`${name}.server.ts must define initial or load`)
-  }
-  return definition.initial
-}
-
-async function saveStore(
-  name: string,
-  definition: StoreDefinition,
-  state: unknown,
-  patches: Patch[]
-) {
-  if (definition.save) return definition.save(state, patches)
-  // Own storage without `save`: the actions wrote to it themselves.
-  if (definition.load) return
-  // Write beside the file and swap, so a crash never leaves half a file.
-  const path = storeFile(name)
-  await Bun.write(`${path}.tmp`, JSON.stringify(state, null, 2))
-  await rename(`${path}.tmp`, path)
 }
 
 function openStore(name: string): Promise<Store> {
@@ -154,7 +123,7 @@ function openStore(name: string): Promise<Store> {
   if (existing) return existing
   const opening = (async (): Promise<Store> => {
     const definition = storeDefinition(name, await loadModule(name))
-    const state = await loadStore(name, definition)
+    const state = await definition.load()
     if (typeof state !== 'object' || state === null) {
       throw new Error(`${name}.server.ts: the state must be an object or an array`)
     }
@@ -196,8 +165,7 @@ async function storeRequest(raw: StoreMessage): Promise<StoreSnapshot | StoreCal
       patches = made
     })
     if (patches.length > 0) {
-      // Storage first: if saving throws, memory keeps the old state too.
-      await saveStore(raw.module, definition, next, patches)
+      // The action already wrote the change to its storage.
       store.state = next
       store.rev++
     }
@@ -235,7 +203,7 @@ process.on('message', async (raw: IncomingMessage) => {
   // every cached module's `dispose()` first so a hard kill doesn't strand a db
   // handle or timer; the parent hard-kills us if we take too long.
   if (raw.type === 'shutdown') {
-    // Let store actions that already started finish and save first.
+    // Let store actions that already started finish their writes first.
     for (const opening of stores.values()) await opening.then(store => store.queue).catch(() => {})
     for (const name of [...moduleCache.keys()]) {
       await evictModule(name)

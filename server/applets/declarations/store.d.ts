@@ -3,26 +3,14 @@ declare module 'moi/store' {
   // The same value in the browser guess and in the server action of one call.
   export type StoreContext = { callId: string }
 
-  // One step of a change, as Immer reports it.
-  export type StorePatch = {
-    op: 'add' | 'replace' | 'remove'
-    path: (string | number)[]
-    value?: unknown
-  }
-
   type Actions<S> = Record<string, (state: S, input: never, ctx: StoreContext) => unknown>
 
   // What a `<name>.server.ts` file gives to `defineStore`.
   export type StoreDefinition<S, A> = {
-    // The first state of a store that Moi keeps itself, in `.moi/data/`.
-    initial?: S
-    // Own storage, such as a database. Moi calls `load` when the store is first
-    // needed. With `load`, each action writes its own change to the storage and
-    // then makes the same change to `state`.
-    load?: () => S | Promise<S>
-    // Optional, only with `load`: instead of writing in the actions, write the
-    // state here. Moi calls it after every action that changed the state.
-    save?: (state: S, patches: StorePatch[]) => void | Promise<void>
+    // Reads the state from the store's storage, such as a database or a JSON
+    // file. Moi calls it when the store is first needed. Each action writes its
+    // own change to the storage and then makes the same change to `state`.
+    load: () => S | Promise<S>
     dispose?: () => void | Promise<void>
     // The only things a browser can call. Each changes `state` in place, may
     // return a JSON value to the caller, and throws to refuse.
@@ -48,7 +36,7 @@ declare module 'moi/store' {
   type Guesses<S, A> = { [K in keyof A]?: GuessOf<S, A[K]> }
 
   // The default export of a `<name>.server.ts` file: `export default defineStore({ … })`.
-  // The state type comes from `initial` or from what `load` returns.
+  // The state type comes from what `load` returns.
   // An applet imports the result and uses it as the store:
   //   import todos from './todo.server'
   //   todos.add({ text })            calls the server action

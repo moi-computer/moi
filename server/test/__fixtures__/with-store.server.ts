@@ -3,16 +3,11 @@ import { defineStore } from 'moi/store'
 type Todo = { id: string; text: string; done: boolean }
 type TodoState = { items: Todo[] }
 
-// Stands in for a file or database: survives only inside one worker process.
-let saved: TodoState = { items: [] }
 let nextId = 1
 
 export default defineStore({
-  load: () => saved,
-  save(state) {
-    if (state.items.some(item => item.text === 'unsavable')) throw new Error('Disk is full')
-    saved = state
-  },
+  // Nothing is stored: the state lives only inside one worker process.
+  load: (): TodoState => ({ items: [] }),
   actions: {
     add(state, input: { text: string }, ctx) {
       if (!input.text) throw new Error('Text is empty')

@@ -10,7 +10,7 @@ the server.
 - All traffic goes through the workspace WebSocket. No HTTP for actions or snapshots.
 - Action code is written twice, by hand: once for the server, once for the browser (the
   guess). Nothing is cut out of the server code by a compiler.
-- The server owns loading and saving. A browser can only read the state and call actions.
+- The server owns the storage. A browser can only read the state and call actions.
 - It rides on the socket and the code layout that collab already uses.
 
 ## What an applet author writes
@@ -31,10 +31,11 @@ import { defineStore } from 'moi/store'
 export type TodoState = { items: { id: string; text: string; done: boolean }[] }
 
 export default defineStore({
-  initial: { items: [] } as TodoState,
+  load: (): TodoState => ({ items: readRows() }),
   actions: {
     add(state, input: { text: string }) {
       const id = crypto.randomUUID() // made on the server only
+      insertRow(id, input.text)
       state.items.push({ id, text: input.text, done: false })
       return id
     }
@@ -55,17 +56,12 @@ todos.optimistic({
 | Key       | Meaning                                                                      |
 | --------- | ---------------------------------------------------------------------------- |
 | `actions` | The only things a browser can call: `(state, input, ctx)`, changing a draft. |
-| `initial` | First state of a store that Moi keeps itself in `.moi/data/<store>.json`.    |
-| `load`    | Own storage: read the state. Moi calls it when the store is first needed.    |
-| `save`    | Optional with `load`: `save(state, patches)`, called after every change.     |
+| `load`    | Required. Reads the state from the store's storage when first needed.        |
 | `dispose` | Runs before the worker reloads the code.                                     |
 
-- With `load`, the actions write to the storage themselves: check the input, write, then
-  make the same change to `state`. `save` is the other way to do it and is not in the
-  author guide: one place that writes the state after every change.
-- Without `load`, Moi reads and
-  writes the JSON file itself and starts from `initial`.
-- With `initial`, an action only changes `state` and never writes to storage.
+- Moi stores nothing itself. The store has its own storage, such as a database or a JSON
+  file: `load` reads it, and the actions write to it themselves: check the input, write,
+  then make the same change to `state`.
 - `input` is one JSON value from the caller. `ctx.callId` is the same string in the guess
   and in the server action of one call. `input` and `ctx` can be left out.
 - The server action may return a JSON value; the caller's promise resolves with it. It
@@ -146,9 +142,9 @@ Example: window A calls `todos.add({ text: 'Milk' })`.
 3. The Moi server passes the call to the workspace's functions worker.
 4. The worker runs calls of one store one at a time. It runs the server action on a draft
    of the real state and gets the patches.
-5. If there are patches: the worker saves the new state (the JSON file, or the store's
-   `save` if it has one; a store with only `load` already wrote in the action), then keeps
-   it and raises `rev` by one. If the action or the save throws, nothing is kept in memory.
+5. If there are patches: the worker keeps the new state and raises `rev` by one. The
+   action already wrote the change to its storage. If the action throws, nothing is kept
+   in memory.
 6. The Moi server publishes `store:change` (with `callId`) to every window that opened the
    store, window A too. Then it sends `store:result` to window A only.
 7. Each window applies the patches to its confirmed state. Window A sees its own `callId`
@@ -206,7 +202,7 @@ host: client/features/store           web.ts, 'workspace' channel
   uses the workspace socket  <------>  server/applets/store.ts  <-->  store part of
                                          relay + pub/sub topic  IPC   functions-worker.ts
                                                                         state, rev, queue,
-                                                                        load / save / actions
+                                                                        load / actions
 ```
 
 The server side is a relay: it checks the message shape, calls the worker, publishes the
@@ -222,7 +218,7 @@ bundle is rebuilt and reloaded anyway, which opens the store again.
 ### Files
 
 - `lib/store.ts`: New. Message types and one guard for client messages.
-- `server/applets/functions-worker.ts`: New `store` message: load, queue, run with Immer, save.
+- `server/applets/functions-worker.ts`: New `store` message: load, queue, run with Immer.
 - `server/applets/functions.ts`: `callStore()`, reuses `callInSlot` with the new message.
 - `server/applets/store.ts`: New. Relay between socket and worker.
 - `server/web.ts`: One branch in the `workspace` channel.
@@ -261,14 +257,14 @@ both directions. If it filters by type, it needs the `store:` prefix added.
 - A call that waits longer than 30 seconds rejects in the window (the worker call timeout).
   If the action finishes later, the worker keeps its change but no `store:change` is sent.
   Windows catch up on the next change: its `rev` does not fit, so they ask for a snapshot.
-- An action of a store with `load` writes to storage itself. It must do so after all checks and before it changes `state`, so a refused call leaves no trace.
+- An action writes to storage itself. It must do so after all checks and before it changes `state`, so a refused call leaves no trace.
 - Return plain values from a action, not parts of `state` (a draft is not valid after the call).
 - `moi call-server-fn` does not call store actions.
 
 ## Decisions
 
 - One default-exported definition per store on the server; storage hooks are not exports.
-- Storage: Moi's JSON file by default, or the store's own `load` with actions that write.
+- Storage: always the store's own. `load` reads it and the actions write to it. Moi keeps no state file, and there is no `save` hook.
 - Actions take one `input` value plus an optional `ctx`.
 - Store files live next to the view or widget.
 - Immer makes and applies the patches.

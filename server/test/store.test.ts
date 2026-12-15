@@ -99,18 +99,10 @@ test('a refused call changes nothing and only the caller hears about it', async 
   const before = a.received[0]
 
   await a.say({ type: 'store:call', store: STORE, callId: 'c2', name: 'add', input: { text: '' } })
-  await a.say({
-    type: 'store:call',
-    store: STORE,
-    callId: 'c3',
-    name: 'add',
-    input: { text: 'unsavable' }
-  })
   await a.say({ type: 'store:call', store: STORE, callId: 'c4', name: 'missing' })
 
   expect(a.received.slice(1)).toEqual([
     { type: 'store:result', store: STORE, callId: 'c2', error: 'Text is empty' },
-    { type: 'store:result', store: STORE, callId: 'c3', error: 'Disk is full' },
     {
       type: 'store:result',
       store: STORE,
@@ -183,11 +175,10 @@ test('only store modules and their actions can be addressed', async () => {
     { type: 'store:result', store: STORE, callId: 'bad', error }
   ])
   // Storage hooks and inherited object keys are not actions.
-  for (const name of ['save', 'load', 'constructor']) {
+  for (const name of ['load', 'constructor']) {
     await a.say({ type: 'store:call', store: STORE, callId: name, name, input: { items: [] } })
   }
   expect(a.received.map(message => 'error' in message && message.error)).toEqual([
-    '"save" is not an action of with-store',
     '"load" is not an action of with-store',
     '"constructor" is not an action of with-store'
   ])
@@ -208,9 +199,15 @@ test('a file that is not a store definition answers the open with an error', asy
       error: 'broken-store.server.ts must default-export a store: defineStore({ actions: { … } })'
     }
   ])
+  await a.say({ type: 'store:open', store: 'no-load-store' })
+  expect(a.received.at(-1)).toEqual({
+    type: 'store:snapshot',
+    store: 'no-load-store',
+    error: 'no-load-store.server.ts must define load'
+  })
 })
 
-test('a store with load and no save lets its actions write to the storage', async () => {
+test('the actions of a store write to its storage themselves', async () => {
   const a = openWindow()
   const store = 'own-storage'
   await a.say({ type: 'store:open', store })
@@ -239,7 +236,7 @@ test('a state that is not an object or an array answers the open with an error',
   ])
 })
 
-test('a store without load and save is kept by Moi in a data file', async () => {
+test('a new worker loads the state from the storage of the store', async () => {
   const file = join(FIXTURES, 'data', 'counter-store.json')
   await rm(file, { force: true })
   try {
@@ -249,7 +246,6 @@ test('a store without load and save is kept by Moi in a data file', async () => 
     await a.say({ type: 'store:call', store: 'counter-store', callId: 'n1', name: 'add', input: 2 })
     expect(await Bun.file(file).json()).toEqual({ count: 2 })
 
-    // A new worker starts from the file, not from `initial`.
     restartWorker(FIXTURES)
     await a.say({ type: 'store:open', store: 'counter-store' })
     expect(a.received.at(-1)).toMatchObject({ rev: 0, state: { count: 2 } })
@@ -263,8 +259,8 @@ test('a store without load and save is kept by Moi in a data file', async () => 
   }
 })
 
-test('an action running when server code changes is saved before the new worker loads', async () => {
-  // Start from `initial`: no worker with the store in memory, no data file.
+test('an action running when server code changes writes before the new worker loads', async () => {
+  // Start empty: no worker with the store in memory, no data file.
   restartWorker(FIXTURES)
   await rm(join(FIXTURES, 'data'), { recursive: true, force: true })
   try {

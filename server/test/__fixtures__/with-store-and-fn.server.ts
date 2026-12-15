@@ -6,7 +6,7 @@ export async function countWords(text: string) {
 }
 
 export default defineStore({
-  initial: { notes: [] as string[] },
+  load: () => ({ notes: [] as string[] }),
   actions: {
     add(state, input: string) {
       state.notes.push(input)

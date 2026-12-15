@@ -25,82 +25,24 @@ A store is one server file next to the view or widget that uses it. The applet i
 
 ## Server file
 
-The server file default-exports one `defineStore(...)`: the whole store.
+The server file default-exports one `defineStore(...)`: the whole store. The store keeps
+its data in its own storage. Use a database:
 
 ```ts
 // .moi/views/todo.server.ts
+import { Database } from 'bun:sqlite'
+import { mkdirSync } from 'node:fs'
 import { defineStore } from 'moi/store'
 
 export type Todo = { id: string; text: string; done: boolean }
 export type TodoState = { items: Todo[] }
 
-export default defineStore({
-  // The state before anything was saved.
-  initial: { items: [] } as TodoState,
-
-  // Everything a browser can do to the state.
-  actions: {
-    add(state, input: { text: string }) {
-      const text = input.text.trim()
-      if (!text) throw new Error('Text is empty')
-      const id = crypto.randomUUID()
-      state.items.push({ id, text, done: false })
-      return id
-    },
-    setDone(state, input: { id: string; done: boolean }) {
-      const item = state.items.find(item => item.id === input.id)
-      if (!item) throw new Error('Task not found')
-      item.done = input.done
-    },
-    remove(state, input: { id: string }) {
-      state.items = state.items.filter(item => item.id !== input.id)
-    }
-  }
-})
-```
-
-Moi does the rest. It loads the state when the first window asks for it, runs actions one
-at a time, writes the state to a file after every action that changed it, and sends the
-change to every window.
-
-### Actions
-
-- An action is `(state, input, ctx)`. Change `state` in place. `input` is one JSON value
-  from the caller; give it a type. Leave out `input` or `ctx` when they are not needed.
-  `state` and `ctx` are typed by `defineStore`. The state type comes from `initial` or from
-  what `load` returns, so give one of them the type: `initial: { items: [] } as TodoState`
-  or `load(): TodoState`.
-- Throw to refuse. Nothing changes and the caller gets the message. Check `input` at the
-  top; it comes from a browser.
-- The returned value goes to the caller. Return plain values such as an ID, not parts of
-  `state`.
-- With `initial`, an action only changes `state`; Moi writes the file. With a database,
-  the action writes its own rows too. See Storage.
-- An action may be `async`, but keep it short: actions of one store run one at a time.
-  Do slow work before the call.
-- One action is one change: `rename({ id, text })`, not `saveItem(item)`. A whole-object
-  save writes old values over another person's change.
-- The state is an object or an array. Keep it plain JSON: no `Date`, `Map`, `Set`, or class instances.
-- Put helpers in plain functions in the same file. Only the keys of `actions` can be
-  called from a browser.
-
-### Storage
-
-With `initial`, Moi keeps the state in `.moi/data/<store>.json` (for the example:
-`.moi/data/views/todo.json`). Use this unless there is a reason not to.
-
-To keep the state in a database, define `load` instead of `initial`, and let every action
-write its own change:
-
-```ts
-import { Database } from 'bun:sqlite'
-import { defineStore } from 'moi/store'
-
+mkdirSync('.moi/data', { recursive: true })
 const db = new Database('.moi/data/todo.sqlite')
 db.run('CREATE TABLE IF NOT EXISTS todos (id TEXT PRIMARY KEY, text TEXT, done INTEGER)')
 
 export default defineStore({
-  // Runs once, when the store is first needed.
+  // Reads the state from the storage. Runs once, when the store is first needed.
   load(): TodoState {
     const rows = db.query('SELECT id, text, done FROM todos ORDER BY rowid').all() as {
       id: string
@@ -112,6 +54,8 @@ export default defineStore({
   dispose() {
     db.close()
   },
+
+  // Everything a browser can do to the state.
   actions: {
     add(state, input: { text: string }) {
       // 1. Check.
@@ -138,15 +82,64 @@ export default defineStore({
 })
 ```
 
-- Keep the order in every action: check, write to the database, change `state`. A throw
+Moi does the rest. It calls `load` when the first window asks for the state, runs actions
+one at a time, and sends every change to every window.
+
+### Actions
+
+- An action is `(state, input, ctx)`. Change `state` in place. `input` is one JSON value
+  from the caller; give it a type. Leave out `input` or `ctx` when they are not needed.
+  `state` and `ctx` are typed by `defineStore`. The state type comes from what `load`
+  returns, so give it the type: `load(): TodoState`.
+- Throw to refuse. Nothing changes and the caller gets the message. Check `input` at the
+  top; it comes from a browser.
+- The returned value goes to the caller. Return plain values such as an ID, not parts of
+  `state`.
+- An action may be `async`, but keep it short: actions of one store run one at a time.
+  Do slow work before the call.
+- One action is one change: `rename({ id, text })`, not `saveItem(item)`. A whole-object
+  save writes old values over another person's change.
+- The state is an object or an array. Keep it plain JSON: no `Date`, `Map`, `Set`, or class instances.
+- Put helpers in plain functions in the same file. Only the keys of `actions` can be
+  called from a browser.
+
+### Storage
+
+- `load` is required. Moi stores nothing itself: the store reads and writes its own storage.
+- Keep the order in every action: check, write to the storage, change `state`. A throw
   before the write refuses the action and leaves no trace. Nothing may throw after the
-  write: the database would have a change that the windows do not show.
-- `state` is what the windows see. The database is what survives a restart. Each action
+  write: the storage would have a change that the windows do not show.
+- `state` is what the windows see. The storage is what survives a restart. Each action
   must make the same change to both; a change to only one of them is a bug.
 - An action that writes several rows wraps them in one transaction.
-- Moi calls `load` once, when the store is first needed. Nothing else reads the database.
+- Moi calls `load` once, when the store is first needed. Nothing else reads the storage.
 - IDs must come from storage: `load` must return the same IDs after a restart.
 - `dispose` runs before the server code is reloaded. Close database handles there.
+
+A small store can use a JSON file in place of a database. Every action then writes the
+whole next state before it changes `state`:
+
+```ts
+const file = '.moi/data/todo.json'
+const write = (next: TodoState) => Bun.write(file, JSON.stringify(next, null, 2))
+
+export default defineStore({
+  async load(): Promise<TodoState> {
+    const saved = Bun.file(file)
+    return (await saved.exists()) ? await saved.json() : { items: [] }
+  },
+  actions: {
+    async add(state, input: { text: string }) {
+      const text = input.text.trim()
+      if (!text) throw new Error('Text is empty')
+      const item = { id: crypto.randomUUID(), text, done: false }
+      await write({ items: [...state.items, item] })
+      state.items.push(item)
+      return item.id
+    }
+  }
+})
+```
 
 ## Using the store in an applet
 

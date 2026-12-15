@@ -1,6 +1,6 @@
 import { defineStore } from 'moi/store'
 
-// Stands in for a database table. The actions write to it themselves; there is no save.
+// Stands in for a database table. The actions write to it themselves.
 const rows: string[] = ['first']
 
 export default defineStore({
