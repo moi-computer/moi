@@ -404,6 +404,31 @@
       "description": "Form control label"
     },
     {
+      "name": "map",
+      "type": "registry:ui",
+      "dependencies": ["maplibre-gl@6.4.1", "@tabler/icons-react", "@types/geojson"],
+      "registryDependencies": [
+        "moi-computer/moi/button",
+        "moi-computer/moi/button-group",
+        "moi-computer/moi/spinner",
+        "moi-computer/moi/tooltip",
+        "moi-computer/moi/utils"
+      ],
+      "files": [
+        {
+          "path": "ui-components/map.tsx",
+          "type": "registry:ui"
+        },
+        {
+          "path": "ui-components/map.css",
+          "type": "registry:file",
+          "target": "@ui/map.css"
+        }
+      ],
+      "title": "Map",
+      "description": "Interactive maps with OpenFreeMap streets, markers, routes, arcs, GeoJSON, and clusters"
+    },
+    {
       "name": "pagination",
       "type": "registry:ui",
       "dependencies": ["@tabler/icons-react"],
