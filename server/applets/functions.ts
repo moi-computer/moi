@@ -374,12 +374,12 @@ export function killAllWorkers() {
   slots.clear()
 }
 
-// Reap a workspace's worker so the next callFunction spawns a fresh one with
-// up-to-date env. A running process can't pick up new env vars, so an env
-// change (UI override or .env edit) requires a new process.
-export function restartWorker(workspacePath: string) {
+// Reap a workspace's worker so the next call spawns a fresh one, with up-to-date
+// env and with every store loaded from its storage again. A running process can
+// do neither.
+export function restartWorker(workspacePath: string, reason = 'Workspace env changed') {
   const slot = slots.peek(workspacePath)
-  if (slot) gracefulKillSlot(slot, 'Workspace env changed')
+  if (slot) gracefulKillSlot(slot, reason)
   slots.delete(workspacePath)
 }
 

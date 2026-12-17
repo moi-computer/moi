@@ -222,7 +222,7 @@ change to the topic `store:<workspaceId>:<store>`, and answers the caller. All s
 all store logic are in the worker, next to the author's code. The main process keeps no
 store state.
 
-Worker restarts (code change, env change, 10 minutes idle, server restart) lose the state in
+Worker restarts (code change, env change, `moi refresh`, 10 minutes idle, server restart) lose the state in
 memory. The next open or call loads the state again and makes a new `epoch`. Windows notice
 the new epoch on the next message and ask for a snapshot. After a code change the applet
 bundle is rebuilt and reloaded anyway, which opens the store again.

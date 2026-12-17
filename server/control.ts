@@ -13,7 +13,7 @@ import { clearAppletLog, getAppletLog, getAppletLogCount } from './applets/log'
 import { serializeWorkspaceBundle } from './applets/bundle-queue'
 import { CONTROL_HOST, CONTROL_PORT, PORT } from './constants'
 import { applyEnvChanged } from './workspaces/env-apply'
-import { callFunctionEphemeral, parseFunctionPath } from './applets/functions'
+import { callFunctionEphemeral, parseFunctionPath, restartWorker } from './applets/functions'
 import { processIcon } from './workspaces/icon'
 import { loadLayout, updateLayout } from './workspaces/layout'
 import { publishEvent } from './events'
@@ -386,6 +386,9 @@ export const control = Bun.serve({
             ws.send(JSON.stringify({ error: `Invalid applet selector "${data.only}"` }))
             return
           }
+          // Before the event: the reloaded applets open their stores again, and
+          // a new worker reads them from their storage.
+          restartWorker(workspace.path, 'Applets refreshed')
           publishEvent({
             type: 'applets:refresh',
             workspaceId: workspace.id,

@@ -109,7 +109,8 @@ one at a time, and sends every change to every window.
 - `state` is what the windows see. The storage is what survives a restart. Each action
   must make the same change to both; a change to only one of them is a bug.
 - An action that writes several rows wraps them in one transaction.
-- Moi calls `load` once, when the store is first needed. Nothing else reads the storage.
+- Moi calls `load` once, when the store is first needed. Nothing else reads the storage. After
+  you change the database or the file yourself, run `moi refresh`: every store is loaded again.
 - IDs must come from storage: `load` must return the same IDs after a restart.
 - Do not close the database. Moi can stop the server process at any time and there is no
   hook for it, so every action must leave the storage complete.
@@ -275,6 +276,6 @@ function AddButton() {
 
 - The whole state is kept in memory and sent to each window. Use it for hundreds of
   records, not for an archive.
-- The state in memory is loaded again from storage after the server code changes or the
-  server restarts.
+- The state in memory is loaded again from storage after the server code changes, the
+  server restarts, or `moi refresh`.
 - A call that takes longer than 30 seconds rejects in the browser.
