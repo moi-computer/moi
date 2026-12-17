@@ -4,17 +4,29 @@ import { parse, stringify } from 'devalue'
 import { createDraft, enablePatches, finishDraft, type Patch } from 'immer'
 import { join, resolve, sep } from 'path'
 
-import { isModuleKey, type StoreCallReply, type StoreSnapshot } from '../../lib/store'
+import { parseStoreName, type StoreCallReply, type StoreSnapshot } from '../../lib/store'
 
 enablePatches()
 
-// A server file wraps its store in `defineStore` from `moi/store`. Here it only
-// gives the definition back; the browser gets a handle instead (build-applet.ts).
+// A server file wraps each store in `defineStore` from `moi/store`. Here it marks
+// the definition as a store and gives it back; the browser gets a handle instead
+// (build-applet.ts).
+const definitions = new WeakSet<object>()
+
+function defineStore(definition: unknown) {
+  if (typeof definition === 'object' && definition !== null) definitions.add(definition)
+  return definition
+}
+
+function isStore(value: unknown): value is Partial<StoreDefinition> {
+  return typeof value === 'object' && value !== null && definitions.has(value)
+}
+
 Bun.plugin({
   name: 'moi-store',
   setup(build) {
     build.module('moi/store', () => ({
-      exports: { defineStore: (definition: unknown) => definition },
+      exports: { defineStore },
       loader: 'object'
     }))
   }
@@ -67,28 +79,10 @@ async function loadModule(name: string): Promise<Record<string, unknown>> {
   return mod
 }
 
-async function evictModule(name: string) {
-  const mod = moduleCache.get(name)
-  if (!mod) return
-
-  // A plain server module exports dispose; a store keeps it in its definition.
-  const dispose = mod.dispose ?? (mod.default as { dispose?: unknown } | undefined)?.dispose
-  if (typeof dispose === 'function') {
-    try {
-      await (dispose as () => Promise<void>)()
-    } catch (err) {
-      console.error(`[mei] dispose error in ${name}.server.ts:`, err)
-    }
-  }
-
-  moduleCache.delete(name)
-}
-
 // Remote stores (docs/remote-store.md). The real state of every store lives
 // here, in this worker's memory, next to the module that defines it.
 type StoreDefinition = {
   load: () => unknown
-  dispose?: () => unknown
   actions: Record<string, unknown>
 }
 type Store = {
@@ -101,20 +95,20 @@ type Store = {
 }
 const stores = new Map<string, Promise<Store>>()
 
-// The default export of a `.server.ts` file that holds a store.
-function storeDefinition(name: string, mod: Record<string, unknown>): StoreDefinition {
-  const definition = mod.default as Partial<StoreDefinition> | undefined
-  if (typeof definition?.actions !== 'object' || definition.actions === null) {
-    throw new Error(
-      `${name}.server.ts must default-export a store: defineStore({ actions: { … } })`
-    )
+async function loadDefinition(store: string): Promise<StoreDefinition> {
+  const name = parseStoreName(store)
+  if (!name) throw new Error(`"${store}" is not a store`)
+  const { module, exportName } = name
+  const definition = (await loadModule(module))[exportName]
+  if (!isStore(definition) || typeof definition.actions !== 'object' || !definition.actions) {
+    const how =
+      exportName === 'default' ? 'default-export a store' : `export a store "${exportName}"`
+    throw new Error(`${module}.server.ts must ${how}: defineStore({ actions: { … } })`)
   }
   if (Object.hasOwn(definition.actions, 'optimistic')) {
-    throw new Error(`${name}.server.ts: "optimistic" is a reserved name, not an action`)
+    throw new Error(`${store}: "optimistic" is a reserved name, not an action`)
   }
-  if (typeof definition.load !== 'function') {
-    throw new Error(`${name}.server.ts must define load`)
-  }
+  if (typeof definition.load !== 'function') throw new Error(`${store} must define load`)
   return definition as StoreDefinition
 }
 
@@ -122,10 +116,10 @@ function openStore(name: string): Promise<Store> {
   const existing = stores.get(name)
   if (existing) return existing
   const opening = (async (): Promise<Store> => {
-    const definition = storeDefinition(name, await loadModule(name))
+    const definition = await loadDefinition(name)
     const state = await definition.load()
     if (typeof state !== 'object' || state === null) {
-      throw new Error(`${name}.server.ts: the state must be an object or an array`)
+      throw new Error(`${name}: the state must be an object or an array`)
     }
     return { definition, epoch: crypto.randomUUID(), rev: 0, state, queue: Promise.resolve() }
   })()
@@ -137,8 +131,7 @@ function openStore(name: string): Promise<Store> {
 
 // Without `name`: the current snapshot. With `name`: run that action.
 async function storeRequest(raw: StoreMessage): Promise<StoreSnapshot | StoreCallReply> {
-  if (!isModuleKey(raw.module)) throw new Error(`"${raw.module}" is not a store`)
-  const store = await openStore(raw.module)
+  const store = await openStore(raw.store)
   const run = store.queue.then(async () => {
     const { epoch, definition } = store
     if (raw.name === undefined)
@@ -149,7 +142,7 @@ async function storeRequest(raw: StoreMessage): Promise<StoreSnapshot | StoreCal
       ? definition.actions[raw.name]
       : undefined
     if (typeof action !== 'function') {
-      throw new Error(`"${raw.name}" is not an action of ${raw.module}`)
+      throw new Error(`"${raw.name}" is not an action of ${raw.store}`)
     }
     // The action changes a draft. If it throws, the draft is dropped and the
     // real state is untouched.
@@ -178,36 +171,23 @@ async function storeRequest(raw: StoreMessage): Promise<StoreSnapshot | StoreCal
 type StoreMessage = {
   id: string
   type: 'store'
-  module: string
+  store: string
   name?: string
   input?: unknown
   callId?: string
 }
 type CallMessage = { id: string; type: 'call'; module: string; name: string; args: string }
-type ReloadMessage = { type: 'reload'; modules: string[] }
 type ShutdownMessage = { type: 'shutdown' }
-type IncomingMessage = CallMessage | ReloadMessage | ShutdownMessage | StoreMessage
+type IncomingMessage = CallMessage | ShutdownMessage | StoreMessage
 
 process.on('message', async (raw: IncomingMessage) => {
-  if (raw.type === 'reload') {
-    for (const name of raw.modules) {
-      await evictModule(name)
-    }
-    return
-  }
-
-  // Graceful exit. The parent kills this process to pick up edited server code
-  // — evicting from moduleCache isn't enough, because a module's own imports
-  // are pinned in Bun's ESM registry with no way to invalidate them (the
-  // `?t=` buster below only busts the .server.ts itself, one level deep). Run
-  // every cached module's `dispose()` first so a hard kill doesn't strand a db
-  // handle or timer; the parent hard-kills us if we take too long.
+  // Graceful exit: the parent replaces this process to pick up edited server
+  // code. A new process is the only way, because Bun's ESM registry pins what a
+  // module imports and the `?t=` buster above covers only the .server.ts itself.
+  // Store actions that already started finish their writes first; the parent
+  // hard-kills us if we take too long.
   if (raw.type === 'shutdown') {
-    // Let store actions that already started finish their writes first.
     for (const opening of stores.values()) await opening.then(store => store.queue).catch(() => {})
-    for (const name of [...moduleCache.keys()]) {
-      await evictModule(name)
-    }
     process.exit(0)
   }
 

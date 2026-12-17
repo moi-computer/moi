@@ -24,7 +24,7 @@ const unavailable: Client = {
 // the first hook or action call.
 const connections = new WeakMap<object, () => Client>()
 
-// What the build puts in place of a store's default export: `__store(name)`.
+// What the build puts in place of each store a server file exports: `__store(name)`.
 // The browser never runs `defineStore`; it gets only the store's name.
 export function __store(name?: string) {
   const guesses: Record<string, Guess | undefined> = {}

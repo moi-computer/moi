@@ -43,13 +43,6 @@ function spawnTestWorker() {
       })
     },
 
-    async reload(modules: string[]) {
-      await readyPromise
-      proc.send({ type: 'reload', modules })
-      // Give the worker time to process
-      await new Promise(r => setTimeout(r, 50))
-    },
-
     kill() {
       proc.kill()
     }
@@ -119,20 +112,6 @@ describe('functions-worker', () => {
 
     expect(msg.type).toBe('error')
     expect((msg as ErrorMsg).message).toContain('intentional test error')
-  })
-
-  test('reloads module and resets state', async () => {
-    const msg1 = await worker.call('stateful', 'increment')
-    expect(parse((msg1 as ResultMsg).data)).toBe(1)
-
-    const msg2 = await worker.call('stateful', 'increment')
-    expect(parse((msg2 as ResultMsg).data)).toBe(2)
-
-    await worker.reload(['stateful'])
-
-    const msg3 = await worker.call('stateful', 'increment')
-    // After reload + dispose(), counter resets. Fresh import starts at 0, so increment returns 1
-    expect(parse((msg3 as ResultMsg).data)).toBe(1)
   })
 
   test('handles Date round-trip via devalue', async () => {

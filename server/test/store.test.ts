@@ -186,6 +186,10 @@ test('only store modules and their actions can be addressed', async () => {
   expect(isStoreClientMessage({ type: 'store:open', store: 'views/todo.v2' })).toBe(true)
   expect(isStoreClientMessage({ type: 'store:open', store: 'views/todo' })).toBe(true)
   expect(isStoreClientMessage({ type: 'store:open', store: '../todo' })).toBe(false)
+  expect(isStoreClientMessage({ type: 'store:open', store: 'views/todo#tags' })).toBe(true)
+  // The default store has one name only, or it would be loaded twice.
+  expect(isStoreClientMessage({ type: 'store:open', store: 'views/todo#default' })).toBe(false)
+  expect(isStoreClientMessage({ type: 'store:open', store: 'views/todo#' })).toBe(false)
   expect(isStoreClientMessage({ type: 'store:call', store: STORE, name: 'add' })).toBe(false)
 })
 
@@ -203,8 +207,49 @@ test('a file that is not a store definition answers the open with an error', asy
   expect(a.received.at(-1)).toEqual({
     type: 'store:snapshot',
     store: 'no-load-store',
-    error: 'no-load-store.server.ts must define load'
+    error: 'no-load-store must define load'
   })
+})
+
+test('stores of one file have their own state, changes, and queue', async () => {
+  const a = openWindow()
+  const b = openWindow()
+  const [notes, tags] = ['two-stores#notes', 'two-stores#tags']
+  await a.say({ type: 'store:open', store: notes })
+  await b.say({ type: 'store:open', store: tags })
+  expect(a.received.splice(0)).toMatchObject([{ store: notes, state: { items: ['note'] } }])
+  expect(b.received.splice(0)).toMatchObject([{ store: tags, state: { items: ['tag'] } }])
+
+  // A slow action of one store does not hold up the other.
+  let slowDone = false
+  const slow = a
+    .say({ type: 'store:call', store: notes, callId: 'm1', name: 'addSlowly', input: 'slow' })
+    .then(() => (slowDone = true))
+  await b.say({ type: 'store:call', store: tags, callId: 'm2', name: 'add', input: 'fast' })
+  expect(slowDone).toBe(false)
+  await slow
+
+  expect(a.received).toMatchObject([
+    { type: 'store:change', store: notes, callId: 'm1', rev: 1 },
+    { type: 'store:result', store: notes, callId: 'm1' }
+  ])
+  expect(b.received).toMatchObject([
+    { type: 'store:change', store: tags, callId: 'm2', rev: 1 },
+    { type: 'store:result', store: tags, callId: 'm2' }
+  ])
+})
+
+test('only an export made with defineStore opens as a store', async () => {
+  const a = openWindow()
+  for (const store of ['two-stores', 'two-stores#count', 'two-stores#missing']) {
+    await a.say({ type: 'store:open', store })
+  }
+  const shape = 'defineStore({ actions: { … } })'
+  expect(a.received.map(message => 'error' in message && message.error)).toEqual([
+    `two-stores.server.ts must default-export a store: ${shape}`,
+    `two-stores.server.ts must export a store "count": ${shape}`,
+    `two-stores.server.ts must export a store "missing": ${shape}`
+  ])
 })
 
 test('the actions of a store write to its storage themselves', async () => {
@@ -231,7 +276,7 @@ test('a state that is not an object or an array answers the open with an error',
     {
       type: 'store:snapshot',
       store: 'number-store',
-      error: 'number-store.server.ts: the state must be an object or an array'
+      error: 'number-store: the state must be an object or an array'
     }
   ])
 })
@@ -304,12 +349,12 @@ test('the agent is told about the author guide only when the skill has it', asyn
 
 test('a worker killed while it starts fails its request and the next one works', async () => {
   restartWorker(FIXTURES)
-  const first = callStore(FIXTURES, { module: STORE })
+  const first = callStore(FIXTURES, { store: STORE })
   const starting = () => getWorkersDebugSnapshot().find(slot => slot.workspacePath === FIXTURES)
   while (!starting()) await Bun.sleep(1)
   expect(starting()?.ready).toBe(false)
   restartWorker(FIXTURES)
 
   expect(first).rejects.toThrow('Functions worker exited')
-  expect(JSON.parse(await callStore(FIXTURES, { module: STORE }))).toHaveProperty('state')
+  expect(JSON.parse(await callStore(FIXTURES, { store: STORE }))).toHaveProperty('state')
 })

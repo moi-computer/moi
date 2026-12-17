@@ -84,6 +84,10 @@ export default defineStore({
     async clear(state) { state.items = [] }
   }
 })
+export const tags = defineStore({
+  load: () => ({ names: ['home'] }),
+  actions: { add(state, input: string) { state.names.push(input) } }
+})
 // @ts-expect-error The state must be an object or an array.
 export const wrong = defineStore({ load: () => 5, actions: {} })
 `
@@ -91,7 +95,7 @@ export const wrong = defineStore({ load: () => 5, actions: {} })
     await Bun.write(
       join(workspaceRoot, '.moi', 'views', 'todo.tsx'),
       `import { useAction, useStore, useStoreConnection } from 'moi/store'
-import todos from './todo.server'
+import todos, { tags } from './todo.server'
 todos.optimistic({
   add(state, input, ctx) { state.items.push({ id: ctx.callId, text: input.text }) },
   // @ts-expect-error Only the server's actions can have a guess.
@@ -112,7 +116,10 @@ export default function Todo() {
   void todos.add({ title: 'Milk' })
   // @ts-expect-error Storage hooks are not actions.
   void todos.load()
-  void count; void viaHook; void cleared
+  const tagged: Promise<void> = tags.add('work')
+  // @ts-expect-error Each store has its own actions.
+  void tags.clear()
+  void count; void viaHook; void cleared; void tagged
   return view.data.length + whole.data.items.length + (open ? 1 : 0)
 }
 `

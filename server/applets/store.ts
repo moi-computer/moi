@@ -66,9 +66,7 @@ export async function handleStoreMessage(
 
   if (message.type === 'store:open') {
     try {
-      const snapshot = JSON.parse(
-        await callStore(workspacePath, { module: store })
-      ) as StoreSnapshot
+      const snapshot = JSON.parse(await callStore(workspacePath, { store })) as StoreSnapshot
       // Subscribe and answer in one step: every change after this snapshot
       // reaches the socket, and none before it.
       ws.subscribe(storeTopic(workspaceId, store))
@@ -82,7 +80,7 @@ export async function handleStoreMessage(
   const { callId, name, input } = message
   try {
     const reply = JSON.parse(
-      await callStore(workspacePath, { module: store, name, input, callId })
+      await callStore(workspacePath, { store, name, input, callId })
     ) as StoreCallReply
     // The change goes to every window first, the caller included; then the
     // caller alone gets the result.

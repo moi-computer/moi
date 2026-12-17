@@ -11,7 +11,6 @@ declare module 'moi/store' {
     // file. Moi calls it when the store is first needed. Each action writes its
     // own change to the storage and then makes the same change to `state`.
     load: () => S | Promise<S>
-    dispose?: () => void | Promise<void>
     // The only things a browser can call. Each changes `state` in place, may
     // return a JSON value to the caller, and throws to refuse.
     actions: A & ThisType<A>
@@ -35,7 +34,8 @@ declare module 'moi/store' {
 
   type Guesses<S, A> = { [K in keyof A]?: GuessOf<S, A[K]> }
 
-  // The default export of a `<name>.server.ts` file: `export default defineStore({ … })`.
+  // Exported from a `<name>.server.ts` file, as `export default defineStore({ … })`.
+  // A file that needs several stores exports them by name: `export const tags = …`.
   // The state type comes from what `load` returns.
   // An applet imports the result and uses it as the store:
   //   import todos from './todo.server'

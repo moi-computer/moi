@@ -70,17 +70,16 @@ function killSlot(slot: Slot, reason: string) {
   } catch {}
 }
 
-// How long a worker gets to run its modules' `dispose()` and exit on its own
-// before we kill it outright.
+// How long a worker gets to finish its store actions and exit on its own before
+// we kill it outright.
 const SHUTDOWN_GRACE_MS = 2_000
 
 // Each workspace's last worker asked to exit. Its store actions may still be writing.
 const leaving = new Map<string, Promise<unknown>>()
 
 // Same end state as killSlot — a dead worker — but the worker is asked to exit
-// so it can run each cached module's `dispose()` first. Used when server code
-// changed: a hard kill would strand whatever those modules hold open (db
-// handles, timers, watchers).
+// so store actions that already started can finish their writes. Used when
+// server code changed.
 //
 // The slot is marked killed immediately, so a call arriving mid-shutdown spawns
 // a fresh worker rather than queueing behind a dying one. In-flight calls are
@@ -295,7 +294,7 @@ const storeSendOrder = new Map<string, Promise<unknown>>()
 // line two calls from one window could swap places.
 export async function callStore(
   workspacePath: string,
-  request: { module: string; name?: string; input?: unknown; callId?: string }
+  request: { store: string; name?: string; input?: unknown; callId?: string }
 ): Promise<string> {
   const previous = storeSendOrder.get(workspacePath) ?? Promise.resolve()
   const sent = previous.then(async () => {
@@ -306,7 +305,7 @@ export async function callStore(
     await slot.readyPromise
     // Wrapped, so the line waits for the hand-over only, not for the answer.
     return {
-      reply: callInSlot(slot, request.module, request.name ?? 'load', '', {
+      reply: callInSlot(slot, request.store, request.name ?? 'load', '', {
         type: 'store',
         ...request
       })

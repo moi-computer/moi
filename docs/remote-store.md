@@ -16,7 +16,8 @@ the server.
 ## What an applet author writes
 
 One server file per store, next to the view or widget that uses it. The applet imports
-its default export and uses it as the store. For `.moi/views/todo.tsx`:
+its default export and uses it as the store. A file can also export several stores by name,
+but the author guide recommends one. For `.moi/views/todo.tsx`:
 
 | ---------------------- | -------------- | ----------------------------------------- |
 | `todo.server.ts` | owner's worker | the store: its storage and its actions |
@@ -57,7 +58,6 @@ todos.optimistic({
 | --------- | ---------------------------------------------------------------------------- |
 | `actions` | The only things a browser can call: `(state, input, ctx)`, changing a draft. |
 | `load`    | Required. Reads the state from the store's storage when first needed.        |
-| `dispose` | Runs before the worker reloads the code.                                     |
 
 - Moi stores nothing itself. The store has its own storage, such as a database or a JSON
   file: `load` reads it, and the actions write to it themselves: check the input, write,
@@ -70,24 +70,35 @@ todos.optimistic({
 
 ### How the build treats a store file
 
-A store is a `.server.ts` file with a default export. It goes through the same `.server`
-import rule as other server files, with two differences:
+A store is an export of a `.server.ts` file made with `defineStore`. It goes through the same
+`.server` import rule as other server files, with two differences:
 
-- The export check lets the default export be an object. Named exports still must be
-  async functions.
-- For the default export the browser gets `export default __store('views/todo')`, a handle
-  from the `moi/store` runtime. Action names are not needed at build time: the handle is a
-  proxy, and the types come from the server file.
+- The export check (`server/applets/server-exports.ts`) reads the syntax tree and never runs
+  the file. It sorts exports into async functions, stores (a direct call of `defineStore`
+  imported from `moi/store`), and types, which it skips. Any other export fails the build:
+  re-exports, sync functions, and a default export that is not a store.
+- For a store the browser gets `__store('views/todo')`, a handle from the `moi/store`
+  runtime. Action names are not needed at build time: the handle is a proxy, and the types
+  come from the server file.
 
-`defineStore` does nothing at run time. In the worker, `moi/store` is a virtual module
-whose `defineStore` gives the definition back. It exists for the types: the default export
-is typed as what the browser gets, so an applet needs no second step to make a store.
-`optimistic` is a reserved name; the worker refuses a store with an action of that name.
+In the worker, `moi/store` is a virtual module whose `defineStore` marks the definition as a
+store and gives it back. Only a marked export opens as a store. `defineStore` also sets the
+types: the export is typed as what the browser gets, so an applet needs no second step to
+make a store. `optimistic` is a reserved name; the worker refuses a store with an action of that name.
 
-The store's name is the module key of its file. RPC reaches only the named function
-exports of a module, and the default export is an object, so nothing in a store can be
-called around the queue. Named functions in the same file are plain server functions: they
-run outside the queue and must not touch the store's state.
+A default store is named by the module key of its file: `views/todo`. A store exported by
+name adds that name: `views/todo#tags`. `#` cannot be in a module key, so the two never
+clash. Each store has its own state, `epoch`, `rev`, and queue, also next to others in one
+file. A store has one name only: the build refuses to export it twice, and
+`views/todo#default` is not valid, because each name would load its own copy of the state.
+
+There is no `dispose` hook. The worker exits when the server code changes, after 10 minutes
+idle, and when the env changes, and the system then closes its files and databases. Actions
+write to the storage themselves, so nothing is left to save at that point.
+
+RPC reaches only the named function exports of a module, and a store is an object, so
+nothing in a store can be called around the queue. Named functions in the same file are
+plain server functions: they run outside the queue and must not touch the store's state.
 
 ### Public API (`moi/store`)
 
@@ -168,7 +179,7 @@ All on the existing workspace socket `${apiBase}/events`. Names start with `stor
 | server to all    | `store:change`   | `store`, `epoch`, `rev`, `patches`, `callId`     |
 | server to window | `store:result`   | `store`, `callId`, then `result` or `error`      |
 
-- `store` is the module key, for example `views/todo`.
+- `store` is the store's name, for example `views/todo` or `views/todo#tags`.
 - `epoch` is a random string made when the worker loads the store. `rev` starts at 0.
 - `patches` are Immer patches (`op`, `path`, `value`).
 - Values are plain JSON. No `Date`, `Map`, `Set`.
@@ -223,7 +234,8 @@ bundle is rebuilt and reloaded anyway, which opens the store again.
 - `server/applets/store.ts`: New. Relay between socket and worker.
 - `server/web.ts`: One branch in the `workspace` channel.
 - `server/applets/runtime/store.ts`: New. The store handle, hooks, `useAction`, calls `bridge.store`.
-- `server/applets/build-applet.ts`: Resolve `moi/store`; a default export in a `.server.ts` file becomes a name-only stub.
+- `server/applets/build-applet.ts`: Resolve `moi/store`; each store in a `.server.ts` file becomes a name-only stub.
+- `server/applets/server-exports.ts`: New. Sorts the exports of a server file by its syntax tree.
 - `server/applets/declarations/store.d.ts`: New. Public types.
 - `client/features/store/`: New. Store client, hub, and the hook that attaches the socket.
 - `client/app/routes/workspace-route.tsx`: Attach the workspace socket to the hub.
@@ -263,7 +275,7 @@ both directions. If it filters by type, it needs the `store:` prefix added.
 
 ## Decisions
 
-- One default-exported definition per store on the server; storage hooks are not exports.
+- One `defineStore` definition per store on the server; storage hooks are not exports. The default export is the recommended place; named exports allow several stores in one file.
 - Storage: always the store's own. `load` reads it and the actions write to it. Moi keeps no state file, and there is no `save` hook.
 - Actions take one `input` value plus an optional `ctx`.
 - Store files live next to the view or widget.

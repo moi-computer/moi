@@ -51,9 +51,6 @@ export default defineStore({
     }[]
     return { items: rows.map(row => ({ ...row, done: row.done === 1 })) }
   },
-  dispose() {
-    db.close()
-  },
 
   // Everything a browser can do to the state.
   actions: {
@@ -114,7 +111,8 @@ one at a time, and sends every change to every window.
 - An action that writes several rows wraps them in one transaction.
 - Moi calls `load` once, when the store is first needed. Nothing else reads the storage.
 - IDs must come from storage: `load` must return the same IDs after a restart.
-- `dispose` runs before the server code is reloaded. Close database handles there.
+- Do not close the database. Moi can stop the server process at any time and there is no
+  hook for it, so every action must leave the storage complete.
 
 A small store can use a JSON file in place of a database. Every action then writes the
 whole next state before it changes `state`:
@@ -140,6 +138,28 @@ export default defineStore({
   }
 })
 ```
+
+### Several stores in one file
+
+Keep one store per file, as the default export. Use several only when they share storage
+and different screens need different parts of it: each store is loaded and sent to the
+windows on its own. Export them by name:
+
+```ts
+// .moi/views/board.server.ts
+export const cards = defineStore({ load: readCards, actions: { … } })
+export const members = defineStore({ load: readMembers, actions: { … } })
+```
+
+```ts
+import { cards, members } from './board.server'
+```
+
+- Write `defineStore(...)` directly in the export or in a `const` of the same file. The
+  build does not follow helpers that return a store, and it refuses re-exports.
+- Export each store under one name.
+- Stores do not see each other's state, and their actions can run at the same time. Data
+  that must change together belongs in one store.
 
 ## Using the store in an applet
 

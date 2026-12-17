@@ -25,9 +25,18 @@ export type StoreServerMessage =
 // What the worker answers for one action call.
 export type StoreCallReply = { epoch: string; rev: number; patches: Patch[]; result?: JsonValue }
 
-// A store is named by the key of its server module, e.g. `views/todo`.
-export function isModuleKey(value: unknown): value is string {
-  return typeof value === 'string' && /^[A-Za-z0-9_$-]+(?:[./][A-Za-z0-9_$-]+)*$/.test(value)
+// A store is named by the key of its server module: `views/todo` for the default
+// export, `views/todo#tags` for the export `tags`.
+export function storeName(module: string, exportName: string): string {
+  return exportName === 'default' ? module : `${module}#${exportName}`
+}
+
+export function parseStoreName(value: unknown): { module: string; exportName: string } | undefined {
+  if (typeof value !== 'string') return undefined
+  const match = /^([A-Za-z0-9_$-]+(?:[./][A-Za-z0-9_$-]+)*)(?:#([A-Za-z0-9_$]+))?$/.exec(value)
+  // One store, one name: `views/todo#default` would be a second copy of `views/todo`.
+  if (!match?.[1] || match[2] === 'default') return undefined
+  return { module: match[1], exportName: match[2] ?? 'default' }
 }
 
 function isActionName(value: unknown): value is string {
@@ -37,7 +46,7 @@ function isActionName(value: unknown): value is string {
 export function isStoreClientMessage(value: unknown): value is StoreClientMessage {
   if (typeof value !== 'object' || value === null) return false
   const message = value as { type?: unknown; store?: unknown; callId?: unknown; name?: unknown }
-  if (!isModuleKey(message.store)) return false
+  if (!parseStoreName(message.store)) return false
   if (message.type === 'store:open') return true
   return (
     message.type === 'store:call' &&
