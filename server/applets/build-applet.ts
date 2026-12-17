@@ -4,10 +4,13 @@ import tailwind from 'bun-plugin-tailwind'
 import { realpathSync } from 'node:fs'
 import { basename, dirname, join, relative, sep } from 'path'
 
+import { storeName } from '@/lib/store'
 import type { AppletKind, ViewConfig, WidgetConfig } from '@/lib/types'
 
 import { scopeAppletCss } from './applet-css'
 import { extractViewConfig, extractWidgetConfig } from './config'
+import { scanRelativeImports } from './dependencies'
+import { parseServerExports } from './server-exports'
 
 // An **applet** is any custom UI unit embedded in a workspace; `widget` and
 // `view` are its kinds (more may follow). All compile through this pipeline —
@@ -34,6 +37,7 @@ const EXTERNAL_MODULES = [
 const RPC_MODULE_PATH = appletRuntime('rpc')
 const MOI_MODULE_PATH = appletRuntime('moi')
 const COLLAB_MODULE_PATH = appletRuntime('collab')
+const STORE_MODULE_PATH = appletRuntime('store')
 
 type ServerModule = {
   name: string
@@ -58,39 +62,6 @@ export type AppletArtifact = {
   files: AppletFile[]
   serverModules: ServerModule[]
   config: WidgetConfig | ViewConfig | null
-}
-
-function escapeRegex(s: string): string {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-}
-
-async function validateServerExports(filePath: string): Promise<string[]> {
-  const source = await Bun.file(filePath).text()
-  const transpiler = new Bun.Transpiler({ loader: 'ts' })
-  const { exports } = transpiler.scan(source)
-
-  const runtimeExports = exports.filter(name => {
-    const escaped = escapeRegex(name)
-    const typePattern = new RegExp(`export\\s+(type|interface)\\s+${escaped}\\b`)
-    return !typePattern.test(source)
-  })
-
-  for (const name of runtimeExports) {
-    const escaped = escapeRegex(name)
-    const asyncFnPattern = new RegExp(
-      `export\\s+async\\s+function\\*?\\s+${escaped}\\b` +
-        '|' +
-        `export\\s+const\\s+${escaped}\\s*=\\s*async\\s*[\\(]`
-    )
-    if (!asyncFnPattern.test(source)) {
-      throw new Error(
-        `"${name}" in ${basename(filePath)} is not an async function. ` +
-          `.server.ts files can only export async functions.`
-      )
-    }
-  }
-
-  return runtimeExports
 }
 
 // Server modules are keyed by their path relative to the Moi root
@@ -151,6 +122,7 @@ function appletRuntimePlugin(
       build.onResolve({ filter: /^moi\/collab$/ }, () => ({
         path: COLLAB_MODULE_PATH
       }))
+      build.onResolve({ filter: /^moi\/store$/ }, () => ({ path: STORE_MODULE_PATH }))
       // The applet-facing runtime. A bare specifier, so match it exactly.
       build.onResolve({ filter: /^moi$/ }, () => ({ path: MOI_MODULE_PATH }))
 
@@ -186,18 +158,31 @@ function appletRuntimePlugin(
 
       // Generate proxy stubs using mei:rpc
       build.onLoad({ filter: /.*/, namespace: 'server-proxy' }, async args => {
-        const exports = await validateServerExports(args.path)
+        const { functions, stores } = parseServerExports(
+          await Bun.file(args.path).text(),
+          args.path
+        )
         const moduleName = serverModuleKey(args.path, moiRoot)
 
-        serverModules.push({ name: moduleName, exports })
+        serverModules.push({ name: moduleName, exports: functions })
 
-        const lines = [
-          `import { rpc } from "mei:rpc";`,
-          ...exports.map(
-            name =>
-              `export const ${name} = rpc(${JSON.stringify(moduleName)}, ${JSON.stringify(name)});`
+        // Local names are ours, so an export may have any name: `rpc`, `default`.
+        const lines: string[] = []
+        if (functions.length > 0) lines.push(`import { rpc } from "mei:rpc";`)
+        functions.forEach((name, index) => {
+          const args = `${JSON.stringify(moduleName)}, ${JSON.stringify(name)}`
+          lines.push(`const function${index} = rpc(${args});`)
+          lines.push(`export { function${index} as ${name} };`)
+        })
+        // Of a store the browser gets only the name; `moi/store` talks to it
+        // over the workspace socket.
+        if (stores.length > 0) lines.push(`import { __store } from "moi/store";`)
+        stores.forEach((name, index) => {
+          lines.push(
+            `const store${index} = __store(${JSON.stringify(storeName(moduleName, name))});`
           )
-        ]
+          lines.push(`export { store${index} as ${name} };`)
+        })
 
         return { contents: lines.join('\n'), loader: 'js' }
       })
@@ -345,28 +330,18 @@ function formatBuildLog(log: BuildMessage | ResolveMessage): string {
   return `${loc}${prefix}: ${log.message}${lineText}`
 }
 
-// Relative `.server` import specifiers in a widget source, `.server` suffix
-// stripped: `./hello`, `../lib/db`. Shared by prevalidation here and the
-// rebuild staleness check in widgets.ts.
-export function scanServerImports(source: string): string[] {
-  const importPattern = /from\s+['"](\.\.?\/[^'"]+?)\.server(?:\.ts)?['"]/g
-  const specifiers: string[] = []
-  let match
-  while ((match = importPattern.exec(source)) !== null) {
-    specifiers.push(match[1])
-  }
-  return specifiers
-}
-
+// Reports a bad server file on its own, without Bun's plugin error around it.
 async function prevalidateServerFiles(entrypoint: string): Promise<void> {
   const sourceDir = dirname(entrypoint)
   const source = await Bun.file(entrypoint).text()
 
-  for (const specifier of scanServerImports(source)) {
-    const serverPath = join(sourceDir, `${specifier}.server.ts`)
-    if (await Bun.file(serverPath).exists()) {
-      await validateServerExports(serverPath)
-    }
+  // A source that does not parse is reported by the build itself.
+  const imports = scanRelativeImports(source, entrypoint.endsWith('.ts') ? 'ts' : 'tsx') ?? []
+  for (const specifier of imports) {
+    if (!/\.server(\.ts)?$/.test(specifier)) continue
+    const serverPath = join(sourceDir, specifier.replace(/\.ts$/, '') + '.ts')
+    const serverFile = Bun.file(serverPath)
+    if (await serverFile.exists()) parseServerExports(await serverFile.text(), serverPath)
   }
 }
 

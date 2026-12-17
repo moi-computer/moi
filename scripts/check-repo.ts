@@ -16,6 +16,7 @@ export async function checkFiles(root: string, files: string[]) {
     'COLLAB.md',
     'INTENTS.md',
     'SCRATCHPAD.md',
+    'STORE.md',
     'UI-COMPONENTS.md',
     '__fixtures__'
   ])

@@ -62,6 +62,8 @@ export type MoiContext = {
   workspaceMode?: 'local' | 'remote'
   // Server-resolved path to the installed COLLAB.md reference for this workspace.
   collabReference?: string
+  // Server-resolved path to the installed STORE.md reference for this workspace.
+  storeReference?: string
   // The workspace tab the user is on when they hit send.
   // Omitted for programmatic sends when the visible tab is unknown.
   activeTab?: TabContext
@@ -159,6 +161,10 @@ export function renderMoiContextBody(ctx: MoiContext): string {
     sections.push(
       `# Collab\nThe collab runtime is available. Before writing collaborative applets, read ${escapeTags(ctx.collabReference)}.`
     )
+  if (ctx.storeReference)
+    sections.push(
+      `# Remote store\nThe remote store runtime is available. Before writing applets that share state between people or windows, read ${escapeTags(ctx.storeReference)}.`
+    )
   if (ctx.applet && !appletIsActiveView) {
     sections.push(
       `# Applet message\n${describeApplet(ctx.applet)} sent the message above from its UI.`
@@ -197,6 +203,7 @@ export function isMoiContext(value: unknown): value is MoiContext {
   const v = value as {
     workspaceMode?: unknown
     collabReference?: unknown
+    storeReference?: unknown
     activeTab?: unknown
     applet?: unknown
     session?: unknown
@@ -208,6 +215,7 @@ export function isMoiContext(value: unknown): value is MoiContext {
       v.workspaceMode === 'remote') &&
     (v.activeTab === undefined || isTabContext(v.activeTab)) &&
     (v.collabReference === undefined || typeof v.collabReference === 'string') &&
+    (v.storeReference === undefined || typeof v.storeReference === 'string') &&
     (v.applet === undefined || isAppletContext(v.applet)) &&
     (v.session === undefined || isSessionContext(v.session)) &&
     (v.directives === undefined ||
