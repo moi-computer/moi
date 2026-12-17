@@ -1,5 +1,5 @@
 // MEI Functions Worker — child process that loads and executes .server.ts modules.
-// Spawned by the main process with IPC. Receives call/reload messages.
+// Spawned by the main process with IPC. Receives call, store, and shutdown messages.
 import { parse, stringify } from 'devalue'
 import { createDraft, enablePatches, finishDraft, type Patch } from 'immer'
 import { join, resolve, sep } from 'path'
@@ -180,27 +180,38 @@ type CallMessage = { id: string; type: 'call'; module: string; name: string; arg
 type ShutdownMessage = { type: 'shutdown' }
 type IncomingMessage = CallMessage | ShutdownMessage | StoreMessage
 
+// Store requests not answered yet.
+const storeAnswers = new Set<Promise<void>>()
+
+async function answerStoreRequest(raw: StoreMessage): Promise<void> {
+  try {
+    send({ id: raw.id, type: 'result', data: JSON.stringify(await storeRequest(raw)) })
+  } catch (err) {
+    send({
+      id: raw.id,
+      type: 'error',
+      message: err instanceof Error ? err.message : 'Unknown error'
+    })
+  }
+}
+
 process.on('message', async (raw: IncomingMessage) => {
   // Graceful exit: the parent replaces this process to pick up edited server
   // code. A new process is the only way, because Bun's ESM registry pins what a
   // module imports and the `?t=` buster above covers only the .server.ts itself.
-  // Store actions that already started finish their writes first; the parent
-  // hard-kills us if we take too long.
+  // Store requests that already arrived are finished and answered first. Then the
+  // parent kills us, also when we take too long.
   if (raw.type === 'shutdown') {
-    for (const opening of stores.values()) await opening.then(store => store.queue).catch(() => {})
-    process.exit(0)
+    await Promise.all(storeAnswers)
+    send({ type: 'drained' })
+    return
   }
 
   if (raw.type === 'store') {
-    try {
-      send({ id: raw.id, type: 'result', data: JSON.stringify(await storeRequest(raw)) })
-    } catch (err) {
-      send({
-        id: raw.id,
-        type: 'error',
-        message: err instanceof Error ? err.message : 'Unknown error'
-      })
-    }
+    const answer = answerStoreRequest(raw)
+    storeAnswers.add(answer)
+    await answer
+    storeAnswers.delete(answer)
     return
   }
 

@@ -3,10 +3,13 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+import { stringify } from 'devalue'
+
 import type { StoreServerMessage } from '@/lib/store'
 import { isStoreClientMessage } from '@/lib/store'
 
 import {
+  callFunction,
   callStore,
   getWorkersDebugSnapshot,
   reloadModules,
@@ -304,23 +307,34 @@ test('a new worker loads the state from the storage of the store', async () => {
   }
 })
 
-test('an action running when server code changes writes before the new worker loads', async () => {
+const worker = () => getWorkersDebugSnapshot().find(slot => slot.workspacePath === FIXTURES)
+
+test.each([
+  ['server code changes', () => reloadModules(['counter-store'], FIXTURES)],
+  ['the env changes', () => restartWorker(FIXTURES)]
+])('an action running when %s is saved, announced, and answered', async (_reason, replace) => {
   // Start empty: no worker with the store in memory, no data file.
   restartWorker(FIXTURES)
   await rm(join(FIXTURES, 'data'), { recursive: true, force: true })
   try {
     const a = openWindow()
     await a.say({ type: 'store:open', store: 'counter-store' })
-    const call = { type: 'store:call', store: 'counter-store', callId: 's1', name: 'addSlowly' }
-    const calling = a.say({ ...call, input: 3 })
-    const worker = () => getWorkersDebugSnapshot().find(slot => slot.workspacePath === FIXTURES)
+    const call = { type: 'store:call', store: 'counter-store', name: 'addSlowly' }
+    const calling = a.say({ ...call, callId: 's1', input: 3 })
     while (worker()?.pending !== 1) await Bun.sleep(1)
+    replace()
+    // A plain function call starts the next worker, and that one is replaced
+    // too. The store still waits for the first worker's write.
+    await callFunction('with-store-and-fn', 'countWords', stringify(['a b']), FIXTURES)
     reloadModules(['counter-store'], FIXTURES)
-    await calling
-    expect(a.received.at(-1)).toMatchObject({ error: 'Server code changed (counter-store)' })
-
     await a.say({ type: 'store:open', store: 'counter-store' })
-    expect(a.received.at(-1)).toMatchObject({ rev: 0, state: { count: 3 } })
+    await calling
+    expect(a.received.slice(1)).toMatchObject([
+      { type: 'store:change', callId: 's1', rev: 1 },
+      { type: 'store:result', callId: 's1' },
+      { type: 'store:snapshot', rev: 0, state: { count: 3 } }
+    ])
+    expect(a.received.at(-2)).not.toHaveProperty('error')
   } finally {
     restartWorker(FIXTURES)
     await rm(join(FIXTURES, 'data'), { recursive: true, force: true })
@@ -350,9 +364,8 @@ test('the agent is told about the author guide only when the skill has it', asyn
 test('a worker killed while it starts fails its request and the next one works', async () => {
   restartWorker(FIXTURES)
   const first = callStore(FIXTURES, { store: STORE })
-  const starting = () => getWorkersDebugSnapshot().find(slot => slot.workspacePath === FIXTURES)
-  while (!starting()) await Bun.sleep(1)
-  expect(starting()?.ready).toBe(false)
+  while (!worker()) await Bun.sleep(1)
+  expect(worker()?.ready).toBe(false)
   restartWorker(FIXTURES)
 
   expect(first).rejects.toThrow('Functions worker exited')

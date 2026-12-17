@@ -93,7 +93,8 @@ file. A store has one name only: the build refuses to export it twice, and
 `views/todo#default` is not valid, because each name would load its own copy of the state.
 
 There is no `dispose` hook. The worker exits when the server code changes, after 10 minutes
-idle, and when the env changes, and the system then closes its files and databases. Actions
+idle, and when the env changes, and the system then closes its files and databases. Before
+that it finishes and answers the store requests it already has, for up to 2 seconds. Actions
 write to the storage themselves, so nothing is left to save at that point.
 
 RPC reaches only the named function exports of a module, and a store is an object, so

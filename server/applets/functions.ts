@@ -33,6 +33,8 @@ type Pending = {
   resolve: (data: string) => void
   reject: (err: Error) => void
   timer: ReturnType<typeof setTimeout>
+  // A remote store request: a worker asked to exit still answers it.
+  store: boolean
 }
 
 type Slot = {
@@ -41,6 +43,8 @@ type Slot = {
   readyPromise: Promise<void>
   pending: Map<string, Pending>
   killed: boolean
+  // Why a worker was asked to exit, for requests it did not answer in time.
+  exitReason?: string
   // Introspection only (surfaced by /status) — not load-bearing.
   ready: boolean
   spawnedAt: number
@@ -53,45 +57,54 @@ type Slot = {
   modules: Set<string>
 }
 
-function rejectAndClearPending(slot: Slot, reason: string) {
-  for (const { reject, timer } of slot.pending.values()) {
+function rejectPending(slot: Slot, reason: string, keepStoreRequests = false) {
+  for (const [id, { reject, timer, store }] of slot.pending) {
+    if (store && keepStoreRequests) continue
+    slot.pending.delete(id)
     clearTimeout(timer)
     reject(new Error(reason))
   }
-  slot.pending.clear()
 }
 
 function killSlot(slot: Slot, reason: string) {
   if (slot.killed) return
   slot.killed = true
-  rejectAndClearPending(slot, reason)
+  rejectPending(slot, reason)
   try {
     slot.worker.kill()
   } catch {}
 }
 
-// How long a worker gets to finish its store actions and exit on its own before
-// we kill it outright.
+// How long a worker gets to answer its store requests before we kill it outright.
 const SHUTDOWN_GRACE_MS = 2_000
 
-// Each workspace's last worker asked to exit. Its store actions may still be writing.
-const leaving = new Map<string, Promise<unknown>>()
+// Workspaces with workers that were asked to exit and may still be writing to a
+// store's storage. Resolves when all of them are gone, and the entry goes with it.
+const leaving = new Map<string, Promise<void>>()
 
-// Same end state as killSlot — a dead worker — but the worker is asked to exit
-// so store actions that already started can finish their writes. Used when
-// server code changed.
+// Same end state as killSlot — a dead worker — but store requests it already has
+// are finished and answered first. A hard kill could cut a storage write in
+// half, or save a change that no window hears about.
 //
 // The slot is marked killed immediately, so a call arriving mid-shutdown spawns
-// a fresh worker rather than queueing behind a dying one. In-flight calls are
-// rejected rather than left to hit the 30s timeout.
+// a fresh worker rather than queueing behind a dying one. In-flight function
+// calls are rejected rather than left to hit the 30s timeout.
 function gracefulKillSlot(slot: Slot, reason: string) {
   if (slot.killed) return
+  // A worker that is still starting has no requests to finish.
+  if (!slot.ready) return killSlot(slot, reason)
   slot.killed = true
-  rejectAndClearPending(slot, reason)
-  leaving.set(
-    slot.workspacePath,
+  slot.exitReason = reason
+  rejectPending(slot, reason, true)
+
+  const { workspacePath } = slot
+  const gone: Promise<void> = Promise.all([
+    leaving.get(workspacePath),
     slot.worker.exited.catch(() => {})
-  )
+  ]).then(() => {
+    if (leaving.get(workspacePath) === gone) leaving.delete(workspacePath)
+  })
+  leaving.set(workspacePath, gone)
 
   const timer = setTimeout(() => {
     try {
@@ -116,7 +129,7 @@ const slots = new LRUCache<string, Slot>({
   ttl: WORKER_IDLE_TTL_MS,
   ttlAutopurge: true,
   updateAgeOnGet: true,
-  dispose: slot => killSlot(slot, 'Functions worker idle-evicted')
+  dispose: slot => gracefulKillSlot(slot, 'Functions worker idle-evicted')
 })
 
 function spawnSlot(workspacePath: string, workspaceEnv: Record<string, string>): Slot {
@@ -163,7 +176,7 @@ function spawnSlot(workspacePath: string, workspaceEnv: Record<string, string>):
       // Mark slot dead and reject pending. Then drop from cache without
       // re-disposing (the worker is already gone).
       slot.killed = true
-      rejectAndClearPending(slot, 'Functions worker exited')
+      rejectPending(slot, slot.exitReason ?? 'Functions worker exited')
       // Let go of callers still waiting for a worker that died while starting.
       readyResolve()
       if (slots.peek(workspacePath) === slot) slots.delete(workspacePath)
@@ -180,6 +193,13 @@ function spawnSlot(workspacePath: string, workspaceEnv: Record<string, string>):
       if (msg.type === 'ready') {
         slot.ready = true
         readyResolve()
+        return
+      }
+
+      // Asked to exit, and every store request is answered. Messages arrive in
+      // order, so no answer is lost by killing it now.
+      if (msg.type === 'drained') {
+        slot.worker.kill()
         return
       }
 
@@ -254,7 +274,7 @@ function callInSlot(
       reject(new Error(`Function call timed out: ${module}/${name}`))
     }, CALL_TIMEOUT_MS)
 
-    slot.pending.set(id, { resolve, reject, timer })
+    slot.pending.set(id, { resolve, reject, timer, store: message.type === 'store' })
 
     try {
       slot.worker.send({ id, ...message })
@@ -298,9 +318,13 @@ export async function callStore(
 ): Promise<string> {
   const previous = storeSendOrder.get(workspacePath) ?? Promise.resolve()
   const sent = previous.then(async () => {
-    const workspaceEnv = await resolveWorkspaceEnv(workspacePath)
-    // A new worker must load the store only after the old one finished its writes.
-    await leaving.get(workspacePath)
+    let workspaceEnv = await resolveWorkspaceEnv(workspacePath)
+    // A new worker must load the store only after the old ones finished their writes.
+    while (leaving.has(workspacePath)) {
+      await leaving.get(workspacePath)
+      // The env may have changed during the wait.
+      workspaceEnv = await resolveWorkspaceEnv(workspacePath)
+    }
     const slot = getOrSpawn(workspacePath, workspaceEnv)
     await slot.readyPromise
     // Wrapped, so the line waits for the hand-over only, not for the answer.
@@ -352,11 +376,10 @@ export function killAllWorkers() {
 
 // Reap a workspace's worker so the next callFunction spawns a fresh one with
 // up-to-date env. A running process can't pick up new env vars, so an env
-// change (UI override or .env edit) requires this hard restart — distinct from
-// reloadModules, which only swaps module code inside the live worker.
+// change (UI override or .env edit) requires a new process.
 export function restartWorker(workspacePath: string) {
   const slot = slots.peek(workspacePath)
-  if (slot) killSlot(slot, 'Workspace env changed')
+  if (slot) gracefulKillSlot(slot, 'Workspace env changed')
   slots.delete(workspacePath)
 }
 
