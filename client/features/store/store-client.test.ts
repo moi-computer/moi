@@ -169,6 +169,30 @@ test('a failed load shows as a sync error', () => {
   expect(client.getView()).toEqual({ loaded: false, state: undefined, syncError: 'load failed' })
 })
 
+test('a change that applies clears an old sync error', () => {
+  const { client, receive } = setup()
+  receive({ type: 'store:snapshot', store: STORE, error: 'timed out' })
+  expect(client.getView().syncError).toBe('timed out')
+  receive(added(1, 't1', 'Milk', 'x'))
+  expect(client.getView().syncError).toBeUndefined()
+})
+
+test('the object a caller passes stays its own', () => {
+  const { client, data } = setup()
+  const todo = { id: 't1', text: 'Milk' }
+  const push = ((state: State, input: Todo) => void state.items.push(input)) as unknown as Guess
+  void client.call('add', todo, push)
+  todo.text = ''
+  void client.call('add', { id: 't2', text: 'Bread' }, push)
+  expect(data().items.map(item => item.text)).toEqual(['Milk', 'Bread'])
+})
+
+test('an input that is not JSON rejects the call and sends nothing', async () => {
+  const { client, sent } = setup()
+  await expect(client.call('add', { id: 1n })).rejects.toThrow()
+  expect(sent).toHaveLength(1)
+})
+
 test('opening a store again asks the server again', () => {
   const sent: object[] = []
   let listener: SocketListener | undefined

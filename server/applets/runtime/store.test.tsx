@@ -85,6 +85,19 @@ test('one guess can call another with this', () => {
   expect(renderToStaticMarkup(<View />)).toBe('<p>Milk,Milk</p>')
 })
 
+test('a call before the host attaches the bridge does not break the store', async () => {
+  const warn = spyOn(console, 'warn').mockImplementation(() => {})
+  try {
+    const todos = __store(STORE)
+    await expect(todos.add?.('early')).rejects.toThrow('Remote store is unavailable')
+    const { sent } = attachHub()
+    void todos.add?.('Milk')
+    expect(sent.at(-1)).toMatchObject({ type: 'store:call', name: 'add', input: 'Milk' })
+  } finally {
+    warn.mockRestore()
+  }
+})
+
 test('without the host store the hooks stay empty and actions reject', async () => {
   const warn = spyOn(console, 'warn').mockImplementation(() => {})
   try {

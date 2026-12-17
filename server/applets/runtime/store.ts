@@ -29,12 +29,15 @@ const connections = new WeakMap<object, () => Client>()
 export function __store(name?: string) {
   const guesses: Record<string, Guess | undefined> = {}
   let client: Client | undefined
+  let warned = false
   const connect = (): Client => {
     if (client) return client
     const hub = (__getBridge() as Bridge | null)?.store
     if (!hub || !name) {
-      console.warn(`[moi/store] ${UNAVAILABLE}. Stores stay empty and actions reject.`)
-      return (client = unavailable)
+      if (!warned) console.warn(`[moi/store] ${UNAVAILABLE}. Stores stay empty and actions reject.`)
+      warned = true
+      // Not kept: the host may attach the bridge after an early call.
+      return unavailable
     }
     return (client = hub.open(name))
   }

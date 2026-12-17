@@ -10,6 +10,11 @@ export default defineStore({
       if (!input) throw new Error('Text is empty')
       rows.push(input)
       state.rows.push(input)
+    },
+    addAndReturnBigInt(state, input: string) {
+      rows.push(input)
+      state.rows.push(input)
+      return 1n
     }
   }
 })

@@ -272,6 +272,18 @@ test('the actions of a store write to its storage themselves', async () => {
   expect(a.received.at(-1)).toMatchObject({ rev: 1, state: { rows: ['first', 'second'] } })
 })
 
+test('a change is kept when the returned value is not JSON', async () => {
+  const a = openWindow()
+  const call = { type: 'store:call', store: 'own-storage', name: 'addAndReturnBigInt' }
+  await a.say({ type: 'store:open', store: 'own-storage' })
+  await a.say({ ...call, callId: 'b1', input: 'big' })
+  expect(a.received.slice(1)).toMatchObject([
+    { type: 'store:change', callId: 'b1', patches: [{ op: 'add', value: 'big' }] },
+    { type: 'store:result', callId: 'b1' }
+  ])
+  expect(a.received.at(-1)).not.toHaveProperty('error')
+})
+
 test('a state that is not an object or an array answers the open with an error', async () => {
   const a = openWindow()
   await a.say({ type: 'store:open', store: 'number-store' })

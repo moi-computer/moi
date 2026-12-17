@@ -46,12 +46,15 @@ export class StoreClient {
   getView = (): StoreView => this.view
   getConnection = (): StoreConnection => this.connection
 
-  call(name: string, input: unknown, guess?: Guess): Promise<unknown> {
+  async call(name: string, value: unknown, guess?: Guess): Promise<unknown> {
+    // A copy, as the server gets it: Immer freezes what a guess puts in the state,
+    // and the caller may change its object later.
+    const input: unknown = value === undefined ? undefined : JSON.parse(JSON.stringify(value))
     const callId = crypto.randomUUID()
     const message = { type: 'store:call', store: this.store, callId, name, input }
     // No offline queue: a call needs an open socket.
     if (this.connection !== 'open' || !this.send(message as StoreClientMessage)) {
-      return Promise.reject(new Error('Not connected'))
+      throw new Error('Not connected')
     }
     this.waiting.push({ callId, input, guess })
     this.refresh()
@@ -112,6 +115,7 @@ export class StoreClient {
     try {
       this.confirmed = applyPatches(this.confirmed as object, change.patches)
       this.rev = change.rev
+      this.syncError = undefined
       return true
     } catch {
       return false

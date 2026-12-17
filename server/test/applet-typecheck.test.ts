@@ -81,7 +81,9 @@ export default defineStore({
       state.items.push({ id: ctx.callId, text: input.text })
       return state.items.length
     },
-    async clear(state) { state.items = [] }
+    async clear(state) { state.items = [] },
+    trim(state, input?: number) { state.items.length = input ?? 10 },
+    keep(state, input = 10) { state.items.length = input }
   }
 })
 export const tags = defineStore({
@@ -98,6 +100,11 @@ export const wrong = defineStore({ load: () => 5, actions: {} })
 import todos, { tags } from './todo.server'
 todos.optimistic({
   add(state, input, ctx) { state.items.push({ id: ctx.callId, text: input.text }) },
+  trim(state, input) {
+    state.items.length = input ?? 10
+    // @ts-expect-error An optional input may be missing in the guess too.
+    state.items.length = input
+  },
   // @ts-expect-error Only the server's actions can have a guess.
   rename(state) { state.items = [] }
 })
@@ -112,6 +119,11 @@ export default function Todo() {
   const count: Promise<number> = todos.add({ text: 'Milk' })
   const viaHook: Promise<number | undefined> = add.run({ text: 'Milk' })
   const cleared: Promise<void> = todos.clear()
+  const trimmed: Promise<void>[] = [todos.trim(), todos.trim(5), todos.keep(), todos.keep(5)]
+  // @ts-expect-error An optional input has a type too.
+  void todos.trim('5')
+  // @ts-expect-error This action has no input.
+  void todos.clear(5)
   // @ts-expect-error The input must match the server action.
   void todos.add({ title: 'Milk' })
   // @ts-expect-error Storage hooks are not actions.
@@ -119,7 +131,7 @@ export default function Todo() {
   const tagged: Promise<void> = tags.add('work')
   // @ts-expect-error Each store has its own actions.
   void tags.clear()
-  void count; void viaHook; void cleared; void tagged
+  void count; void viaHook; void cleared; void tagged; void trimmed
   return view.data.length + whole.data.items.length + (open ? 1 : 0)
 }
 `

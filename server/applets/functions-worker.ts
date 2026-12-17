@@ -151,8 +151,15 @@ async function storeRequest(raw: StoreMessage): Promise<StoreSnapshot | StoreCal
     const returned: unknown = await action.call(definition.actions, draft, raw.input, {
       callId: raw.callId
     })
-    // Copy the result while the draft is alive: it may point into the draft.
-    const result = returned === undefined ? undefined : JSON.parse(JSON.stringify(returned))
+    // Copy the result while the draft is alive: it may point into the draft. The
+    // action already wrote to its storage, so a result that is not JSON must not
+    // stop the change.
+    let result: StoreCallReply['result']
+    try {
+      if (returned !== undefined) result = JSON.parse(JSON.stringify(returned))
+    } catch {
+      console.error(`[mei] "${raw.name}" of ${raw.store} returned a value that is not JSON`)
+    }
     let patches: Patch[] = []
     const next: unknown = finishDraft(draft, made => {
       patches = made

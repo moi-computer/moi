@@ -21,15 +21,24 @@ declare module 'moi/store' {
   export type Store<S> = { readonly [state]?: S }
 
   // `name(state, input, ctx) => R` on the server is `name(input) => Promise<R>` here.
+  // An optional input stays optional.
   type Action<F> = F extends (state: never, ...rest: infer Rest) => infer R
-    ? Rest extends [infer Input, ...unknown[]]
-      ? (input: Input) => Promise<Awaited<R>>
-      : () => Promise<Awaited<R>>
+    ? Rest extends []
+      ? () => Promise<Awaited<R>>
+      : Rest extends [infer Input, ...unknown[]]
+        ? (input: Input) => Promise<Awaited<R>>
+        : Rest extends [(infer Input)?, ...unknown[]]
+          ? (input?: Input) => Promise<Awaited<R>>
+          : never
     : never
   type GuessOf<S, F> = F extends (state: never, ...rest: infer Rest) => unknown
-    ? Rest extends [infer Input, ...unknown[]]
-      ? (state: S, input: Input, ctx: StoreContext) => void
-      : (state: S, input: undefined, ctx: StoreContext) => void
+    ? Rest extends []
+      ? (state: S, input: undefined, ctx: StoreContext) => void
+      : Rest extends [infer Input, ...unknown[]]
+        ? (state: S, input: Input, ctx: StoreContext) => void
+        : Rest extends [(infer Input)?, ...unknown[]]
+          ? (state: S, input: Input | undefined, ctx: StoreContext) => void
+          : never
     : never
 
   type Guesses<S, A> = { [K in keyof A]?: GuessOf<S, A[K]> }
