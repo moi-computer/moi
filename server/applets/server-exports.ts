@@ -13,11 +13,22 @@ type ExportKind = 'function' | 'store' | 'type' | 'other'
 const PARSER_PLUGINS: ParserPlugin[] = [
   'typescript',
   'decorators-legacy',
+  'decoratorAutoAccessors',
   'explicitResourceManagement'
 ]
 
-// Names travel in RPC URLs and store messages, which accept only these characters.
-const EXPORT_NAME = /^[A-Za-z0-9_$]+$/
+// A store's name travels in messages, which accept only these characters.
+const STORE_NAME = /^[A-Za-z0-9_$]+$/
+// The browser gets a module that exports the same names, so they must be identifiers.
+const IDENTIFIER = /^[\p{ID_Start}$_][\p{ID_Continue}$]*$/u
+
+// A namespace like this has no value, so TypeScript erases it.
+function hasOnlyTypes(body: Statement[]): boolean {
+  return body.every(node => {
+    const inner = node.type === 'ExportNamedDeclaration' ? node.declaration : node
+    return inner?.type === 'TSTypeAliasDeclaration' || inner?.type === 'TSInterfaceDeclaration'
+  })
+}
 
 function unwrapTypes(expression: Expression): Expression {
   while (
@@ -79,7 +90,9 @@ export function parseServerExports(source: string, filePath: string): ServerExpo
     switch (node.type) {
       case 'FunctionDeclaration':
         if (!node.id) return []
-        values.set(node.id.name, node.async && !node.generator ? 'function' : 'other')
+        // An async generator cannot be called from a browser, but another server
+        // file may import it.
+        values.set(node.id.name, node.async ? 'function' : 'other')
         return [node.id.name]
       case 'VariableDeclaration':
         if (node.declare) return []
@@ -93,6 +106,14 @@ export function parseServerExports(source: string, filePath: string): ServerExpo
       case 'TSModuleDeclaration': {
         if (node.declare || !node.id) return []
         const name = node.id.type === 'Identifier' ? node.id.name : node.id.value
+        if (
+          node.type === 'TSModuleDeclaration' &&
+          node.body.type === 'TSModuleBlock' &&
+          hasOnlyTypes(node.body.body)
+        ) {
+          types.add(name)
+          return []
+        }
         values.set(name, 'other')
         return [name]
       }
@@ -136,7 +157,7 @@ export function parseServerExports(source: string, filePath: string): ServerExpo
           `.server.ts files can only export async functions and stores made with defineStore.`
       )
     }
-    if (!EXPORT_NAME.test(name)) {
+    if (!(kind === 'store' ? STORE_NAME : IDENTIFIER).test(name)) {
       throw new Error(
         `"${name}" in ${file} is not a valid export name. Use only A-Z, a-z, 0-9, _ and $.`
       )
@@ -157,12 +178,8 @@ export function parseServerExports(source: string, filePath: string): ServerExpo
   }
 
   for (const node of body) {
-    if (node.type === 'ExportAllDeclaration') {
-      if (node.exportKind === 'type') continue
-      throw new Error(
-        `${file} re-exports "${node.source.value}". Define the functions and stores in ${file} itself.`
-      )
-    }
+    // `export * from` is not followed: the browser does not get those names.
+    if (node.type === 'ExportAllDeclaration') continue
     if (node.type === 'ExportDefaultDeclaration') {
       const { declaration } = node
       if (declaration.type === 'TSDeclareFunction') continue

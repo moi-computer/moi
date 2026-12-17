@@ -79,6 +79,15 @@ async function loadModule(name: string): Promise<Record<string, unknown>> {
   return mod
 }
 
+async function disposeModule(name: string, mod: Record<string, unknown>) {
+  if (typeof mod.dispose !== 'function') return
+  try {
+    await (mod.dispose as () => Promise<void>)()
+  } catch (err) {
+    console.error(`[mei] dispose error in ${name}.server.ts:`, err)
+  }
+}
+
 // Remote stores (docs/remote-store.md). The real state of every store lives
 // here, in this worker's memory, next to the module that defines it.
 type StoreDefinition = {
@@ -206,10 +215,12 @@ process.on('message', async (raw: IncomingMessage) => {
   // Graceful exit: the parent replaces this process to pick up edited server
   // code. A new process is the only way, because Bun's ESM registry pins what a
   // module imports and the `?t=` buster above covers only the .server.ts itself.
-  // Store requests that already arrived are finished and answered first. Then the
+  // Store requests that already arrived are finished and answered first, then each
+  // module's `dispose()` runs, so it can close a db handle or a timer. Then the
   // parent kills us, also when we take too long.
   if (raw.type === 'shutdown') {
     await Promise.all(storeAnswers)
+    for (const [name, mod] of moduleCache) await disposeModule(name, mod)
     send({ type: 'drained' })
     return
   }

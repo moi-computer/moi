@@ -18,6 +18,8 @@ describe('parseServerExports', () => {
     ['export list', 'async function f() {}\nexport { f }'],
     ['list before the declaration', 'export { f }\nconst f = async () => 1'],
     ['renamed', 'async function load() {}\nexport { load as f }'],
+    ['generator', 'export async function* f() {}'],
+    ['next to a re-export of everything', 'export async function f() {}\nexport * from "./x"'],
     ['overloads', 'export function f(a: string): Promise<void>\nexport async function f(a: any) {}']
   ])('finds an async function: %s', (_name, source) => {
     expect(read(source)).toEqual({ functions: ['f'], stores: [] })
@@ -41,6 +43,7 @@ describe('parseServerExports', () => {
       export { G, H }
       export type { F } from './types'
       export type * from './types'
+      export namespace I { export type A = 1 }
     `
     expect(read(source)).toEqual({ functions: [], stores: [] })
   })
@@ -50,7 +53,7 @@ describe('parseServerExports', () => {
       import data from './data.json' with { type: 'json' }
       await Promise.resolve()
       function sealed(target: unknown) {}
-      @sealed class Cache {}
+      @sealed class Cache { accessor size = 1 }
       export async function f() { using handle = open(); return data }
     `
     expect(read(source).functions).toEqual(['f'])
@@ -77,7 +80,6 @@ describe('parseServerExports', () => {
 
   test.each([
     ['sync function', 'export function f() {}'],
-    ['generator', 'export async function* f() {}'],
     ['value', 'export const f = 1'],
     ['value next to a lookalike comment', '// export async function f\nexport const f = 1'],
     ['value next to a lookalike string', 'const s = "export async function f"\nexport const f = 1'],
@@ -107,7 +109,7 @@ describe('parseServerExports', () => {
     expect(() => read(source)).toThrow('The default export of todo.server.ts is not a store')
   })
 
-  test.each(['export * from "./x"', 'export * as x from "./x"', 'export { f } from "./x"'])(
+  test.each(['export * as x from "./x"', 'export { f } from "./x"'])(
     'refuses a re-export: %s',
     source => {
       expect(() => read(source)).toThrow('todo.server.ts re-exports "./x"')
@@ -120,7 +122,10 @@ describe('parseServerExports', () => {
   })
 
   test('refuses a name that cannot travel in a message', () => {
-    expect(() => read('export async function größe() {}')).toThrow('not a valid export name')
+    expect(() => read(STORE + 'export const größe = defineStore({})')).toThrow(
+      'not a valid export name'
+    )
+    expect(read('export async function größe() {}').functions).toEqual(['größe'])
   })
 
   test('names the file in a syntax error', () => {

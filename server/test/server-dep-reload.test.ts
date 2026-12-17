@@ -93,6 +93,33 @@ test('editing a helper imported only by a .server.ts reaches a live worker', asy
   expect(await rows()).toBe('v2')
 })
 
+test('a server module is disposed before its worker is replaced', async () => {
+  const server = (version: string) =>
+    seed(
+      '.moi/widgets/clock.server.ts',
+      `export async function rows() { return '${version}' }
+export async function dispose() { await Bun.write('disposed.txt', '${version}') }`
+    )
+  seed(
+    '.moi/widgets/clock.tsx',
+    [
+      `import { rows } from './clock.server'`,
+      `export default function Clock() { return <div>{String(rows)}</div> }`
+    ].join('\n')
+  )
+  server('v1')
+  await bundle()
+  expect(await rows()).toBe('v1')
+
+  server('v2')
+  await bundle()
+  const disposed = Bun.file(join(WS, 'disposed.txt'))
+  const text = () => disposed.text().catch(() => '')
+  for (let i = 0; i < 100 && !(await text()); i++) await Bun.sleep(10)
+  expect(await text()).toBe('v1')
+  expect(await rows()).toBe('v2')
+})
+
 // The browser reloads an applet on its event; the old worker must be gone by then.
 test('the worker is replaced before a rebuilt applet is announced', async () => {
   const server = (kind: string, version: string) =>
