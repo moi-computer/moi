@@ -30,8 +30,7 @@ function createWindow() {
     send: (data: string) => received.push(JSON.parse(data)),
     subscribe: (topic: string) => topics.add(topic)
   }
-  const say = (message: object) =>
-    handleStoreMessage(socket, JSON.stringify(message), 'ws1', FIXTURES)
+  const say = (message: object) => handleStoreMessage(socket, message, 'ws1', FIXTURES)
   return { topics, received, socket, say }
 }
 
@@ -163,9 +162,9 @@ test('a result that points into the state arrives as plain data', async () => {
 
 test('only store modules and their actions can be addressed', async () => {
   const a = openWindow()
-  // Text that is not a message is dropped.
-  await handleStoreMessage(a.socket, 'not json', 'ws1', FIXTURES)
-  await handleStoreMessage(a.socket, 'null', 'ws1', FIXTURES)
+  // A value that is not a message is dropped.
+  await handleStoreMessage(a.socket, 'text', 'ws1', FIXTURES)
+  await handleStoreMessage(a.socket, null, 'ws1', FIXTURES)
   expect(a.received).toEqual([])
   // A name the wire format refuses is answered, so the window does not wait.
   const error = 'Invalid store or action name'

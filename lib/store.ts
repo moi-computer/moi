@@ -1,5 +1,5 @@
 // Wire format of the remote store (docs/remote-store.md). Every message rides
-// the workspace events socket and starts with `"type":"store:`.
+// the workspace events socket and has a `type` that starts with `store:`.
 import type { Patch } from 'immer'
 import type { JsonValue } from 'moi'
 

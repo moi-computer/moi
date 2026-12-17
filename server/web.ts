@@ -228,15 +228,19 @@ export const app = Bun.serve<WsData>({
     },
     async message(ws, message) {
       if (ws.data.channel === 'workspace') {
-        // Remote store traffic; the client always writes `type` first.
-        if (String(message).startsWith('{"type":"store:')) {
+        let data: unknown
+        try {
+          data = JSON.parse(String(message))
+        } catch {}
+        const type = (data as { type?: unknown } | null | undefined)?.type
+        if (typeof type === 'string' && type.startsWith('store:')) {
           if (ws.data.workspacePath) {
-            void handleStoreMessage(ws, String(message), ws.data.workspaceId, ws.data.workspacePath)
+            void handleStoreMessage(ws, data, ws.data.workspaceId, ws.data.workspacePath)
           }
           return
         }
         // Presence starts with the first presence message; until then the socket only pings.
-        if (!ws.data.presence && String(message) === '{"type":"ping"}') {
+        if (!ws.data.presence && type === 'ping') {
           ws.send('{"type":"pong"}')
         } else if (getAppConfig().environment === 'cloud' && ws.data.workspacePath) {
           if (!ws.data.presence) {
@@ -246,7 +250,7 @@ export const app = Bun.serve<WsData>({
             })
           }
           ws.data.presence = true
-          collabManager.message(ws, message)
+          collabManager.message(ws, message, data)
         }
         return
       }

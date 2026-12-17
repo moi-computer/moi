@@ -41,16 +41,10 @@ const errorMessage = (error: unknown) => (error instanceof Error ? error.message
 
 export async function handleStoreMessage(
   ws: StoreSocket,
-  text: string,
+  message: unknown,
   workspaceId: string,
   workspacePath: string
 ): Promise<void> {
-  let message: unknown
-  try {
-    message = JSON.parse(text)
-  } catch {
-    return
-  }
   if (!isStoreClientMessage(message)) {
     // A name the wire format refuses: answer, so the window does not wait forever.
     const { type, store, callId } = (message ?? {}) as Record<string, unknown>

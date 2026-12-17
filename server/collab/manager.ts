@@ -309,7 +309,8 @@ export class CollabManager {
     this.livenessTimer.unref()
   }
 
-  message(socket: ClientSocket, raw: string | Uint8Array) {
+  // `message` is the parsed frame when the caller already has it; `raw` still sets the size.
+  message(socket: ClientSocket, raw: string | Uint8Array, message?: unknown) {
     const binding = this.bindings.get(socket)
     if (!binding || binding.closed) return
     const size = typeof raw === 'string' ? new TextEncoder().encode(raw).length : raw.byteLength
@@ -317,10 +318,11 @@ export class CollabManager {
       this.disconnect(binding, 'Collab message is too large')
       return
     }
-    let message: unknown
-    try {
-      message = JSON.parse(typeof raw === 'string' ? raw : new TextDecoder().decode(raw))
-    } catch {}
+    if (message === undefined) {
+      try {
+        message = JSON.parse(typeof raw === 'string' ? raw : new TextDecoder().decode(raw))
+      } catch {}
+    }
     if (!isCollabClientMessage(message)) {
       this.emit(binding, {
         type: 'error',
