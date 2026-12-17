@@ -44,7 +44,7 @@ call, so it does not share a warm worker's module state.
 Workers start from a neutral directory to avoid Bun automatically loading a
 workspace `.env`, then switch to the workspace root. The parent supplies the
 resolved workspace environment. Module paths remain relative to `.moi/`.
-Changes to server modules cause workers to restart.
+Changes to server modules cause workers to dispose cached modules and restart.
 
 The relevant tests are `server/test/applet-log.test.ts`,
 `server/test/applet-typecheck.test.ts`, `server/test/functions.test.ts`,
