@@ -454,6 +454,9 @@ The component fetches on mount; after you change underlying data a server fn rea
 It's plain Bun — every Bun API is available with no setup: `bun:sqlite`, `Bun.redis`, `Bun.s3`,
 `Bun.file`, `fetch`, …
 
+For live state shared between people or windows, use a remote store instead. Read
+[Remote store](references/STORE.md) first.
+
 ### Files and assets
 
 - **Bundled asset** — `import logo from './logo.png'` resolves to a URL at build time (images &
