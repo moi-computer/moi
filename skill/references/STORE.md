@@ -110,7 +110,8 @@ one at a time, and sends every change to every window.
   must make the same change to both; a change to only one of them is a bug.
 - An action that writes several rows wraps them in one transaction.
 - Moi calls `load` once, when the store is first needed. Nothing else reads the storage. After
-  you change the database or the file yourself, run `moi refresh`: every store is loaded again.
+  you change the database or the file yourself, run `moi bundle --force --only views/<id>` for
+  an applet that uses the store. It loads the store again; `moi refresh` does not.
 - IDs must come from storage: `load` must return the same IDs after a restart.
 - Do not close the database. Moi can stop the server process at any time and there is no
   hook for it, so every action must leave the storage complete.
@@ -157,7 +158,7 @@ import { cards, members } from './board.server'
 ```
 
 - Write `defineStore(...)` directly in the export or in a `const` of the same file. The
-  build does not follow helpers that return a store, and it refuses re-exports.
+  build does not follow helpers that return a store, or re-exports.
 - Export each store under one name.
 - Stores do not see each other's state, and their actions can run at the same time. Data
   that must change together belongs in one store.
@@ -276,6 +277,6 @@ function AddButton() {
 
 - The whole state is kept in memory and sent to each window. Use it for hundreds of
   records, not for an archive.
-- The state in memory is loaded again from storage after the server code changes, the
-  server restarts, or `moi refresh`.
+- The state in memory is loaded again from storage after the server code changes or the
+  server restarts.
 - A call that takes longer than 30 seconds rejects in the browser.

@@ -75,8 +75,9 @@ A store is an export of a `.server.ts` file made with `defineStore`. It goes thr
 
 - The export check (`server/applets/server-exports.ts`) reads the syntax tree and never runs
   the file. It sorts exports into async functions, stores (a direct call of `defineStore`
-  imported from `moi/store`), and types, which it skips. Any other export fails the build:
-  re-exports, sync functions, and a default export that is not a store.
+  imported from `moi/store`), and types, which it skips. It also skips `export * from`. Any
+  other export fails the build: named re-exports, sync functions, and a default export that
+  is not a store.
 - For a store the browser gets `__store('views/todo')`, a handle from the `moi/store`
   runtime. Action names are not needed at build time: the handle is a proxy, and the types
   come from the server file.
@@ -92,10 +93,11 @@ clash. Each store has its own state, `epoch`, `rev`, and queue, also next to oth
 file. A store has one name only: the build refuses to export it twice, and
 `views/todo#default` is not valid, because each name would load its own copy of the state.
 
-There is no `dispose` hook. The worker exits when the server code changes, after 10 minutes
+A store has no `dispose` hook. The worker exits when the server code changes, after 10 minutes
 idle, and when the env changes, and the system then closes its files and databases. Before
-that it finishes and answers the store requests it already has, for up to 2 seconds. Actions
-write to the storage themselves, so nothing is left to save at that point.
+that it finishes and answers the store requests it already has, then calls the `dispose`
+function of each server file that exports one, all within 2 seconds. Actions write to the
+storage themselves, so nothing is left to save at that point.
 
 RPC reaches only the named function exports of a module, and a store is an object, so
 nothing in a store can be called around the queue. Named functions in the same file are
@@ -222,7 +224,7 @@ change to the topic `store:<workspaceId>:<store>`, and answers the caller. All s
 all store logic are in the worker, next to the author's code. The main process keeps no
 store state.
 
-Worker restarts (code change, env change, `moi refresh`, 10 minutes idle, server restart) lose the state in
+Worker restarts (code change, env change, 10 minutes idle, server restart) lose the state in
 memory. The next open or call loads the state again and makes a new `epoch`. Windows notice
 the new epoch on the next message and ask for a snapshot. After a code change the applet
 bundle is rebuilt and reloaded anyway, which opens the store again.

@@ -75,7 +75,8 @@ function killSlot(slot: Slot, reason: string) {
   } catch {}
 }
 
-// How long a worker gets to answer its store requests before we kill it outright.
+// How long a worker gets to answer its store requests and run its modules'
+// `dispose()` before we kill it outright.
 const SHUTDOWN_GRACE_MS = 2_000
 
 // Workspaces with workers that were asked to exit and may still be writing to a
@@ -83,8 +84,9 @@ const SHUTDOWN_GRACE_MS = 2_000
 const leaving = new Map<string, Promise<void>>()
 
 // Same end state as killSlot — a dead worker — but store requests it already has
-// are finished and answered first. A hard kill could cut a storage write in
-// half, or save a change that no window hears about.
+// are finished and answered first, and each cached module's `dispose()` runs. A
+// hard kill could cut a storage write in half, save a change that no window hears
+// about, or strand whatever those modules hold open.
 //
 // The slot is marked killed immediately, so a call arriving mid-shutdown spawns
 // a fresh worker rather than queueing behind a dying one. In-flight function
@@ -196,7 +198,7 @@ function spawnSlot(workspacePath: string, workspaceEnv: Record<string, string>):
         return
       }
 
-      // Asked to exit, and every store request is answered. Messages arrive in
+      // Asked to exit, and nothing is left to finish. Messages arrive in
       // order, so no answer is lost by killing it now.
       if (msg.type === 'drained') {
         slot.worker.kill()
@@ -374,12 +376,12 @@ export function killAllWorkers() {
   slots.clear()
 }
 
-// Reap a workspace's worker so the next call spawns a fresh one, with up-to-date
-// env and with every store loaded from its storage again. A running process can
-// do neither.
-export function restartWorker(workspacePath: string, reason = 'Workspace env changed') {
+// Reap a workspace's worker so the next callFunction spawns a fresh one with
+// up-to-date env. A running process can't pick up new env vars, so an env
+// change (UI override or .env edit) requires a new process.
+export function restartWorker(workspacePath: string) {
   const slot = slots.peek(workspacePath)
-  if (slot) gracefulKillSlot(slot, reason)
+  if (slot) gracefulKillSlot(slot, 'Workspace env changed')
   slots.delete(workspacePath)
 }
 
