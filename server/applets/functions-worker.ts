@@ -216,12 +216,16 @@ process.on('message', async (raw: IncomingMessage) => {
   // code. A new process is the only way, because Bun's ESM registry pins what a
   // module imports and the `?t=` buster above covers only the .server.ts itself.
   // Store requests that already arrived are finished and answered first, then each
-  // module's `dispose()` runs, so it can close a db handle or a timer. Then the
-  // parent kills us, also when we take too long.
+  // module's `dispose()` runs, so it can close a db handle or a timer. The
+  // parent hard-kills us if we take too long.
   if (raw.type === 'shutdown') {
     await Promise.all(storeAnswers)
     for (const [name, mod] of moduleCache) await disposeModule(name, mod)
+    // The parent disconnects once it has read every answer. Exiting before that
+    // could lose one. It may also be gone already.
+    process.on('disconnect', () => process.exit(0))
     send({ type: 'drained' })
+    if (!process.connected) process.exit(0)
     return
   }
 

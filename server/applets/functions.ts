@@ -199,9 +199,9 @@ function spawnSlot(workspacePath: string, workspaceEnv: Record<string, string>):
       }
 
       // Asked to exit, and nothing is left to finish. Messages arrive in
-      // order, so no answer is lost by killing it now.
+      // order, so no answer is lost by letting it exit now.
       if (msg.type === 'drained') {
-        slot.worker.kill()
+        slot.worker.disconnect()
         return
       }
 

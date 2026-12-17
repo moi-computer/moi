@@ -93,12 +93,14 @@ test('editing a helper imported only by a .server.ts reaches a live worker', asy
   expect(await rows()).toBe('v2')
 })
 
-test('a server module is disposed before its worker is replaced', async () => {
+test('a replaced worker disposes its modules and exits by itself', async () => {
   const server = (version: string) =>
     seed(
       '.moi/widgets/clock.server.ts',
-      `export async function rows() { return '${version}' }
-export async function dispose() { await Bun.write('disposed.txt', '${version}') }`
+      `import { appendFileSync } from 'node:fs'
+process.on('exit', () => appendFileSync('ended.txt', ' exit ${version}'))
+export async function rows() { return '${version}' }
+export async function dispose() { appendFileSync('ended.txt', 'dispose ${version}') }`
     )
   seed(
     '.moi/widgets/clock.tsx',
@@ -113,10 +115,12 @@ export async function dispose() { await Bun.write('disposed.txt', '${version}') 
 
   server('v2')
   await bundle()
-  const disposed = Bun.file(join(WS, 'disposed.txt'))
-  const text = () => disposed.text().catch(() => '')
-  for (let i = 0; i < 100 && !(await text()); i++) await Bun.sleep(10)
-  expect(await text()).toBe('v1')
+  const ended = () =>
+    Bun.file(join(WS, 'ended.txt'))
+      .text()
+      .catch(() => '')
+  for (let i = 0; i < 100 && !(await ended()).includes('exit'); i++) await Bun.sleep(10)
+  expect(await ended()).toBe('dispose v1 exit v1')
   expect(await rows()).toBe('v2')
 })
 
