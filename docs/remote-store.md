@@ -210,7 +210,7 @@ browser                               owner's Moi server              functions 
 applet bundle
   todo.tsx (guesses)
   moi/store runtime (thin)
-        | bridge.store
+        | bridge.storeHub
 host: client/features/store           web.ts, 'workspace' channel
   store client per (workspace,store)    | store:* messages
   uses the workspace socket  <------>  server/applets/store.ts  <-->  store part of
@@ -236,7 +236,7 @@ bundle is rebuilt and reloaded anyway, which opens the store again.
 - `server/applets/functions.ts`: `callStore()`, reuses `callInSlot` with the new message.
 - `server/applets/store.ts`: New. Relay between socket and worker.
 - `server/web.ts`: One branch in the `workspace` channel.
-- `server/applets/runtime/store.ts`: New. The store handle, hooks, `useAction`, calls `bridge.store`.
+- `server/applets/runtime/store.ts`: New. The store handle, hooks, `useAction`, calls `bridge.storeHub`.
 - `server/applets/build-applet.ts`: Resolve `moi/store`; each store in a `.server.ts` file becomes a name-only stub.
 - `server/applets/server-exports.ts`: New. Sorts the exports of a server file by its syntax tree.
 - `server/applets/declarations/store.d.ts`: New. Public types.

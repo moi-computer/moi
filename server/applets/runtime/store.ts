@@ -6,7 +6,7 @@ import type { Guess, StoreClient, StoreHub } from '../../../client/features/stor
 
 import { __getBridge } from './moi'
 
-type Bridge = { readonly store?: StoreHub }
+type Bridge = { readonly storeHub?: StoreHub }
 type Client = Pick<StoreClient, 'subscribe' | 'getView' | 'getConnection' | 'call'>
 type Action = (input?: unknown) => Promise<unknown>
 
@@ -32,7 +32,7 @@ export function __store(name?: string) {
   let warned = false
   const connect = (): Client => {
     if (client) return client
-    const hub = (__getBridge() as Bridge | null)?.store
+    const hub = (__getBridge() as Bridge | null)?.storeHub
     if (!hub || !name) {
       if (!warned) console.warn(`[moi/store] ${UNAVAILABLE}. Stores stay empty and actions reject.`)
       warned = true

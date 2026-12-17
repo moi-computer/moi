@@ -25,7 +25,7 @@ function attachHub() {
   } as unknown as ReconnectingSocket
   const hub = new StoreHub()
   hub.attach(socket)
-  __attachBridge({ store: hub } as never)
+  __attachBridge({ storeHub: hub } as never)
   return { sent, receive: (message: StoreServerMessage) => listener.message?.(message) }
 }
 

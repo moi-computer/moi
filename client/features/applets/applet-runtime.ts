@@ -44,7 +44,7 @@ import { resolveUrl } from '@/lib/navigation'
 type HostAppletBridge = SharedAppletBridge & {
   readonly collab: AppletCollabApi | undefined
   // The workspace's remote stores; absent once the runtime is disposed.
-  readonly store: StoreHub | undefined
+  readonly storeHub: StoreHub | undefined
 }
 
 // Which applet a bridge belongs to, supplied by the host at attach time.
@@ -135,7 +135,7 @@ function createRuntime(workspaceId: string) {
         get collab() {
           return alive ? appletCollabApi : undefined
         },
-        get store() {
+        get storeHub() {
           return alive ? storeHub(workspaceId) : undefined
         },
         addChatAttachment(input) {
