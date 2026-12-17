@@ -100,6 +100,14 @@ export function parseServerExports(source: string, filePath: string): ServerExpo
       case 'TSInterfaceDeclaration':
         types.add(node.id.name)
         return []
+      case 'ImportDeclaration':
+        for (const specifier of node.specifiers) {
+          const isType =
+            node.importKind === 'type' ||
+            (specifier.type === 'ImportSpecifier' && specifier.importKind === 'type')
+          if (isType) types.add(specifier.local.name)
+        }
+        return []
       default:
         // Includes overload signatures: the implementation follows them.
         return []

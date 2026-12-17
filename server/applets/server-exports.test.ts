@@ -36,6 +36,9 @@ describe('parseServerExports', () => {
       export type { C }
       export { type C as D }
       export { C as E }
+      import type { G } from './types'
+      import { type H } from './types'
+      export { G, H }
       export type { F } from './types'
       export type * from './types'
     `
