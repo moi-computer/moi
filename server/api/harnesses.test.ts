@@ -8,6 +8,8 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+import { setAppSettingsDir } from '../app-settings'
+import { DATA_DIR } from '../data-dir'
 import { harnessStore } from '../harness/auth'
 import { codexHarness } from '../harness/codex'
 import {
@@ -34,6 +36,8 @@ beforeEach(async () => {
   })
   dir = await mkdtemp(join(tmpdir(), 'moi-harness-auth-'))
   setRegistryPath(join(dir, 'registry.json'))
+  // Keep the user's own ACP harness list out of the status response.
+  setAppSettingsDir(dir)
   harnessStore.invalidate('codex')
   codexHarness.authStatus = async () => ({ status: 'login-required', reason: 'Signed out' })
   codexHarness.availability = async ws =>
@@ -54,6 +58,7 @@ afterEach(async () => {
   workspaceId = undefined
   Object.assign(codexHarness, original)
   setRegistryPath(DEFAULT_REGISTRY_PATH)
+  setAppSettingsDir(DATA_DIR)
   await rm(dir, { recursive: true, force: true })
 })
 

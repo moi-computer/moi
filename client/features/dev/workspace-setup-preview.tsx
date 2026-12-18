@@ -24,7 +24,7 @@ import { createDefaultWorkspaceLayout } from '@/lib/workspace-layout'
 import { useWorkspaceSetup } from '@/client/features/workspace/setup/workspace-setup'
 import { WorkspaceWelcomeState } from '@/client/features/workspace/setup/workspace-welcome-state'
 import type { AppEnvironment } from '@/lib/types'
-import { harnessLabel } from '@/client/features/harness/harness-presentation'
+import { harnessIcon, harnessLabel } from '@/client/lib/harness-presentation'
 import { useHarnessStatus, type LoginHarness } from '@/client/features/harness/api'
 import {
   createSetupMocks,
@@ -106,7 +106,7 @@ function SetupPreview({ mocks, client, environment, harness, scenario }: SetupPr
               variant={harness === value ? 'default' : 'secondary'}
               onClick={() => restart({ harness: value })}
             >
-              {harnessLabel[value]}
+              {harnessLabel(value)}
             </Button>
           ))}
         </div>
@@ -132,6 +132,7 @@ function SetupPreview({ mocks, client, environment, harness, scenario }: SetupPr
           name: 'My workspace',
           cwd: null,
           harness: harness,
+          fallbackIcon: harnessIcon(harness),
           apiBase: '/api/workspaces/test',
           isRemote: false,
           isLoading: false
@@ -140,7 +141,7 @@ function SetupPreview({ mocks, client, environment, harness, scenario }: SetupPr
         <main className="flex min-h-0 flex-1 overflow-y-auto bg-muted">
           {scenario === 'welcome' ? (
             <WorkspaceFallbackScreen showPanel>
-              <WorkspaceWelcomeState name="My workspace" harness={harness} />
+              <WorkspaceWelcomeState name="My workspace" fallbackIcon={harnessIcon(harness)} />
             </WorkspaceFallbackScreen>
           ) : scenario === 'loading' ? (
             <WorkspaceFallbackScreen>

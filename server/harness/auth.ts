@@ -1,6 +1,7 @@
 import { pathHarnessAvailability } from './executable'
 // Login is global per harness. Workspace readiness is checked independently
 // using each workspace’s environment.
+import { isAcpHarness } from '@/lib/harness-types'
 import type { HarnessLoginState, HarnessAvailability, HarnessLogin, HarnessType } from '@/lib/types'
 
 import { publishEvent } from '../events'
@@ -10,8 +11,12 @@ import type { HarnessWorkspace, HarnessLoginAttempt } from './types'
 // Readiness can target a harness account or an individual workspace.
 type HarnessTarget = HarnessType | HarnessWorkspace
 
+// A workspace's answer is per harness too, so one harness's cached readiness
+// never stands in for another's.
 function entryKey(context: HarnessTarget): string {
-  return typeof context === 'string' ? `default:${context}` : `workspace:${context.id}`
+  return typeof context === 'string'
+    ? `default:${context}`
+    : `workspace:${context.id}\0${context.harness ?? 'claude-code'}`
 }
 
 export type HarnessStoreOptions = {
@@ -240,10 +245,27 @@ export function createHarnessStore(options: HarnessStoreOptions) {
   }
 
   // Drop the cached snapshot so the next read re-probes (e.g. after an env
-  // change swaps credentials).
+  // change swaps credentials). For a workspace, every harness's answer goes:
+  // its env reaches whichever harness runs there later too.
   function invalidate(context: HarnessTarget) {
-    const entry = entries.get(entryKey(context))
-    if (!entry) return
+    if (typeof context === 'string') {
+      const entry = entries.get(entryKey(context))
+      if (entry) clearEntry(entry)
+      return
+    }
+    const prefix = `workspace:${context.id}\0`
+    for (const [key, entry] of entries) if (key.startsWith(prefix)) clearEntry(entry)
+  }
+
+  // Every cached answer for a harness whose setup changed (a user-configured
+  // harness reinstalled, edited or removed).
+  function invalidateHarness(harness: HarnessType) {
+    for (const [key, entry] of entries) {
+      if (key === entryKey(harness) || key.endsWith(`\0${harness}`)) clearEntry(entry)
+    }
+  }
+
+  function clearEntry(entry: HarnessEntry) {
     entry.cached = undefined
     if (entry.login) stopLogin(entry.login)
     entry.login = undefined
@@ -285,6 +307,7 @@ export function createHarnessStore(options: HarnessStoreOptions) {
     startLogin,
     submitCode,
     invalidate,
+    invalidateHarness,
     shutdown
   }
 }
@@ -297,7 +320,14 @@ export const harnessStore = createHarnessStore({
     if (typeof context !== 'string') {
       return (await harness.availability?.(context)) ?? { status: 'available' }
     }
-    if (!harness.authStatus) return pathHarnessAvailability(harness.id)
+    if (!harness.authStatus) {
+      // The agent's own check, else (OpenClaw) its executable on PATH. Every
+      // ACP harness has its own check.
+      if (harness.availability) return harness.availability()
+      return isAcpHarness(harness.id)
+        ? { status: 'available' }
+        : pathHarnessAvailability(harness.id)
+    }
     const runtime = await harness.availability?.()
     if (runtime && runtime.status !== 'available') return runtime
     return harness.authStatus()

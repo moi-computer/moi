@@ -74,18 +74,19 @@ state and navigation always use the visitor's machine.
 
 ## Storage ownership
 
-| State                                                                 | Location and owner                                                                                                     |
-| --------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| Workspace widget layout and theme                                     | `.moi/.workspace.json`, read and written by `workspaces/layout.ts`                                                     |
-| Applet source                                                         | `.moi/views/`, `.moi/widgets/`, and shared workspace source                                                            |
-| Generated bundles and applet thumbnails                               | `.moi/.build/` and `.moi/.cache/`; re-creatable                                                                        |
-| Scratchpad document and image bytes                                   | `.moi/.scratchpad.json` and `.moi/.scratchpad/`; preserve both                                                         |
-| Installation-wide app settings, including `showOnboarding`            | `DATA_DIR/settings.json`, owned by `app-settings.ts`                                                                   |
-| Onboarding discovery results and workspace creation operation records | `DATA_DIR/onboarding/`, owned by [onboarding/jobs.ts](onboarding/jobs.ts)                                              |
-| Registered workspaces                                                 | `DATA_DIR/workspaces.json`, owned by `workspaces/registry.ts`                                                          |
-| Personal tabs and chat state, including pending views                 | `DATA_DIR/workspaces/<workspace id>/state.json`, stored by `workspace-state/`; session metadata managed by `sessions/` |
-| Workspace environment preferences and secrets                         | `workspaces/env.ts`; metadata in `DATA_DIR`, secrets in the OS keychain or file fallback                               |
-| Provider credentials and conversation history                         | Owned by each provider; see `harness/README.md`                                                                        |
+| State                                                                 | Location and owner                                                                                                          |
+| --------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| Workspace widget layout and theme                                     | `.moi/.workspace.json`, read and written by `workspaces/layout.ts`                                                          |
+| Applet source                                                         | `.moi/views/`, `.moi/widgets/`, and shared workspace source                                                                 |
+| Generated bundles and applet thumbnails                               | `.moi/.build/` and `.moi/.cache/`; re-creatable                                                                             |
+| Scratchpad document and image bytes                                   | `.moi/.scratchpad.json` and `.moi/.scratchpad/`; preserve both                                                              |
+| Installation-wide app settings, including `showOnboarding`            | `DATA_DIR/settings.json`, owned by `app-settings.ts`                                                                        |
+| User-configured ACP harnesses and installed registry agents           | `harnesses` in `DATA_DIR/settings.json` and `DATA_DIR/acp-agents/`, written by `moi harnesses` (`harness/acp/harnesses.ts`) |
+| Onboarding discovery results and workspace creation operation records | `DATA_DIR/onboarding/`, owned by [onboarding/jobs.ts](onboarding/jobs.ts)                                                   |
+| Registered workspaces                                                 | `DATA_DIR/workspaces.json`, owned by `workspaces/registry.ts`                                                               |
+| Personal tabs and chat state, including pending views                 | `DATA_DIR/workspaces/<workspace id>/state.json`, stored by `workspace-state/`; session metadata managed by `sessions/`      |
+| Workspace environment preferences and secrets                         | `workspaces/env.ts`; metadata in `DATA_DIR`, secrets in the OS keychain or file fallback                                    |
+| Provider credentials and conversation history                         | Owned by each provider; see `harness/README.md`                                                                             |
 
 The visitor’s browser stores a remote workspace’s name, icon, and theme in localStorage under its owner-qualified address. Reading the owner’s details loads up to three thumbnails in the background. The images stay in memory for the current page session. After a reload, Home shows the saved details and a plain folder.
 

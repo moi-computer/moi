@@ -3,7 +3,9 @@ import { type ReactNode, createContext, useCallback, useContext, useMemo, useRef
 import { useQueryClient } from '@tanstack/react-query'
 
 import { type WorkspaceLayoutResponse, useSaveLayout } from '@/client/features/workspace/api'
+import { useAcpHarnessInfo } from '@/client/features/harness/api'
 import { workspaceKeys } from '@/client/api/workspace-keys'
+import { harnessIcon } from '@/client/lib/harness-presentation'
 import { useLatestRef } from '@/client/lib/use-latest-ref'
 import type { WorkspaceLayout, WorkspaceLayoutPatch, HarnessType } from '@/lib/types'
 import { createDefaultWorkspaceLayout } from '@/lib/workspace-layout'
@@ -22,6 +24,8 @@ export type WorkspaceLayoutContextValue = {
   // can reuse the shared layout query instead of spawning another observer
   // that could refetch on mount and clobber an optimistic layout update.
   harness: HarnessType | null
+  // The harness logo, shown when the workspace has no icon of its own.
+  fallbackIcon: string
   // The workspace's registry id (the route param), so descendants can key
   // their own queries (e.g. the model picker) without prop-drilling.
   workspaceId: string
@@ -73,6 +77,9 @@ type WorkspaceLayoutProviderProps = {
 export function WorkspaceLayoutProvider({ id, data, children }: WorkspaceLayoutProviderProps) {
   const qc = useQueryClient()
   const save = useSaveLayout(id)
+  const harness = data?.harness ?? (data && !data.isRemote ? 'claude-code' : null)
+  const acpInfo = useAcpHarnessInfo([harness])
+  const fallbackIcon = harnessIcon(harness ?? 'claude-code', acpInfo(harness))
 
   // `setLayout` must be referentially stable (it feeds effect deps in the grid
   // reconcile), so reach the latest mutate via a ref instead of closing over it.
@@ -113,13 +120,14 @@ export function WorkspaceLayoutProvider({ id, data, children }: WorkspaceLayoutP
       setLayout,
       name: data?.name ?? null,
       cwd: data?.cwd ?? null,
-      harness: data?.harness ?? (data && !data.isRemote ? 'claude-code' : null),
+      harness,
+      fallbackIcon,
       workspaceId: id,
       apiBase: data?.apiBase ?? '',
       isRemote: data?.isRemote ?? false,
       isLoading: !data
     }),
-    [data, setLayout, id]
+    [data, setLayout, id, harness, fallbackIcon]
   )
 
   return <WorkspaceLayoutContext value={value}>{children}</WorkspaceLayoutContext>

@@ -21,7 +21,7 @@ type WorkspaceMenuProps = {
 }
 
 export function WorkspaceMenu({ onOpenTheme }: WorkspaceMenuProps) {
-  const { layout, name, harness } = useWorkspaceLayoutCtx()
+  const { layout, name, fallbackIcon } = useWorkspaceLayoutCtx()
   const [iconHovered, setIconHovered] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
 
@@ -40,7 +40,7 @@ export function WorkspaceMenu({ onOpenTheme }: WorkspaceMenuProps) {
                 ? { ...layout.icon, type: 'glyph', value: 'dots' }
                 : layout.icon
             }
-            harness={harness}
+            fallbackIcon={fallbackIcon}
             workspaceTheme={layout.theme}
             className="size-5 rounded-sm"
           />

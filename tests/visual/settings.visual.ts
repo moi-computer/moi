@@ -1,6 +1,6 @@
 import { expect, takeSnapshot } from '@uiverify/bun'
 
-import { suite, WORKSPACE } from './fixtures'
+import { HARNESSES, suite, WORKSPACE } from './fixtures'
 
 const { describe, test } = suite(import.meta.path)
 
@@ -75,6 +75,29 @@ describe('Settings', () => {
     await rocket.click()
     await page.waitUntil('workspace icon saved', () => saves === 2)
   })
+
+  test(
+    'agent menu lists ACP agents',
+    async page => {
+      await page.goto(`/#/workspace/${WORKSPACE}`)
+      await page.getByRole('button', { name: 'Settings' }).click()
+      await page.getByRole('button', { name: 'Agent', exact: true }).click()
+      await expect(page.getByRole('menuitemradio', { name: 'Gemini CLI' })).toBeVisible()
+      await expect(page.getByRole('menuitemradio', { name: 'ChatGPT' })).toBeVisible()
+      await takeSnapshot('agent menu with an ACP agent')
+    },
+    {
+      api: {
+        '/api/harnesses/status': {
+          ...HARNESSES,
+          'acp:gemini': {
+            availability: { status: 'available' },
+            acp: { name: 'Gemini CLI' }
+          }
+        }
+      }
+    }
+  )
 
   for (const section of ['General', 'Connectors', 'Environment']) {
     test(`workspace, ${section.toLowerCase()}`, async page => {

@@ -1,5 +1,6 @@
 import type { WorkspaceEntry, HarnessType } from '@/lib/types'
-import { harnessFor } from '../harness/registry'
+import { isSwitchableHarness } from '@/lib/harness-types'
+import { harnessFor, isHarnessType } from '../harness/registry'
 import { harnessStore } from '../harness/auth'
 import { getWorkspaceSkillsStatus } from '../skills/update'
 import { publishEvent } from '../events'
@@ -34,11 +35,10 @@ export async function changeWorkspaceHarness(ws: WorkspaceEntry, next: HarnessTy
     if (!current) throw new HarnessTransitionError('Workspace not found')
     const previousHarness = current.harness ?? 'claude-code'
     const harness = harnessFor(current)
-    if (
-      !['claude-code', 'codex'].includes(previousHarness) ||
-      !['claude-code', 'codex'].includes(next)
-    )
+    if (!isSwitchableHarness(previousHarness) || !isSwitchableHarness(next))
       throw new HarnessTransitionError('This workspace’s agent cannot be changed')
+    // An ACP harness must be in the user's harness list.
+    if (!isHarnessType(next)) throw new HarnessTransitionError('This agent is not set up')
     if (next === previousHarness) {
       // A synced reference has no saved choice until the member picks an agent.
       return current.remote && !current.harness ? updateWorkspaceHarness(ws.id, next) : current

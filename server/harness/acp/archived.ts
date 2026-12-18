@@ -12,14 +12,16 @@
 // from Moi, not from the user's agent.
 //
 // Stored OUTSIDE the workspace (no repo churn) in ONE global JSON file in Moi's
-// data dir, keyed by workspace path then session id:
-//   { "<workspacePath>": ["<sessionId>", …] }
+// data dir, keyed by harness and workspace path (storeKey in ./scope.ts) then
+// session id, so one harness's archive never hides another's chat:
+//   { "<storeKey>": ["<sessionId>", …] }
 // Path (not registry id) is the key so the list survives re-registration, the
 // same choice server/sessions/config.ts makes.
 import { mkdir, rename } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import { DATA_DIR } from '../../data-dir'
+import { type AcpScope, storeKey } from './scope'
 
 type Store = Record<string, string[]>
 
@@ -57,17 +59,18 @@ function locked<T>(fn: () => Promise<T>): Promise<T> {
   return run
 }
 
-export async function archivedAcpSessions(workspacePath: string): Promise<Set<string>> {
-  return locked(async () => new Set((await readStore())[workspacePath] ?? []))
+export async function archivedAcpSessions(scope: AcpScope): Promise<Set<string>> {
+  return locked(async () => new Set((await readStore())[storeKey(scope)] ?? []))
 }
 
-export async function archiveAcpSession(workspacePath: string, sessionId: string): Promise<void> {
+export async function archiveAcpSession(scope: AcpScope, sessionId: string): Promise<void> {
   if (!sessionId) return
+  const key = storeKey(scope)
   await locked(async () => {
     const store = await readStore()
-    const ids = store[workspacePath] ?? []
+    const ids = store[key] ?? []
     if (ids.includes(sessionId)) return
-    store[workspacePath] = [...ids, sessionId]
+    store[key] = [...ids, sessionId]
     await writeStore(store)
   })
 }
@@ -75,14 +78,15 @@ export async function archiveAcpSession(workspacePath: string, sessionId: string
 // Not wired to a route yet — chats are archived, never unarchived, in the UI.
 // Kept because the store is only a hide, so undoing it is a one-liner and the
 // asymmetry would otherwise look like data loss.
-export async function unarchiveAcpSession(workspacePath: string, sessionId: string): Promise<void> {
+export async function unarchiveAcpSession(scope: AcpScope, sessionId: string): Promise<void> {
+  const key = storeKey(scope)
   await locked(async () => {
     const store = await readStore()
-    const ids = store[workspacePath]
+    const ids = store[key]
     if (!ids?.includes(sessionId)) return
     const next = ids.filter(id => id !== sessionId)
-    if (next.length) store[workspacePath] = next
-    else delete store[workspacePath]
+    if (next.length) store[key] = next
+    else delete store[key]
     await writeStore(store)
   })
 }

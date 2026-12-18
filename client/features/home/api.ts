@@ -9,8 +9,27 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { jsonRequest, requestJson, requestVoid } from '@/client/api/http'
 import { trashedWorkspacesKey, workspaceKeys } from '@/client/api/workspace-keys'
+import { useAcpHarnessInfo } from '@/client/features/harness/api'
 import { BROWSER_TAB_ID } from '@/client/lib/browser-tab-id'
+import { harnessIcon } from '@/client/lib/harness-presentation'
 import type { WorkspaceSuggestion, WorkspaceEntry } from '@/lib/types'
+
+// A workspace in a list, with the harness logo its icon falls back to.
+export type WorkspaceListItem = WorkspaceEntry & { fallbackIcon: string }
+
+function useWithFallbackIcons(
+  entries: WorkspaceEntry[] | undefined
+): WorkspaceListItem[] | undefined {
+  const acpInfo = useAcpHarnessInfo(entries?.map(entry => entry.harness) ?? [])
+  return useMemo(
+    () =>
+      entries?.map(entry => ({
+        ...entry,
+        fallbackIcon: harnessIcon(entry.harness ?? 'claude-code', acpInfo(entry.harness))
+      })),
+    [entries, acpInfo]
+  )
+}
 
 export function useWorkspaces() {
   const client = useQueryClient()
@@ -20,7 +39,7 @@ export function useWorkspaces() {
     queryFn: ({ signal }) => requestJson<WorkspaceEntry[]>('/api/workspaces', { signal }),
     staleTime: 5 * 60_000
   })
-  const data = useMemo(
+  const merged = useMemo(
     () =>
       list.data?.map(entry => {
         if (!entry.remote) return entry
@@ -30,6 +49,7 @@ export function useWorkspaces() {
       }),
     [list.data, remembered]
   )
+  const data = useWithFallbackIcons(merged)
   useEffect(() => {
     const known = client.getQueryData(remoteDetails.queryKey)
     for (const { remote } of list.data ?? []) {
@@ -116,11 +136,12 @@ export function useDeleteWorkspace(action: 'delete' | 'leave' = 'delete') {
 }
 
 export function useTrashedWorkspaces() {
-  return useQuery<WorkspaceEntry[]>({
+  const trash = useQuery<WorkspaceEntry[]>({
     queryKey: trashedWorkspacesKey,
     queryFn: () => requestJson('/api/workspaces/trash'),
     staleTime: 60_000
   })
+  return { ...trash, data: useWithFallbackIcons(trash.data) }
 }
 
 export function useRestoreWorkspace() {

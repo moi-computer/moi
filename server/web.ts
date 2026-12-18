@@ -23,7 +23,7 @@ import { killAllWorkers } from './applets/functions'
 import { startScratchpadSweeper } from './scratchpad/document'
 import { navigationRelay } from './navigation-relay'
 import { resolveScratchOp } from './scratchpad/relay'
-import { allHarnesses, harnessFor } from './harness/registry'
+import { allActiveSessions, allHarnesses, harnessFor } from './harness/registry'
 import { getWorkspace, listWorkspaces } from './workspaces/registry'
 import { syncRemoteWorkspacesInBackground, startRemoteWorkspaceSync } from './workspaces/remote'
 import { startTrashSweeper } from './workspaces/trash'
@@ -98,7 +98,7 @@ const shell = prebuilt ? distShell : index
 function statusSnapshot(): StatusSnapshotMessage {
   return {
     type: 'sessions:status-snapshot',
-    sessions: allHarnesses().flatMap(h => h.activeSessions())
+    sessions: allActiveSessions()
   }
 }
 

@@ -1,4 +1,4 @@
-// Long-lived ACP client, one process per workspace.
+// Long-lived ACP client, one process per harness and workspace (./scope.ts).
 //
 // ACP agents are JSON-RPC 2.0 servers over stdio (newline-delimited JSON) that
 // serve every session of one workspace: sessions carry their own cwd, but env
@@ -9,11 +9,13 @@
 // Provider-agnostic: `AcpSpawnSpec` says what to spawn, everything else here
 // is protocol. See ./wire.ts for the message shapes.
 import type { InitializeResponse, RequestPermissionRequest } from './wire'
+import type { HarnessType } from '@/lib/types'
 
 import { agentCommand } from '../../agent-launcher'
 import { debug } from '../../debug'
 import { tapWire } from '../debug'
 import { resolveWorkspaceEnv } from '../../workspaces/env'
+import { type AcpScope, scopeKey } from './scope'
 
 const REQUEST_TIMEOUT_MS = 120_000
 
@@ -34,14 +36,17 @@ type Json = Record<string, unknown>
 type NotificationListener = (method: string, params: Json) => void
 
 export type AcpSpawnSpec = {
-  // Provider id, used for log prefixes and the wire tap scope.
-  provider: string
+  // Agent name for log prefixes and error messages.
+  name: string
   // Absolute path to the agent binary (already resolved through PATH).
   command: string
   args: readonly string[]
   workspacePath: string
   // Extra env layered over process env + the workspace env.
   env?: Record<string, string>
+  // ACP auth method sent with `authenticate` after initialize, for agents
+  // that need one picked before they open sessions.
+  authMethod?: string
 }
 
 export type AcpClient = {
@@ -50,6 +55,8 @@ export type AcpClient = {
   onNotification: (l: NotificationListener) => () => void
   isAlive: () => boolean
   workspacePath: string
+  // The spawn spec this process was started from (see specFingerprint).
+  startedWith: string
   // Null until the initialize handshake resolves.
   initializeResult: InitializeResponse | null
 }
@@ -66,7 +73,13 @@ type ClientRecord = {
   proc: ReturnType<typeof Bun.spawn>
 }
 
-const clients = new Map<string, Promise<ClientRecord>>() // key: workspacePath
+const clients = new Map<string, Promise<ClientRecord>>() // key: scopeKey
+
+// Everything that shapes the process. A different fingerprint means the
+// harness changed (reinstall, edited entry, new secret) since it started.
+export function specFingerprint(spec: AcpSpawnSpec): string {
+  return JSON.stringify([spec.command, spec.args, spec.env ?? {}, spec.authMethod ?? null])
+}
 
 // Client capabilities moi actually honours. We do NOT advertise fs access:
 // ACP agents that can't read files themselves would delegate to us, and moi's
@@ -74,8 +87,13 @@ const clients = new Map<string, Promise<ClientRecord>>() // key: workspacePath
 // agent's own business.
 const CLIENT_CAPABILITIES = { fs: { readTextFile: false, writeTextFile: false } }
 
-async function startClient(spec: AcpSpawnSpec): Promise<ClientRecord> {
-  const { provider, command, args, workspacePath } = spec
+async function startClient(
+  scope: AcpScope,
+  spec: AcpSpawnSpec,
+  onExit: () => void
+): Promise<ClientRecord> {
+  const { name, command, args, workspacePath } = spec
+  const wireScope = scopeKey(scope)
   const workspaceEnv = await resolveWorkspaceEnv(workspacePath)
   const proc = Bun.spawn(agentCommand([command, ...args]), {
     cwd: workspacePath,
@@ -96,13 +114,13 @@ async function startClient(spec: AcpSpawnSpec): Promise<ClientRecord> {
   const listeners = new Set<NotificationListener>()
 
   function send(obj: Json) {
-    tapWire(workspacePath, 'send', obj)
+    tapWire(wireScope, 'send', obj)
     proc.stdin.write(JSON.stringify(obj) + '\n')
     proc.stdin.flush()
   }
 
   function rpc<T>(method: string, params: Json = {}): Promise<T> {
-    if (!alive) return Promise.reject(new Error(`${provider} agent not running`))
+    if (!alive) return Promise.reject(new Error(`${name} agent not running`))
     const id = nextId++
     send({ jsonrpc: '2.0', id, method, params })
     return new Promise<T>((resolve, reject) => {
@@ -112,7 +130,7 @@ async function startClient(spec: AcpSpawnSpec): Promise<ClientRecord> {
           ? null
           : setTimeout(() => {
               pending.delete(id)
-              reject(new Error(`${provider} rpc timeout: ${method}`))
+              reject(new Error(`${name} rpc timeout: ${method}`))
             }, timeoutMs)
       pending.set(id, { resolve: resolve as (v: unknown) => void, reject, timer })
     })
@@ -123,7 +141,7 @@ async function startClient(spec: AcpSpawnSpec): Promise<ClientRecord> {
       try {
         l(method, params)
       } catch (err) {
-        console.error(`[${provider}] notification listener threw`, err)
+        console.error(`[${name}] notification listener threw`, err)
       }
     }
   }
@@ -164,7 +182,7 @@ async function startClient(spec: AcpSpawnSpec): Promise<ClientRecord> {
       // print — drop the line rather than killing the connection.
       return
     }
-    tapWire(workspacePath, 'recv', msg)
+    tapWire(wireScope, 'recv', msg)
     if ('id' in msg && 'method' in msg) {
       answerServerRequest(msg)
     } else if ('id' in msg) {
@@ -173,8 +191,7 @@ async function startClient(spec: AcpSpawnSpec): Promise<ClientRecord> {
       pending.delete(msg.id as number)
       if (p.timer) clearTimeout(p.timer)
       if ('error' in msg) {
-        const e = msg.error as { message?: string } | undefined
-        p.reject(new Error(e?.message ?? JSON.stringify(msg.error)))
+        p.reject(new Error(rpcErrorMessage(msg.error)))
       } else {
         p.resolve(msg.result)
       }
@@ -200,14 +217,14 @@ async function startClient(spec: AcpSpawnSpec): Promise<ClientRecord> {
       }
     } finally {
       alive = false
-      if (clients.get(workspacePath) === recordPromise) clients.delete(workspacePath)
+      onExit()
       for (const [, p] of pending) {
         if (p.timer) clearTimeout(p.timer)
-        p.reject(new Error(`${provider} agent exited`))
+        p.reject(new Error(`${name} agent exited`))
       }
       pending.clear()
       fanout('__exit', {})
-      debug(`${provider} acp exited ws=${workspacePath}`)
+      debug(`${name} acp exited ws=${workspacePath}`)
     }
   }
 
@@ -220,7 +237,7 @@ async function startClient(spec: AcpSpawnSpec): Promise<ClientRecord> {
       const text = decoder.decode(value).trim()
       // ACP agents log operational INFO/WARNING to stderr by design; only
       // surface it under debug so a normal run stays quiet.
-      if (text) debug(`[${provider} stderr] ${text}`)
+      if (text) debug(`[${name} stderr] ${text}`)
     }
   }
 
@@ -233,10 +250,10 @@ async function startClient(spec: AcpSpawnSpec): Promise<ClientRecord> {
     },
     isAlive: () => alive,
     workspacePath,
+    startedWith: specFingerprint(spec),
     initializeResult: null
   }
   const record: ClientRecord = { client, proc }
-  const recordPromise = Promise.resolve(record)
 
   void readLoop()
   void drainStderr()
@@ -249,39 +266,54 @@ async function startClient(spec: AcpSpawnSpec): Promise<ClientRecord> {
       protocolVersion: 1,
       clientCapabilities: CLIENT_CAPABILITIES
     })
+    if (spec.authMethod) await rpc('authenticate', { methodId: spec.authMethod })
   } catch (err) {
     proc.kill()
     throw err
   }
   const info = client.initializeResult?.agentInfo
   debug(
-    `${provider} acp started ws=${workspacePath} bin=${command} agent=${info?.name ?? '?'}/${info?.version ?? '?'}`
+    `${name} acp started ws=${workspacePath} bin=${command} agent=${info?.name ?? '?'}/${info?.version ?? '?'}`
   )
   return record
 }
 
-export async function getAcpClient(spec: AcpSpawnSpec): Promise<AcpClient> {
-  const existing = clients.get(spec.workspacePath)
+// The error message, with the agent's own detail when it sends one: ACP agents
+// put the actionable part (which auth method to pick, say) in `data.message`.
+export function rpcErrorMessage(error: unknown): string {
+  const e = error as { message?: string; data?: { message?: unknown } } | undefined
+  if (!e?.message) return JSON.stringify(error)
+  const detail = typeof e.data?.message === 'string' ? e.data.message : ''
+  return detail && detail !== e.message ? `${e.message}: ${detail}` : e.message
+}
+
+// The harness's running process in the spec's workspace, else a new one.
+export async function getAcpClient(harness: HarnessType, spec: AcpSpawnSpec): Promise<AcpClient> {
+  const scope = { harness, workspacePath: spec.workspacePath }
+  const key = scopeKey(scope)
+  const existing = clients.get(key)
   if (existing) {
-    const rec = await existing
-    if (rec.client.isAlive()) return rec.client
-    clients.delete(spec.workspacePath)
+    const rec = await existing.catch(() => null)
+    if (rec?.client.isAlive()) return rec.client
+    if (clients.get(key) === existing) clients.delete(key)
   }
-  const started = startClient(spec)
-  clients.set(spec.workspacePath, started)
+  const started: Promise<ClientRecord> = startClient(scope, spec, () => {
+    if (clients.get(key) === started) clients.delete(key)
+  })
+  clients.set(key, started)
   try {
     return (await started).client
   } catch (err) {
-    clients.delete(spec.workspacePath)
+    if (clients.get(key) === started) clients.delete(key)
     throw err
   }
 }
 
 // Preview reads must not spawn an agent — home-page cards render for every
 // workspace, and ACP agents are slow to start (Hermes takes seconds). Returns
-// the workspace's client only if one is already running.
-export async function peekAcpClient(workspacePath: string): Promise<AcpClient | null> {
-  const existing = clients.get(workspacePath)
+// the harness's client only if one is already running.
+export async function peekAcpClient(scope: AcpScope): Promise<AcpClient | null> {
+  const existing = clients.get(scopeKey(scope))
   if (!existing) return null
   try {
     const rec = await existing
@@ -292,10 +324,10 @@ export async function peekAcpClient(workspacePath: string): Promise<AcpClient | 
 }
 
 export async function getAcpProcessInfo(
-  workspacePath: string,
+  scope: AcpScope,
   binary: string | null
 ): Promise<AcpProcessInfo> {
-  const rec = clients.get(workspacePath)
+  const rec = clients.get(scopeKey(scope))
   if (!rec) return { running: false, binary }
   try {
     const r = await rec
@@ -311,19 +343,30 @@ export async function getAcpProcessInfo(
   }
 }
 
-// Kill a workspace's agent so the next message respawns it with fresh env (env
-// is process-level and frozen at spawn). In-flight turns are lost.
-export function killAcpWorkspace(workspacePath: string): void {
-  const rec = clients.get(workspacePath)
+// Kill a harness's agent in one workspace so the next message respawns it
+// with fresh env (env is process-level and frozen at spawn). In-flight turns
+// are lost.
+export function killAcpWorkspace(scope: AcpScope): void {
+  const key = scopeKey(scope)
+  const rec = clients.get(key)
   if (!rec) return
-  clients.delete(workspacePath)
+  clients.delete(key)
   void rec.then(r => r.proc.kill()).catch(() => {})
 }
 
-// Server shutdown: kill every agent so nothing is orphaned.
+// Workspaces where the harness has a process.
+export function acpWorkspacesWithClient(harness: HarnessType): string[] {
+  const prefix = scopeKey({ harness, workspacePath: '' })
+  return [...clients.keys()]
+    .filter(key => key.startsWith(prefix))
+    .map(key => key.slice(prefix.length))
+}
+
+// Server shutdown: kill every agent, including those of harnesses no longer
+// in the list, so nothing is orphaned.
 export function killAllAcpClients(): void {
-  for (const [path, rec] of clients) {
-    clients.delete(path)
+  for (const [key, rec] of clients) {
+    clients.delete(key)
     void rec.then(r => r.proc.kill()).catch(() => {})
   }
 }
