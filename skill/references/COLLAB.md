@@ -46,8 +46,8 @@ or custom state. It is removed when its publishing component unmounts, the apple
 inactive, or the browser tab is hidden.
 
 Save durable application content through your applet's `.server.ts` functions and storage.
-Presence does not persist it. With live presence disabled, member lookups remain available
-and applet content still renders.
+Presence does not persist it. When everyone must see and change saved content, such as
+a shared task list or a board, keep it in a live store: read [Live store](STORE.md).
 
 Presence is scoped to the current page and applet. Matching IDs or channels in another
 view or widget do not share activity.

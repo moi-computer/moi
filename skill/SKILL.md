@@ -454,8 +454,25 @@ The component fetches on mount; after you change underlying data a server fn rea
 It's plain Bun — every Bun API is available with no setup: `bun:sqlite`, `Bun.redis`, `Bun.s3`,
 `Bun.file`, `fetch`, …
 
-For live state shared between people or windows, use a remote store instead. Read
-[Remote store](references/STORE.md) first.
+### Live data and collaboration
+
+A workspace can be shared with other people and agents. One person can have it open in
+several tabs. Pick the tool by the kind of data:
+
+- **Server functions** (above): data that a screen loads when it needs it. Other open tabs
+  see a change only after they load the data again.
+- **Live store** (`moi/store`): saved data that people and agents change together and that must update
+  on every open tab at once, such as a task list, a board, or a vote. Works in every
+  workspace. Read [Live store](references/STORE.md) first.
+- **Collab** (`moi/collab`): the people and agents in the workspace and what they are doing
+  right now, such as member profiles, cursors, focus, and selection. It saves nothing. Read
+  `references/COLLAB.md` first.
+
+Collab needs Moi Cloud, so it is not in every workspace. When it is available, the newest
+`<moi-context>` has a `# Collab` section with the path to the guide. Without that section,
+do not import `moi/collab`.
+
+A shared applet often uses both: a live store for the content and preserving it, and collab for showing presense.
 
 ### Files and assets
 
