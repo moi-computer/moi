@@ -435,9 +435,13 @@ Inspect source only for local customizations, doc conflicts, or concrete build i
 
 ### Server functions
 
-In `<name>.server.ts`, export named `async function`s (only — no `const`, sync, or class) and call
-them from the component like ordinary async functions; arguments and return values are auto-serialized (`Date`, `Map`,
-`Set`, … work). They run on the Bun server with `process.env` and full filesystem access, at
+In `<name>.server.ts`, export named `async function`s and call them from the component like
+ordinary async functions; arguments and return values are auto-serialized (`Date`, `Map`,
+`Set`, … work). Export no other values: no sync functions, classes, or constants. The build
+rejects them. Two exceptions: types, and a live store made with `defineStore`, which can also
+be the default export (see [Live data and collaboration](#live-data-and-collaboration)).
+
+Server functions run on the Bun server with `process.env` and full filesystem access, at
 `cwd = <workspace root>` (the parent of `.moi/`, where you operate) — so workspace files are plain
 relative paths:
 
