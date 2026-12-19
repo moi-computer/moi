@@ -2,8 +2,8 @@
 
 A live store holds shared applet data for a workspace. Everyone who has the applet open can
 change the same data and sees each other's changes in real time: a shared task list, a
-board, a vote. Moi provides the workspace directory, React context, and socket connection.
-Import it from `moi/store`. See `.moi/store.d.ts` for the full API.
+board, a vote. Moi provides the connection; there is nothing to set up. Import `defineStore`
+and the hooks from `moi/store`. See `.moi/store.d.ts` for the full API.
 
 Terms in this guide:
 
@@ -20,9 +20,10 @@ Terms in this guide:
 1. **Last call wins.** A store does not merge edits. When two people type into the same
    field, the later call replaces the earlier text.
 2. **Not for rapid updates.** Do not call an action on every pointer move, drag step, or
-   keystroke: each call is saved and sent to everyone. For the rapid actions prefer debounce.
+   keystroke: each call is saved and sent to everyone. Debounce such calls, or call once when
+   the person finishes.
 3. **Not for temporary activity.** Cursors, focus, selection, and "who is editing this" are
-   presence, not store data. Use `moi/collab` for them.
+   presence, not store data. Use `moi/collab` for them where it is available.
 4. **Small data.** Everyone who opens the applet receives the whole state. Use a store for
    thousands of records, not for an archive.
 5. **No offline mode.** Actions reject while the connection is not open.
@@ -93,7 +94,7 @@ export default defineStore({
 })
 ```
 
-Moi does the rest. It calls `load` once, when the store is first needed, runs the actions
+Moi does the rest. It calls `load` when the store is first needed after each server start, runs the actions
 one at a time, and shows every change to everyone who has the applet open.
 
 The same file can also export async functions. They stay ordinary
@@ -173,11 +174,13 @@ todos.optimistic({
 - The import is safe, as with server functions: no server code reaches the browser.
 - An optimistic update has the same name as its server action, is synchronous, and uses
   browser code only.
+- An optimistic update can run several times for one call. Do not make random values in it;
+  use ctx.callId when a new row needs an ID.
 - `optimistic` is a reserved name. Do not name an action `optimistic`.
 
 ## React API
 
-1. `useStore`
+### `useStore`
 
 ```tsx
 import { useStore } from 'moi/store'
@@ -196,7 +199,7 @@ Check `loaded` before using `data`. Select the smallest part a component needs; 
 that part changes. Return an existing part of the state from the selector, not a new array or object.
 `syncError` means the store cannot be read at all, for example `load` threw. A refused action is not a sync error.
 
-2. `useAction`
+### `useAction`
 
 ```tsx
 import { useAction } from 'moi/store'
@@ -214,11 +217,11 @@ export default function TodoView() {
 }
 ```
 
-An action is a plain async function: `await todos.add({ text })` resolves with the
+Use `useAction` when the UI shows the pending or error state. A direct call rejects when the server refuses; nothing shows the error unless you catch it. An action is a plain async function: `await todos.add({ text })` resolves with the
 server's return value and rejects when the server refuses. It also works outside React.
 `useAction()` keeps `isPending` and `error` for one form. Its `run` never throws.
 
-3. `useStoreConnection`
+### `useStoreConnection`
 
 ```tsx
 import { useStoreConnection } from 'moi/store'
