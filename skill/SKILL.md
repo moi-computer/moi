@@ -472,7 +472,7 @@ Collab needs Moi Cloud, so it is not in every workspace. When it is available, t
 `<moi-context>` has a `# Collab` section with the path to the guide. Without that section,
 do not import `moi/collab`.
 
-A shared applet often uses both: a live store for the content and preserving it, and collab for showing presense.
+A shared applet often uses both: a live store for the content and preserving it, and collab for showing presence.
 
 ### Files and assets
 

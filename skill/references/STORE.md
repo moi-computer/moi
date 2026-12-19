@@ -27,7 +27,7 @@ Terms in this guide:
    thousands of records, not for an archive.
 5. **No offline mode.** Actions reject while the connection is not open.
 6. **30 seconds for a call.** A call that takes longer rejects in the browser.
-7. **The state is a plain JSON or array.** No `Date`, `Map`, `Set` or class instances.
+7. **The state is a plain JSON object or array.** No `Date`, `Map`, `Set` or class instances.
 
 ## Files
 
@@ -41,7 +41,7 @@ A store is one server file next to the view or widget that uses it. The applet i
 ## Server file
 
 The server file exports named `defineStore(...)`. However, prefer to use one default export for
-the whole store if possible. Moi does not save the data. The store code should saves data in storage, e.g. database.
+the whole store if possible. Moi does not save the data. The store code should save data in storage, e.g. database.
 
 ```ts
 // .moi/views/todo.server.ts
@@ -50,6 +50,8 @@ import { defineStore } from 'moi/store'
 
 export type Todo = { id: string; text: string; done: boolean }
 export type TodoState = { items: Todo[] }
+
+const db = new Database(...) // open it and create the table.
 
 export default defineStore({
   load(): TodoState {
@@ -95,14 +97,14 @@ The same file can also export async functions. They stay ordinary
 
 ### Actions
 
-- An action get `state` and `input` params. Change `state` in place. `input` is one JSON value
+- An action got `state` and `input` params. Change `state` in place. `input` is one JSON value
   from the caller.
 - Throw to refuse. Nothing changes and the caller gets the message. Check `input` at the
   top; it comes from a browser.
 - The returned value goes to the caller. Return plain values such as an ID, not parts of
   `state`.
 - An action may be `async`, but keep it short: the actions of one store run one at a time.
-- Prefer one action is one change: `rename({ id, text })`, not `saveItem(item)`. A whole-object
+- Prefer one action as one change: `rename({ id, text })`, not `saveItem(item)`. A whole-object
   save writes old values over another person's change.
 - To change many records at once, write one action that takes the whole list, such as
   `addMany({ items })`, and saves it in one transaction.
@@ -176,17 +178,23 @@ that part changes. Return an existing part of the state from the selector, not a
 import { useAction } from 'moi/store'
 
 export default function TodoView() {
-  const addItem = useAction(todos.addItem)
+  const add = useAction(todos.add)
   return (
     <div>
-      <Button click={event => { addItem.run({ text }) }} >
-      // ...
+      <Button
+        onClick={event => {
+          add.run({ text })
+        }}
+      >
+        {' '}
+        Add{' '}
+      </Button>
     </div>
   )
 }
 ```
 
-An action is a plain async function: `await todos.addItem({ text })` resolves with the
+An action is a plain async function: `await todos.add({ text })` resolves with the
 server's return value and rejects when the server refuses. It also works outside React.
 `useAction()` keeps `isPending` and `error` for one form. Its `run` never throws.
 
