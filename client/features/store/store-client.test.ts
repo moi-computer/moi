@@ -40,10 +40,16 @@ function setup(state: State = { items: [], title: 'Todo' }) {
   }
 }
 
-const added = (rev: number, id: string, text: string, callId: string): StoreServerMessage => ({
+const added = (
+  rev: number,
+  id: string,
+  text: string,
+  callId: string,
+  epoch = 'e1'
+): StoreServerMessage => ({
   type: 'store:change',
   store: STORE,
-  epoch: 'e1',
+  epoch,
   rev,
   callId,
   patches: [{ op: 'add', path: ['items', rev - 1], value: { id, text } }]
@@ -148,9 +154,17 @@ test('a repeated change is ignored and a gap or a new epoch asks for a snapshot'
 
   receive(added(3, 't3', 'Three', 'x'))
   expect(data().items).toHaveLength(1)
+  expect(sent).toHaveLength(2)
   expect(sent.at(-1)).toEqual({ type: 'store:open', store: STORE })
+  receive({
+    type: 'store:snapshot',
+    store: STORE,
+    epoch: 'e1',
+    rev: 3,
+    state: { items: [], title: 'Todo' }
+  })
 
-  receive({ ...added(1, 't9', 'Other', 'x'), epoch: 'e2' } as StoreServerMessage)
+  receive(added(1, 't9', 'Other', 'x', 'e2'))
   expect(sent).toHaveLength(3)
   receive({
     type: 'store:snapshot',
@@ -160,6 +174,58 @@ test('a repeated change is ignored and a gap or a new epoch asks for a snapshot'
     state: { items: [], title: 'Fresh' }
   })
   expect(data()).toEqual({ items: [], title: 'Fresh' })
+})
+
+test('one snapshot request is in flight at a time and a stale answer asks again', () => {
+  const { sent, receive, data } = setup()
+  const snapshot = (rev: number): StoreServerMessage => ({
+    type: 'store:snapshot',
+    store: STORE,
+    epoch: 'e2',
+    rev,
+    state: {
+      items: Array.from({ length: rev }, (_, index) => ({ id: `t${index + 1}`, text: 'Item' })),
+      title: 'Todo'
+    }
+  })
+
+  // A new worker: 32 changes go by before the first answer.
+  for (let rev = 1; rev <= 32; rev++) receive(added(rev, `t${rev}`, 'Item', 'x', 'e2'))
+  expect(sent).toHaveLength(2)
+
+  // Read before the last two changes: the window asks once more.
+  receive(snapshot(30))
+  expect(sent).toHaveLength(3)
+  expect(sent.at(-1)).toEqual({ type: 'store:open', store: STORE })
+
+  receive(snapshot(32))
+  expect(data().items).toHaveLength(32)
+  receive(added(33, 't33', 'Item', 'x', 'e2'))
+  expect(data().items).toHaveLength(33)
+  expect(sent).toHaveLength(3)
+})
+
+test('a failed snapshot or a dropped socket ends the wait for an answer', () => {
+  const { client, sent, receive } = setup()
+  receive(added(3, 't3', 'Three', 'x'))
+  receive({ type: 'store:snapshot', store: STORE, error: 'timed out' })
+  receive(added(4, 't4', 'Four', 'x'))
+  expect(sent).toHaveLength(3)
+
+  // Reconnected and in step again: the change missed on the old socket is forgotten.
+  receive(added(9, 't9', 'Nine', 'x'))
+  expect(sent).toHaveLength(3)
+  client.socketClosed()
+  client.socketOpened()
+  expect(sent).toHaveLength(4)
+  receive({
+    type: 'store:snapshot',
+    store: STORE,
+    epoch: 'e1',
+    rev: 2,
+    state: { items: [], title: 'Todo' }
+  })
+  expect(sent).toHaveLength(4)
 })
 
 test('a failed load shows as a sync error', () => {

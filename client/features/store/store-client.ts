@@ -15,6 +15,7 @@ export type StoreView = { loaded: boolean; state: unknown; syncError?: string }
 // The browser's version of an action: runs on a draft of the state on screen.
 export type Guess = (state: never, input: never, ctx: { callId: string }) => unknown
 
+type Position = { epoch: string; rev: number }
 type WaitingCall = { callId: string; input: unknown; guess?: Guess }
 type Settle = { resolve: (result: unknown) => void; reject: (error: Error) => void }
 
@@ -25,6 +26,9 @@ export class StoreClient {
   private rev = 0
   private loaded = false
   private syncError: string | undefined
+  // The last change that did not fit: a `store:open` is on its way to catch up
+  // with it. Undefined: changes apply one by one.
+  private catchingUp: Position | undefined
   // This window's calls the server has not answered yet, oldest first.
   private waiting: WaitingCall[] = []
   private promises = new Map<string, Settle>()
@@ -63,7 +67,7 @@ export class StoreClient {
 
   socketOpened() {
     this.connection = 'open'
-    this.send({ type: 'store:open', store: this.store })
+    this.requestSnapshot()
     this.refresh()
   }
 
@@ -74,11 +78,14 @@ export class StoreClient {
     for (const { reject } of this.promises.values()) reject(new Error('Connection lost'))
     this.promises.clear()
     this.waiting = []
+    this.catchingUp = undefined
     this.refresh()
   }
 
   receive(message: StoreServerMessage) {
     if (message.type === 'store:snapshot') {
+      const skipped = this.catchingUp
+      this.catchingUp = undefined
       if ('error' in message) {
         this.syncError = message.error
       } else {
@@ -90,12 +97,18 @@ export class StoreClient {
           this.rev = message.rev
           this.loaded = true
         }
+        // Read before the change that went by: ask once more.
+        if (skipped && this.isBehind(skipped)) this.requestSnapshot()
       }
     } else if (message.type === 'store:change') {
-      if (message.epoch === this.epoch && message.rev <= this.rev) return
+      if (!this.isBehind(message)) return
       if (message.epoch !== this.epoch || message.rev !== this.rev + 1 || !this.apply(message)) {
         // Not the next change of the copy this window has: read it all again.
-        this.send({ type: 'store:open', store: this.store })
+        // One request at a time: a new worker sends many such changes before
+        // its first snapshot arrives.
+        const asked = this.catchingUp !== undefined
+        this.catchingUp = message
+        if (!asked) this.requestSnapshot()
         return
       }
       // The caller's own change: its guess leaves in the same step the real
@@ -109,6 +122,16 @@ export class StoreClient {
       else settle?.reject(new Error(message.error))
     }
     this.refresh()
+  }
+
+  // The server has a change this window's copy does not. Epochs have no order:
+  // another epoch always counts.
+  private isBehind(change: Position): boolean {
+    return change.epoch !== this.epoch || change.rev > this.rev
+  }
+
+  private requestSnapshot() {
+    this.send({ type: 'store:open', store: this.store })
   }
 
   private apply(change: Extract<StoreServerMessage, { type: 'store:change' }>): boolean {

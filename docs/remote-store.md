@@ -192,7 +192,9 @@ Window rules:
 - `store:snapshot` with my `epoch` and `rev`: ignore. Otherwise replace the confirmed
   state and take its `epoch` and `rev`. With `error`: set `syncError`.
 - `store:change` with my `epoch` and `rev + 1`: apply. With my `epoch` and an old `rev`:
-  ignore. Anything else: send `store:open` again.
+  ignore. Anything else: send `store:open` again, unless one is already on its way. Then
+  only remember the newest such change, and send `store:open` once more if the snapshot
+  that arrives is older than it or has another `epoch`.
 - Socket opens (first time or after a drop): send `store:open` for every store in use.
 - Socket closes: reject every waiting call with "Connection lost" and drop its guess.
   Calls are never sent twice, so an action cannot run twice.
