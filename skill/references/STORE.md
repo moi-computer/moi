@@ -40,8 +40,8 @@ A store is one server file next to the view or widget that uses it. The applet i
 
 ## Server file
 
-The server file exports named `defineStore(...)`. However, prefer to use one default export for
-the whole store if possible. Moi does not save the data. The store code should save data in storage, e.g. database.
+The server file default-exports one store: `export default defineStore({ … })`. Moi does not
+save the data. The store code saves it in its own storage, such as a database.
 
 ```ts
 // .moi/views/todo.server.ts
@@ -120,6 +120,27 @@ The same file can also export async functions. They stay ordinary
 - The server can restart at any time, and `load` then runs again. So every action must
   leave the storage complete, and IDs must come from the storage: `load` returns the same
   IDs after a restart.
+
+### Several stores in one file
+
+One store per file, as the default export, is the norm. Use named exports only when several
+stores share one storage and different screens need different parts of it:
+
+```ts
+// .moi/views/board.server.ts
+export const cards = defineStore({ load: readCards, actions: { … } })
+export const members = defineStore({ load: readMembers, actions: { … } })
+```
+
+```ts
+// .moi/views/board.tsx
+import { cards, members } from './board.server'
+```
+
+- Call `defineStore(...)` directly in the export, as above. Do not make a store in a helper
+  function, and do not re-export one from another file: the build rejects both.
+- Export each store under one name.
+- Stores do not see each other's state. Data that must change together belongs in one store.
 
 ## Using the store in an applet
 
