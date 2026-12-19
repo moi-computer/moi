@@ -175,7 +175,7 @@ todos.optimistic({
 - An optimistic update has the same name as its server action, is synchronous, and uses
   browser code only.
 - An optimistic update can run several times for one call. Do not make random values in it;
-  use ctx.callId when a new row needs an ID.
+  use `ctx.callId` when a new row needs an ID.
 - `optimistic` is a reserved name. Do not name an action `optimistic`.
 
 ## React API
@@ -217,9 +217,10 @@ export default function TodoView() {
 }
 ```
 
-Use `useAction` when the UI shows the pending or error state. A direct call rejects when the server refuses; nothing shows the error unless you catch it. An action is a plain async function: `await todos.add({ text })` resolves with the
-server's return value and rejects when the server refuses. It also works outside React.
-`useAction()` keeps `isPending` and `error` for one form. Its `run` never throws.
+An action is a plain async function: `await todos.add({ text })` resolves with the server's
+return value and rejects when the server refuses. Nothing shows that error unless you catch
+it. It also works outside React. Use `useAction` when the UI shows the pending or error
+state: it keeps `isPending` and `error` for one form, and its `run` never throws.
 
 ### `useStoreConnection`
 

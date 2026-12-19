@@ -270,7 +270,7 @@ both directions. If it filters by type, it needs the `store:` prefix added.
 ## Limits of the first version
 
 - The whole state is in the worker's memory and goes to every window that opens the store.
-  Good for hundreds of records.
+  Good for thousands of records.
 - Last call wins. No merge of text typed by two people.
 - No offline queue. A call needs an open socket.
 - A call that waits longer than 30 seconds rejects in the window (the worker call timeout).
