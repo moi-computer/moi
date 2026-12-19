@@ -27,6 +27,7 @@ Terms in this guide:
    thousands of records, not for an archive.
 5. **No offline mode.** Actions reject while the connection is not open.
 6. **30 seconds for a call.** A call that takes longer rejects in the browser.
+7. **The state is a plain JSON or array.** No `Date`, `Map`, `Set` or class instances.
 
 ## Files
 
@@ -95,7 +96,7 @@ The same file can also export async functions. They stay ordinary
 ### Actions
 
 - An action get `state` and `input` params. Change `state` in place. `input` is one JSON value
-  from the caller; give it a type.
+  from the caller.
 - Throw to refuse. Nothing changes and the caller gets the message. Check `input` at the
   top; it comes from a browser.
 - The returned value goes to the caller. Return plain values such as an ID, not parts of
@@ -105,10 +106,6 @@ The same file can also export async functions. They stay ordinary
   save writes old values over another person's change.
 - To change many records at once, write one action that takes the whole list, such as
   `addMany({ items })`, and saves it in one transaction.
-- The state is an object or an array. Keep it plain JSON: no `Date`, `Map`, `Set`, or class
-  instances.
-- Put helpers in plain functions in the same file. A browser can call only the keys of
-  `actions`.
 
 ### Storage
 
@@ -127,12 +124,11 @@ The same file can also export async functions. They stay ordinary
 The default export of the server file is the store. Import it and use it; there is nothing
 to create:
 
-```ts
-// .moi/views/todo.tsx
+```tsx
 import todos from './todo.server'
 
 // Optional. Optimistic updates: what the caller sees until the server answers.
-// Call it once, at the top of the applet, outside the component.
+// Define them once at the top of the applet outside the component.
 todos.optimistic({
   add(state, input, ctx) {
     // The server makes the real ID. Until then the row uses the call ID.
@@ -153,60 +149,57 @@ todos.optimistic({
   browser code only.
 - `optimistic` is a reserved name. Do not name an action `optimistic`.
 
-## A whole view example
+## React API
+
+1. `useStore`
 
 ```tsx
-// .moi/views/todo.tsx
-import { useState } from 'react'
-import { useAction, useStore, useStoreConnection } from 'moi/store'
-
-import { Button } from '../ui/button'
-import { Checkbox } from '../ui/checkbox'
-import { Input } from '../ui/input'
-
+import { useStore } from 'moi/store'
 import todos from './todo.server'
 
 export default function TodoView() {
   const { data: items, loaded, syncError } = useStore(todos, state => state.items)
-  const [text, setText] = useState('')
-  const add = useAction(todos.add)
 
   if (syncError) return <p>{syncError}</p>
   if (!loaded) return <p>Loading</p>
+  // ...
+}
+```
 
+Check `loaded` before using `data`. Select the smallest part a component needs; it renders again only when
+that part changes. Return an existing part of the state from the selector, not a new array or object.
+`syncError` means the store cannot be read at all, for example `load` threw. A refused action is not a sync error.
+
+2. `useAction`
+
+```tsx
+import { useAction } from 'moi/store'
+
+export default function TodoView() {
+  const addItem = useAction(todos.addItem)
   return (
     <div>
-      <form onSubmit={event => {
-          event.preventDefault()
-          add.run({ text })
-        }}
-      >
-        <Input value={text} onChange={event => setText(event.target.value)} label="New task" />
-        <AddButton />
-      </form>
-      {add.error && <p className="text-destructive">{add.error}</p>}
-      {items.map(item => (
-        <div key={item.id}>
-          <Checkbox checked={item.done}
-            onCheckedChange={done => todos.setDone({ id: item.id, done: done === true })}
-          />
-          <span>{item.text}</span>
-          <ButtononClick={() => todos.remove({ id: item.id })}>
-            Remove
-          </Button>
-        </div>
-      ))}
+      <Button click={event => { addItem.run({ text }) }} >
+      // ...
     </div>
   )
 }
 ```
 
-- `syncError` means the store cannot be read at all, for example `load` threw. A refused
-  action is not a sync error.
-- An action is a plain async function: `await todos.add({ text })` resolves with the
-  server's return value and rejects when the server refuses. It also works outside React.
-- `useAction(todos.add)` keeps `isPending` and `error` for one form. Its `run` never throws.
-- `useStoreConnection(store)` is `'connecting'`, `'open'`, or `'closed'`. Actions reject
-  while it is not `'open'`. Read it in a small component, so a reconnect does not render
-  the whole view again.
-- When the connection drops, the last data stays on screen and `loaded` stays `true`.
+An action is a plain async function: `await todos.addItem({ text })` resolves with the
+server's return value and rejects when the server refuses. It also works outside React.
+`useAction()` keeps `isPending` and `error` for one form. Its `run` never throws.
+
+3. `useStoreConnection`
+
+```tsx
+import { useStoreConnection } from 'moi/store'
+
+function AddButton() {
+  const connection = useStoreConnection(todos)
+  return <Button disabled={connection !== 'open'}>Add</Button>
+}
+```
+
+`useStoreConnection()` is 'connecting', 'open', or 'closed'. Actions reject while it is not 'open'.
+Read it in a small component, so a reconnect does not render the whole view again.
