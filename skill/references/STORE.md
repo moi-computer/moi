@@ -132,8 +132,7 @@ export const cards = defineStore({ load: readCards, actions: { … } })
 export const members = defineStore({ load: readMembers, actions: { … } })
 ```
 
-```ts
-// .moi/views/board.tsx
+```tsx
 import { cards, members } from './board.server'
 ```
 
