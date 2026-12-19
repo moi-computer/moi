@@ -135,7 +135,7 @@ Use the task-specific sections below for workflow guidance. The CLI will grow ov
 `moi --help` to discover commands and `moi <command> --help` before using an unfamiliar command or option.
 
 - **Develop applets:** `moi check`, `moi bundle`, and `moi refresh`.
-- **Call actions:** `moi call-server-fn`.
+- **Call server functions:** `moi call-server-fn`.
 - **Debug applets:** `moi debug logs` (see Debugging).
 - **Navigate the workspace:** `moi tabs` and `moi navigate <address>` (see Workspace navigation).
 - **Customize the workspace:** `moi theme` and `moi config` (see Appearance and settings).
@@ -465,7 +465,7 @@ several tabs. Pick the tool by the kind of data:
 
 - **Server functions** (above): data that a screen loads when it needs it. Other open tabs
   see a change only after they load the data again.
-- **Live store** (`moi/store`): saved data that people and agents change together and that must update
+- **Live store** (`moi/store`): saved data that people change together and that must update
   on every open tab at once, such as a task list, a board, or a vote. Works in every
   workspace. Read [Live store](references/STORE.md) first.
 - **Collab** (`moi/collab`): the people and agents in the workspace and what they are doing

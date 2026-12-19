@@ -28,6 +28,10 @@ Terms in this guide:
 5. **No offline mode.** Actions reject while the connection is not open.
 6. **30 seconds for a call.** A call that takes longer rejects in the browser.
 7. **The state is a plain JSON object or array.** No `Date`, `Map`, `Set` or class instances.
+8. **No agent interface yet.** You cannot call store actions: there is no CLI for them, and
+   `moi call-server-fn` runs server functions only. To change the data yourself, write to the
+   storage, then run `moi bundle --force --only views/<id>` (or `widgets/<id>`) for an applet
+   that uses the store. This loads the store again; `moi refresh` does not.
 
 ## Files
 
