@@ -51,7 +51,7 @@ import { defineStore } from 'moi/store'
 export type Todo = { id: string; text: string; done: boolean }
 export type TodoState = { items: Todo[] }
 
-const db = new Database(...) // open it and create the table.
+const db = new Database('.moi/todo.sqlite') // open it and create the table.
 
 export default defineStore({
   load(): TodoState {
@@ -97,14 +97,14 @@ The same file can also export async functions. They stay ordinary
 
 ### Actions
 
-- An action got `state` and `input` params. Change `state` in place. `input` is one JSON value
+- An action gets `state` and `input` params. Change `state` in place. `input` is one JSON value
   from the caller.
 - Throw to refuse. Nothing changes and the caller gets the message. Check `input` at the
   top; it comes from a browser.
 - The returned value goes to the caller. Return plain values such as an ID, not parts of
   `state`.
 - An action may be `async`, but keep it short: the actions of one store run one at a time.
-- Prefer one action as one change: `rename({ id, text })`, not `saveItem(item)`. A whole-object
+- Prefer one action per change: `rename({ id, text })`, not `saveItem(item)`. A whole-object
   save writes old values over another person's change.
 - To change many records at once, write one action that takes the whole list, such as
   `addMany({ items })`, and saves it in one transaction.
@@ -181,14 +181,10 @@ export default function TodoView() {
   const add = useAction(todos.add)
   return (
     <div>
-      <Button
-        onClick={event => {
-          add.run({ text })
-        }}
-      >
-        {' '}
-        Add{' '}
+      <Button disabled={add.isPending} onClick={() => void add.run({ text: 'Milk' })}>
+        Add
       </Button>
+      {add.error && <p>{add.error}</p>}
     </div>
   )
 }
