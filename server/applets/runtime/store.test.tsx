@@ -89,7 +89,7 @@ test('a call before the host attaches the bridge does not break the store', asyn
   const warn = spyOn(console, 'warn').mockImplementation(() => {})
   try {
     const todos = __store(STORE)
-    await expect(todos.add?.('early')).rejects.toThrow('Remote store is unavailable')
+    await expect(todos.add?.('early')).rejects.toThrow('Live store is unavailable')
     const { sent } = attachHub()
     void todos.add?.('Milk')
     expect(sent.at(-1)).toMatchObject({ type: 'store:call', name: 'add', input: 'Milk' })
@@ -106,8 +106,8 @@ test('without the host store the hooks stay empty and actions reject', async () 
       const { loaded, syncError } = useStore(todos)
       return <p>{String(loaded) + syncError + useStoreConnection(todos)}</p>
     }
-    expect(renderToStaticMarkup(<View />)).toBe('<p>falseRemote store is unavailableclosed</p>')
-    expect(todos.add?.('x')).rejects.toThrow('Remote store is unavailable')
+    expect(renderToStaticMarkup(<View />)).toBe('<p>falseLive store is unavailableclosed</p>')
+    expect(todos.add?.('x')).rejects.toThrow('Live store is unavailable')
     expect(warn).toHaveBeenCalledTimes(1)
   } finally {
     warn.mockRestore()

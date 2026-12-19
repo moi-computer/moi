@@ -1,7 +1,9 @@
 # Remote store
 
 The author guide for agents, with a full todo example, is
-[STORE.md](../skill/references/STORE.md).
+[STORE.md](../skill/references/STORE.md). Agent-facing text (the skill, `.moi/store.d.ts`,
+the chat context, runtime messages) calls a remote store a **live store** and a guess an
+**optimistic update**. This document and the code keep the internal names.
 
 A remote store is shared state for views and widgets. The owner's machine holds the real
 state. Every open window keeps a copy, shows its own changes at once (a guess), and follows

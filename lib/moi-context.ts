@@ -163,7 +163,7 @@ export function renderMoiContextBody(ctx: MoiContext): string {
     )
   if (ctx.storeReference)
     sections.push(
-      `# Remote store\nThe remote store runtime is available. Before writing applets that share state between people or windows, read ${escapeTags(ctx.storeReference)}.`
+      `# Live store\nThe live store runtime is available. Before writing applets that share live data between people or tabs, read ${escapeTags(ctx.storeReference)}.`
     )
   if (ctx.applet && !appletIsActiveView) {
     sections.push(

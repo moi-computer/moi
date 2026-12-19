@@ -1,6 +1,6 @@
-// Public remote store contract, reused internally and installed as `.moi/store.d.ts`.
+// Public live store contract, reused internally and installed as `.moi/store.d.ts`.
 declare module 'moi/store' {
-  // The same value in the browser guess and in the server action of one call.
+  // The same value in the optimistic update and in the server action of one call.
   export type StoreContext = { callId: string }
 
   type Actions<S> = Record<string, (state: S, input: never, ctx: StoreContext) => unknown>
@@ -31,7 +31,7 @@ declare module 'moi/store' {
           ? (input?: Input) => Promise<Awaited<R>>
           : never
     : never
-  type GuessOf<S, F> = F extends (state: never, ...rest: infer Rest) => unknown
+  type OptimisticUpdate<S, F> = F extends (state: never, ...rest: infer Rest) => unknown
     ? Rest extends []
       ? (state: S, input: undefined, ctx: StoreContext) => void
       : Rest extends [infer Input, ...unknown[]]
@@ -41,7 +41,7 @@ declare module 'moi/store' {
           : never
     : never
 
-  type Guesses<S, A> = { [K in keyof A]?: GuessOf<S, A[K]> }
+  type OptimisticUpdates<S, A> = { [K in keyof A]?: OptimisticUpdate<S, A[K]> }
 
   // Exported from a `<name>.server.ts` file, as `export default defineStore({ … })`.
   // A file that needs several stores exports them by name: `export const tags = …`.
@@ -49,19 +49,20 @@ declare module 'moi/store' {
   // An applet imports the result and uses it as the store:
   //   import todos from './todo.server'
   //   todos.add({ text })            calls the server action
-  //   todos.optimistic({ add() {} }) optional browser versions of the actions:
-  //                                  same names, sync, changing the state draft in
-  //                                  place; shown until the server answers.
+  //   todos.optimistic({ add() {} }) optional optimistic updates, the browser
+  //                                  versions of the actions: same names, sync,
+  //                                  changing the state in place; shown to the
+  //                                  caller until the server answers.
   export function defineStore<S extends object, A extends Actions<S>>(
     definition: StoreDefinition<S, A>
   ): Store<S> & { [K in keyof A]: Action<A[K]> } & {
-    optimistic(guesses: Guesses<S, A> & ThisType<Guesses<S, A>>): void
+    optimistic(updates: OptimisticUpdates<S, A> & ThisType<OptimisticUpdates<S, A>>): void
   }
 
   export type StoreView<T> =
     | { loaded: false; data: undefined; syncError?: string }
     | { loaded: true; data: T; syncError?: string }
-  // The state on screen: the server's state plus this window's guesses.
+  // The state on screen: the server's state plus this tab's optimistic updates.
   // Renders again only when the selected value changes. `loaded` never goes
   // back to false; `syncError` is set when the store cannot be read at all.
   export function useStore<S>(store: Store<S>): StoreView<S>

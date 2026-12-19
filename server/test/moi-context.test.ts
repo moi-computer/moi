@@ -60,9 +60,9 @@ describe('moi context envelope', () => {
   test('points the agent to the installed store reference when available', () => {
     const storeReference = '/workspace/.agents/skills/moi-workspace/references/STORE.md'
     expect(renderMoiContext({ activeTab: { id: 'overview' }, storeReference })).toContain(
-      `# Remote store\nThe remote store runtime is available. Before writing applets that share state between people or windows, read ${storeReference}.`
+      `# Live store\nThe live store runtime is available. Before writing applets that share live data between people or tabs, read ${storeReference}.`
     )
-    expect(context).not.toContain('# Remote store')
+    expect(context).not.toContain('# Live store')
     expect(isMoiContext({ storeReference })).toBe(true)
     expect(isMoiContext({ storeReference: 7 })).toBe(false)
   })

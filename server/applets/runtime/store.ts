@@ -10,7 +10,7 @@ type Bridge = { readonly storeHub?: StoreHub }
 type Client = Pick<StoreClient, 'subscribe' | 'getView' | 'getConnection' | 'call'>
 type Action = (input?: unknown) => Promise<unknown>
 
-const UNAVAILABLE = 'Remote store is unavailable'
+const UNAVAILABLE = 'Live store is unavailable'
 const unavailableView = { loaded: false, state: undefined, syncError: UNAVAILABLE }
 const unavailable: Client = {
   subscribe: () => () => {},
