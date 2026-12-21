@@ -10,6 +10,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger
 } from '@/client/components/ui/dropdown-menu'
+import { useHarnessIconUrl } from '@/client/features/harness/api'
 import {
   WorkspaceSettingsDialog,
   WorkspaceSettingsDialogTrigger
@@ -21,7 +22,8 @@ type WorkspaceMenuProps = {
 }
 
 export function WorkspaceMenu({ onOpenTheme }: WorkspaceMenuProps) {
-  const { layout, name, fallbackIcon } = useWorkspaceLayoutCtx()
+  const { layout, name, harness } = useWorkspaceLayoutCtx()
+  const harnessIconUrl = useHarnessIconUrl(harness)
   const [iconHovered, setIconHovered] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
 
@@ -40,7 +42,7 @@ export function WorkspaceMenu({ onOpenTheme }: WorkspaceMenuProps) {
                 ? { ...layout.icon, type: 'glyph', value: 'dots' }
                 : layout.icon
             }
-            fallbackIcon={fallbackIcon}
+            fallbackIconUrl={harnessIconUrl}
             workspaceTheme={layout.theme}
             className="size-5 rounded-sm"
           />

@@ -850,12 +850,12 @@ describe('Workspace', () => {
       api: {
         '/api/harnesses/status': {
           ...HARNESSES,
-          'acp:cline': { availability: { status: 'available' }, acp: { name: 'Cline' } },
-          'acp:amp-acp': { availability: { status: 'available' }, acp: { name: 'Amp' } },
+          'acp:cline': { availability: { status: 'available' }, name: 'Cline' },
+          'acp:amp-acp': { availability: { status: 'available' }, name: 'Amp' },
           // Wraps to two lines on narrow cards.
           'acp:opencode': {
             availability: { status: 'available' },
-            acp: { name: 'OpenCode (legacy ID)' }
+            name: 'OpenCode (legacy ID)'
           }
         }
       }
@@ -869,6 +869,7 @@ describe('Workspace', () => {
       const suggestions = page.getByRole('button', { name: 'Suggestions', exact: true })
       await expect(suggestions).toHaveAttribute('aria-expanded', 'false')
       await suggestions.click()
+      await expect(page.getByLabel('ChatGPT', { exact: true }).locator('img')).toBeVisible()
       await page.getByRole('button', { name: 'Add', exact: true }).click()
       const dialog = page.getByRole('dialog', { name: 'Import notes' })
       await expect(dialog.getByRole('button', { name: /ChatGPT/ })).toHaveAttribute(

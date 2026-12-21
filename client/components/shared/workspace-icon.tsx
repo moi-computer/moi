@@ -1,7 +1,6 @@
 import { createElement } from 'react'
 import { IconDots } from '@tabler/icons-react'
 
-import { harnessIcon } from '@/client/lib/harness-presentation'
 import { resolveIdentityIcon } from '@/client/lib/identity-icon-registry'
 import { cn } from '@/client/lib/cn'
 import { DEFAULT_PRIMARY_COLOR, deriveThemeColors, resolveThemeColorOverrides } from '@/lib/themes'
@@ -10,15 +9,15 @@ import type { WorkspaceIcon as WorkspaceIconValue, WorkspaceLayout } from '@/lib
 type WorkspaceIconProps = {
   className?: string
   icon?: WorkspaceIconValue | { type: 'glyph'; value: 'dots'; background?: 'theme' }
-  // Image shown when the workspace has no icon of its own: its harness logo.
-  fallbackIcon?: string
+  // Image shown when the workspace has no icon of its own.
+  fallbackIconUrl?: string
   workspaceTheme?: WorkspaceLayout['theme']
 }
 
 function renderIconContent(
   icon: WorkspaceIconProps['icon'],
   themed: boolean,
-  fallbackIcon: string
+  fallbackIconUrl?: string
 ) {
   switch (icon?.type) {
     case 'emoji':
@@ -44,10 +43,10 @@ function renderIconContent(
           className: themed ? 'size-[70%]' : 'size-[95%] text-foreground'
         })
       }
-      // Fall through to the default provider icon.
+      // Fall through to the workspace’s fallback image.
     }
     default:
-      return <img src={fallbackIcon} alt="" className="size-[95%]" />
+      return fallbackIconUrl ? <img src={fallbackIconUrl} alt="" className="size-[95%]" /> : null
   }
 }
 
@@ -63,7 +62,7 @@ export function workspaceIconColors(
 export function WorkspaceIcon({
   className,
   icon,
-  fallbackIcon = harnessIcon('claude-code'),
+  fallbackIconUrl,
   workspaceTheme
 }: WorkspaceIconProps) {
   const colors = workspaceIconColors(icon, workspaceTheme)
@@ -80,7 +79,7 @@ export function WorkspaceIcon({
         colors ? { backgroundColor: colors.primary, color: colors.primaryForeground } : undefined
       }
     >
-      {renderIconContent(icon, themed, fallbackIcon)}
+      {renderIconContent(icon, themed, fallbackIconUrl)}
     </span>
   )
 }

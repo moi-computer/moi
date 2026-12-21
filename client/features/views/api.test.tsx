@@ -87,7 +87,6 @@ async function mount(isRemote: boolean, pending: string[], compiled: string[]) {
             name: 'Board',
             cwd: null,
             harness: 'codex',
-            fallbackIcon: '',
             apiBase,
             isRemote,
             isLoading: false

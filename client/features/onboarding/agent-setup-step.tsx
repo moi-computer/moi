@@ -2,7 +2,7 @@ import { useAppConfig } from '@/client/api/app-config'
 import { useCallback, useState } from 'react'
 import { HarnessSelector } from '@/client/features/harness/harness-selector'
 import { HarnessLoginPanel } from '@/client/features/harness/harness-login-panel'
-import { harnessDescription } from '@/client/lib/harness-presentation'
+import { harnessPresentation } from '@/client/lib/harness-presentation'
 import { useHarnessStatuses, useRetryHarnessStatus } from '@/client/features/harness/api'
 import type { OnboardingHarness } from '@/lib/onboarding'
 import { OnboardingStatus } from './onboarding-status'
@@ -27,8 +27,7 @@ function ChooseAgent({ onSelect }: ChooseAgentProps) {
   if (installed.isPending || installed.error)
     return <OnboardingStatus error={installed.error ?? undefined} onRetry={() => retry.mutate()} />
   const options = (['claude-code', 'codex'] as const).map(harness => ({
-    harness,
-    description: harnessDescription(harness),
+    ...harnessPresentation(harness, installed.data[harness]),
     disabled: !canInstall && installed.data[harness].availability.status === 'unavailable',
     disabledReason:
       canInstall || installed.data[harness].availability.status !== 'unavailable'

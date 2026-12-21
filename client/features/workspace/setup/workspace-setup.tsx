@@ -1,5 +1,5 @@
 import {
-  useAcpHarnessInfo,
+  useHarnessIconUrl,
   useHarnessStatus,
   useRetryHarnessStatus
 } from '@/client/features/harness/api'
@@ -8,11 +8,8 @@ import { useAppConfig } from '@/client/api/app-config'
 
 import { WorkspaceLoadingState } from '../workspace-fallback-screen'
 import { useWorkspaceHarness } from '../api'
-import {
-  useWorkspaceWelcome,
-  WorkspaceWelcomeState,
-  type WorkspaceWelcomeStateProps
-} from './workspace-welcome-state'
+import { useWorkspaceWelcome, WorkspaceWelcomeState } from './workspace-welcome-state'
+import { useWorkspaceLayoutCtx } from '../workspace-layout-context'
 import { WorkspaceLoginState } from './workspace-login-state'
 import {
   HarnessUnavailableState,
@@ -20,12 +17,9 @@ import {
   WorkspaceFolderMissingState
 } from '../workspace-error-states'
 
-export function useWorkspaceSetup(
-  workspaceId: string,
-  contentPending = false,
-  welcome: WorkspaceWelcomeStateProps = {},
-  workspaceReady = true
-) {
+export function useWorkspaceSetup(contentPending = false, workspaceReady = true) {
+  const { workspaceId, name, layout, harness } = useWorkspaceLayoutCtx()
+  const harnessIconUrl = useHarnessIconUrl(harness)
   const { environment, demo } = useAppConfig()
   const workspace = useWorkspaceHarness(workspaceId)
   const { data } = workspace
@@ -33,7 +27,6 @@ export function useWorkspaceSetup(
     data?.hasAuthOverrides || data?.isFolderMissing ? undefined : data?.harness
   )
   const retry = useRetryHarnessStatus()
-  const acpInfo = useAcpHarnessInfo([data?.harness])
   const readiness = status.isEnabled ? status : workspace
   const isFetching = readiness.isFetching || workspace.isFetching || retry.isPending
   const refetch = workspace.isError ? workspace.refetch : readiness.refetch
@@ -81,8 +74,7 @@ export function useWorkspaceSetup(
     }
     return (
       <HarnessUnavailableState
-        harness={harness}
-        acp={acpInfo(harness)}
+        iconUrl={harnessIconUrl}
         availability={availability}
         retrying={isFetching}
         onRetry={retryStatus}
@@ -95,7 +87,12 @@ export function useWorkspaceSetup(
   const ready = !recovery && !contentPending && !checking
   return {
     content: welcoming ? (
-      <WorkspaceWelcomeState {...welcome} />
+      <WorkspaceWelcomeState
+        name={name ?? 'Workspace'}
+        icon={layout.icon}
+        fallbackIconUrl={harnessIconUrl}
+        workspaceTheme={layout.theme}
+      />
     ) : (
       (recovery ?? <WorkspaceLoadingState />)
     ),

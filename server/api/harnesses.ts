@@ -1,13 +1,10 @@
 import { Hono } from 'hono'
 
-import type { HarnessType } from '@/lib/types'
+import type { HarnessStatus, HarnessType } from '@/lib/types'
 
 import { loginShellPath } from '../harness/shell-path'
 import { installHarness } from '../harness/install'
 import { harnessStore } from '../harness/auth'
-import { acpHarnessId, isAcpHarness } from '@/lib/harness-types'
-
-import { findAcpHarness } from '../harness/acp/harnesses'
 import { allHarnesses, harnessFor, isHarnessType } from '../harness/registry'
 
 export const harnesses = new Hono<{ Variables: { harnessType: HarnessType } }>()
@@ -16,26 +13,21 @@ harnesses.get('/status', async c => {
   c.header('Cache-Control', 'no-store')
   const fresh = c.req.query('refresh') === 'true'
   if (fresh) await loginShellPath({ refresh: true })
-  const ids = allHarnesses().map(harness => harness.id)
-  const checked = await Promise.all(ids.map(id => harnessStore.getAvailability(id, fresh)))
+  const entries = allHarnesses()
+  const checked = await Promise.all(
+    entries.map(({ id }) => harnessStore.getAvailability(id, fresh))
+  )
   // Read the answers together once every agent has one: a background re-check
   // may have replaced an answer while a slower agent was still being probed.
-  const statuses = ids.map((id, i) => {
-    const config = isAcpHarness(id) ? findAcpHarness(acpHarnessId(id)) : undefined
-    return [
-      id,
-      {
-        availability: harnessStore.current(id) ?? checked[i],
-        login: harnessStore.getLogin(id),
-        ...(config && {
-          acp: {
-            name: config.name,
-            ...(config.icon && { icon: config.icon })
-          }
-        })
-      }
-    ]
-  })
+  const statuses = entries.map(({ id, name, iconUrl }, i) => [
+    id,
+    {
+      name,
+      iconUrl,
+      availability: harnessStore.current(id) ?? checked[i]!,
+      login: harnessStore.getLogin(id)
+    } satisfies HarnessStatus
+  ])
   return c.json(Object.fromEntries(statuses))
 })
 

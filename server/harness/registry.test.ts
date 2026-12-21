@@ -32,7 +32,11 @@ test('entries in the harness list register as acp:<id> harnesses', async () => {
     expect(allHarnesses().map(h => h.id)).toEqual(
       expect.arrayContaining(['claude-code', 'acp:sh-agent', 'acp:gone'])
     )
-    expect(await harnessFor('acp:sh-agent').availability!()).toEqual({ status: 'available' })
+    const shell = harnessFor('acp:sh-agent')
+    expect(await shell.availability!()).toEqual({ status: 'available' })
+    expect(shell.name).toBe('Shell agent')
+    expect(shell.statusLines?.(Date.now())).toContain('live Shell agent runs  0')
+    expect(harnessFor('hermes').statusLines?.(Date.now())).toContain('live Hermes runs  0')
     expect(await harnessFor('acp:gone').availability!()).toMatchObject({
       status: 'unavailable',
       code: 'not-installed'
@@ -40,6 +44,7 @@ test('entries in the harness list register as acp:<id> harnesses', async () => {
     // A workspace whose harness left the list keeps its id and says it cannot
     // run, even when the harness id is also a command on PATH.
     expect(harnessFor('acp:unknown').id).toBe('acp:unknown')
+    expect(harnessFor('acp:unknown').statusLines?.(Date.now())).toContain('live unknown runs  0')
     expect(await harnessFor('acp:sh').availability!()).toMatchObject({ status: 'unavailable' })
   } finally {
     await rm(dir, { recursive: true, force: true })

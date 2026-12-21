@@ -62,7 +62,6 @@ const config: AcpProviderConfig = {
 }
 
 export const hermesHarness = createAcpHarness({
-  label: 'Hermes',
   config,
   executable: () => findHarnessExecutable('hermes'),
   unavailableReason: harnessUnavailableReason('hermes'),

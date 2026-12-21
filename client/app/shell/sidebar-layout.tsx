@@ -4,11 +4,9 @@ import { IconPlus, IconSmartHome } from '@tabler/icons-react'
 import { Link, useLocation } from 'wouter'
 
 import { homePath, useAppConfig } from '@/client/api/app-config'
-import {
-  type WorkspaceListItem,
-  useReorderWorkspaces,
-  useWorkspaces
-} from '@/client/features/home/api'
+import { useHarnessIconUrl } from '@/client/features/harness/api'
+import { useReorderWorkspaces, useWorkspaces } from '@/client/features/home/api'
+import type { WorkspaceEntry } from '@/lib/types'
 import {
   UpdateButton as UpdateButtonComponent,
   useUpdateControl
@@ -26,7 +24,7 @@ import {
   TooltipProvider,
   TooltipTrigger
 } from '@/client/components/ui/tooltip'
-import { workspaceDisplayName } from '@/client/features/workspace/workspace-presentation'
+import { workspaceDisplayName } from '@/client/features/workspace/workspace-display-name'
 import { cn } from '@/client/lib/cn'
 
 function sidebarNavButtonClass(active: boolean): string {
@@ -57,7 +55,7 @@ export function SidebarLayout({ children, showWorkspaces = true }: SidebarLayout
 }
 
 type SidebarProps = {
-  workspaces: WorkspaceListItem[]
+  workspaces: WorkspaceEntry[]
 }
 
 function Sidebar({ workspaces }: SidebarProps) {
@@ -140,13 +138,14 @@ function UpdateButton() {
 }
 
 type WorkspaceButtonProps = {
-  workspace: WorkspaceListItem
+  workspace: WorkspaceEntry
   dragOverlay?: boolean
   dragState?: ReorderableRenderState
 }
 
 function WorkspaceButton({ workspace, dragOverlay = false, dragState }: WorkspaceButtonProps) {
   const [location] = useLocation()
+  const harnessIconUrl = useHarnessIconUrl(workspace.harness)
   const href = `/workspace/${workspace.id}`
   const label = workspaceDisplayName(workspace)
   // A workspace URL carries a destination (`/workspace/:id/views/orders`), so the
@@ -166,7 +165,7 @@ function WorkspaceButton({ workspace, dragOverlay = false, dragState }: Workspac
     >
       <WorkspaceIcon
         icon={workspace.icon}
-        fallbackIcon={workspace.fallbackIcon}
+        fallbackIconUrl={harnessIconUrl}
         workspaceTheme={workspace.theme}
         className="size-7 shrink-0 rounded-md transition-[border-radius] duration-100 ease-out motion-reduce:transition-none"
       />
