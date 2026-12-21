@@ -11,7 +11,6 @@ import { useEffect, useState } from 'react'
 import { IconChevronDown, IconEdit } from '@tabler/icons-react'
 
 import { AgentBlobatar } from '@/client/components/shared/agent-blobatar'
-import { harnessIcon } from '@/client/lib/harness-presentation'
 import { Button } from '@/client/components/ui/button'
 import {
   DropdownMenu,
@@ -61,7 +60,6 @@ const layoutCtxValue: WorkspaceLayoutContextValue = {
   name: 'moi',
   cwd: DEV_CWD,
   harness: 'openclaw',
-  fallbackIcon: harnessIcon('openclaw'),
   workspaceId: DEV_WORKSPACE_ID,
   apiBase: '/api/workspaces/test',
   isRemote: false,

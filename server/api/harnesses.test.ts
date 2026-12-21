@@ -10,6 +10,7 @@ import { join } from 'node:path'
 
 import { setAppSettingsDir } from '../app-settings'
 import { DATA_DIR } from '../data-dir'
+import { addAcpHarness } from '../harness/acp/harnesses'
 import { harnessStore } from '../harness/auth'
 import { codexHarness } from '../harness/codex'
 import {
@@ -60,6 +61,23 @@ afterEach(async () => {
   setRegistryPath(DEFAULT_REGISTRY_PATH)
   setAppSettingsDir(DATA_DIR)
   await rm(dir, { recursive: true, force: true })
+})
+
+test('status exposes a configured harness’s display fields without its launch settings', async () => {
+  addAcpHarness({
+    id: 'demo',
+    name: 'Demo',
+    icon: 'https://example.com/demo.svg',
+    command: process.execPath,
+    args: ['--private'],
+    env: { KEY: 'private' }
+  })
+  const response = await api.request('/api/harnesses/status')
+  expect((await response.json())['acp:demo']).toEqual({
+    name: 'Demo',
+    iconUrl: 'https://example.com/demo.svg',
+    availability: { status: 'available' }
+  })
 })
 
 test('checks and starts default authentication without creating a workspace', async () => {

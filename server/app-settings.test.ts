@@ -35,16 +35,26 @@ describe('app settings API', () => {
     expect(settings).toEqual({ autoUpdateSkills: false, showOnboarding: true })
   })
 
-  test('never returns the harness list, whose env may hold keys', async () => {
+  test('only exposes public settings on read, update and broadcast', async () => {
+    const harnesses = [{ id: 'a', command: 'a', env: { API_KEY: 'secret' } }]
     await Bun.write(
       join(tempDir, 'settings.json'),
-      JSON.stringify({ harnesses: [{ id: 'a', command: 'a', env: { API_KEY: 'secret' } }] })
+      JSON.stringify({ harnesses, privateSetting: 'private' })
     )
     setAppSettingsDir(tempDir)
     expect(await (await api.request('/api/settings')).json()).toEqual({
       autoUpdateSkills: false,
       showOnboarding: true
     })
+    const response = await api.request('/api/settings', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ showOnboarding: false, harnesses: [] })
+    })
+    const settings = { autoUpdateSkills: false, showOnboarding: false }
+    expect(await response.json()).toEqual(settings)
+    expect(published).toEqual([{ type: 'app-settings:changed', settings }])
+    expect((await Bun.file(join(tempDir, 'settings.json')).json()).harnesses).toEqual(harnesses)
   })
 
   test('existing settings without the flag get onboarding, saved false survives restart', async () => {

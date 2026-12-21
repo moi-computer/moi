@@ -249,7 +249,8 @@ workspace's environment. Login credentials remain owned by the provider CLI.
   cloud. Local login opens the browser; cloud returns a URL and device code.
 
 `GET /api/harnesses/status` returns one status map for all harnesses, including
-installation availability and login state. Checks run concurrently.
+installation availability and login state. Optional `name` and `iconUrl`
+fields override the client’s display defaults. Checks run concurrently.
 Normal reads answer from the server’s availability cache. A working agent is
 served from memory and re-checked in the background once the snapshot is over
 60 seconds old; clients get `harness:changed` only if the answer changed. Any

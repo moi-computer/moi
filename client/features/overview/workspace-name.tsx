@@ -1,13 +1,15 @@
 import { useEffect, useState } from 'react'
 
 import { Popover, PopoverContent, PopoverTrigger } from '@/client/components/ui/popover'
+import { useHarnessIconUrl } from '@/client/features/harness/api'
 import { WorkspaceIdentity } from '@/client/features/workspace/workspace-identity'
 import { useSaveWorkspaceName } from '@/client/features/workspace/settings/api'
 import { WorkspaceIconPicker } from '@/client/features/workspace/settings/workspace-icon-picker'
 import { useWorkspaceLayoutCtx } from '@/client/features/workspace/workspace-layout-context'
 
 export function WorkspaceName() {
-  const { layout, name, fallbackIcon, workspaceId } = useWorkspaceLayoutCtx()
+  const { layout, name, harness, workspaceId } = useWorkspaceLayoutCtx()
+  const harnessIconUrl = useHarnessIconUrl(harness)
   const workspaceName = name ?? 'Workspace'
   const saveName = useSaveWorkspaceName(workspaceId)
   const [nameDraft, setNameDraft] = useState(workspaceName)
@@ -25,7 +27,7 @@ export function WorkspaceName() {
     <WorkspaceIdentity
       name={nameDraft}
       icon={layout.icon}
-      fallbackIcon={fallbackIcon}
+      fallbackIconUrl={harnessIconUrl}
       workspaceTheme={layout.theme}
       onNameChange={setNameDraft}
       onNameCommit={commitName}

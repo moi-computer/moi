@@ -9,8 +9,8 @@ import { DATA_DIR } from './data-dir'
 // the workspace registry. Backed by `conf`: atomic writes, per-key JSON-schema
 // validation, and migrations when the settings shape evolves. Adding a key
 // means extending `AppSettings` (lib/types.ts) and the schema here — with a
-// default, so GET /api/settings always returns a complete object — plus
-// `API_UPDATABLE` if clients may change it.
+// default, so GET /api/settings always returns a complete object. Include
+// public fields in `getAppSettings` and editable ones in `API_UPDATABLE`.
 
 export type AppSettingsPatch = Partial<AppSettings>
 
@@ -63,14 +63,10 @@ function store(): Conf<StoredSettings> {
   return _store
 }
 
-function withoutHarnesses(stored: StoredSettings): AppSettings {
-  const settings: Partial<StoredSettings> = { ...stored }
-  delete settings.harnesses
-  return settings as AppSettings
-}
-
 export function getAppSettings(): AppSettings {
-  return withoutHarnesses(store().store)
+  // Expose only app settings, even if other private keys are added to the file.
+  const { autoUpdateSkills, showOnboarding } = store().store
+  return { autoUpdateSkills, showOnboarding }
 }
 
 // Conf's own path, without opening the store: opening reads the file, which
@@ -98,5 +94,5 @@ export function updateAcpHarnessList(update: (harnesses: unknown[]) => unknown[]
 export function saveAppSettings(patch: AppSettingsPatch): AppSettings {
   const settings = store()
   if (Object.keys(patch).length > 0) settings.set(patch)
-  return withoutHarnesses(settings.store)
+  return getAppSettings()
 }

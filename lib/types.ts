@@ -478,11 +478,10 @@ export type BuiltinHarnessType = 'claude-code' | 'openclaw' | 'codex' | 'hermes'
 export type AcpHarnessType = `acp:${string}`
 export type HarnessType = BuiltinHarnessType | AcpHarnessType
 
-// What the UI shows for a user-configured ACP harness, from its entry.
-export type AcpHarnessInfo = {
-  name: string
-  // Image URL. Unset falls back to the generic ACP icon.
-  icon?: string
+// Optional display overrides. The client supplies default names and bundled icons.
+export type HarnessMetadata = {
+  name?: string
+  iconUrl?: string
 }
 
 export type WorkspaceSkillStatus = {
@@ -505,10 +504,9 @@ export type HarnessInstallations = Record<BuiltinHarnessType, boolean> &
   Partial<Record<AcpHarnessType, boolean>>
 
 // Shared runtime/account readiness and the current sign-in attempt.
-export type HarnessStatus = {
+export type HarnessStatus = HarnessMetadata & {
   availability: HarnessAvailability
   login?: HarnessLoginState
-  acp?: AcpHarnessInfo
 }
 export type HarnessStatuses = Record<BuiltinHarnessType, HarnessStatus> &
   Partial<Record<AcpHarnessType, HarnessStatus>>

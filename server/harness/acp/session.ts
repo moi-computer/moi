@@ -97,13 +97,11 @@ export type AcpProviderConfig = {
   modelStateFingerprint?: (ctx: AcpSpawnContext) => Promise<string | undefined>
 }
 
-type QueuedSend = { blocks: AcpPromptBlock[]; turnId: string }
-
 type SessionRecord = {
   harness: HarnessType
+  provider: AcpProviderId
   workspaceId: string
   workspacePath: string
-  agentId?: string
   sessionId: string
   // The process this session lives on.
   client: AcpClient
@@ -139,7 +137,7 @@ type SessionRecord = {
   // Config option id for model switches (`session/set_config_option`). Unset
   // falls back to the pre-1.0 `session/set_model`.
   modelConfigId?: string
-  queue: QueuedSend[]
+  pendingPrompts: AcpPromptBlock[][]
   unsubscribe?: () => void
 }
 
@@ -245,12 +243,7 @@ function flushUserChunk(rec: SessionRecord) {
   })
 }
 
-function ingestToolCall(
-  rec: SessionRecord,
-  update: ToolCallUpdate,
-  provider: AcpProviderId,
-  isStart: boolean
-) {
+function ingestToolCall(rec: SessionRecord, update: ToolCallUpdate, isStart: boolean) {
   // A tool call closes the open assistant run: text before it and text after
   // it are separate turns, so the transcript reads in execution order.
   flushAssistant(rec)
@@ -265,7 +258,12 @@ function ingestToolCall(
   const aliased = aliasedId === update.toolCallId ? update : { ...update, toolCallId: aliasedId }
   const id = toolTurnId(rec.sessionId, aliasedId)
   const previous = rec.view.turns.find(t => t.id === id)
-  const turn = acpToolCallToTurn({ update: aliased, sessionId: rec.sessionId, provider, previous })
+  const turn = acpToolCallToTurn({
+    update: aliased,
+    sessionId: rec.sessionId,
+    provider: rec.provider,
+    previous
+  })
   const state = turn.parts.find(p => p.type === 'tool-call')
   const settled =
     state?.type === 'tool-call' && (state.call.state === 'success' || state.call.state === 'error')
@@ -303,7 +301,7 @@ function closeOpenToolCalls(rec: SessionRecord) {
   rec.openToolCalls.clear()
 }
 
-function handleSessionUpdate(rec: SessionRecord, update: SessionUpdate, provider: AcpProviderId) {
+function handleSessionUpdate(rec: SessionRecord, update: SessionUpdate) {
   switch (update.sessionUpdate) {
     case 'agent_message_chunk': {
       flushUserChunk(rec)
@@ -338,12 +336,7 @@ function handleSessionUpdate(rec: SessionRecord, update: SessionUpdate, provider
     }
     case 'tool_call':
     case 'tool_call_update': {
-      ingestToolCall(
-        rec,
-        update as unknown as ToolCallUpdate,
-        provider,
-        update.sessionUpdate === 'tool_call'
-      )
+      ingestToolCall(rec, update, update.sessionUpdate === 'tool_call')
       return
     }
     case 'session_info_update': {
@@ -363,12 +356,7 @@ function handleSessionUpdate(rec: SessionRecord, update: SessionUpdate, provider
   }
 }
 
-function handleNotification(
-  rec: SessionRecord,
-  config: AcpProviderConfig,
-  method: string,
-  params: Record<string, unknown>
-) {
+function handleNotification(rec: SessionRecord, method: string, params: Record<string, unknown>) {
   if (method === '__exit') {
     // The agent died (crash or env-change restart). Drop the record so the
     // next message re-resumes against a fresh process.
@@ -381,23 +369,22 @@ function handleNotification(
   if (params.sessionId !== rec.sessionId) return
   const update = params.update as SessionUpdate | undefined
   if (!update || typeof update.sessionUpdate !== 'string') return
-  handleSessionUpdate(rec, update, config.provider)
+  handleSessionUpdate(rec, update)
 }
 
 // A send/turn failure can mean the backend lost its credentials outside moi,
 // which the cached availability snapshot won't reflect until its TTL expires.
 // Force a fresh probe so the composer's banner flips right away.
 function refreshAvailability(
-  rec: Pick<SessionRecord, 'workspaceId' | 'workspacePath'>,
-  id: HarnessType
+  { workspaceId, workspacePath }: AcpSpawnContext,
+  harness: HarnessType
 ) {
-  void harnessStore.refresh({ id: rec.workspaceId, path: rec.workspacePath, harness: id })
+  void harnessStore.refresh({ id: workspaceId, path: workspacePath, harness })
 }
 
 function createRecord(input: {
   workspaceId: string
   workspacePath: string
-  agentId?: string
   sessionId: string
   client: AcpClient
   config: AcpProviderConfig
@@ -406,9 +393,9 @@ function createRecord(input: {
 }): SessionRecord {
   const rec: SessionRecord = {
     harness: input.config.id,
+    provider: input.config.provider,
     workspaceId: input.workspaceId,
     workspacePath: input.workspacePath,
-    agentId: input.agentId,
     sessionId: input.sessionId,
     client: input.client,
     view: emptyViewState(),
@@ -422,10 +409,10 @@ function createRecord(input: {
     toolCallSeq: new Map(),
     model: input.model,
     modelConfigId: input.modelConfigId,
-    queue: []
+    pendingPrompts: []
   }
   rec.unsubscribe = input.client.onNotification((method, params) =>
-    handleNotification(rec, input.config, method, params)
+    handleNotification(rec, method, params)
   )
   sessions.set(recKey(rec.harness, rec.workspaceId, rec.sessionId), rec)
   return rec
@@ -544,11 +531,7 @@ function buildPrompt(message: PreparedAttachmentMessage): AcpPromptBlock[] {
 // promise is the whole turn, so callers (the chat socket, a view build's HTTP
 // request) must not wait on it; the turn finishes in the background, which
 // also drains anything queued behind it.
-async function startPrompt(
-  config: AcpProviderConfig,
-  rec: SessionRecord,
-  blocks: AcpPromptBlock[]
-): Promise<void> {
+async function startPrompt(rec: SessionRecord, blocks: AcpPromptBlock[]): Promise<void> {
   setProcessing(rec, true)
   // The prompt promise IS the run, so its wall time is the "Worked for Xs"
   // duration — recorded (settled or errored) for replay, which has no
@@ -561,17 +544,16 @@ async function startPrompt(
       prompt: blocks
     })
   } catch (err) {
-    endPrompt(config, rec, startedAt, { err })
+    endPrompt(rec, startedAt, { err })
     throw err
   }
   void turn.then(
-    res => endPrompt(config, rec, startedAt, { res }),
-    err => endPrompt(config, rec, startedAt, { err })
+    res => endPrompt(rec, startedAt, { res }),
+    err => endPrompt(rec, startedAt, { err })
   )
 }
 
 function endPrompt(
-  config: AcpProviderConfig,
   rec: SessionRecord,
   startedAt: number,
   outcome: { res: PromptResponse } | { err: unknown }
@@ -580,15 +562,16 @@ function endPrompt(
     closeOpenToolCalls(rec)
     if ('res' in outcome) {
       const { res } = outcome
+      const usage = acpUsageToTurnMeta(res.usage)
       flushAssistant(rec, {
         ...(res.stopReason ? { stopReason: res.stopReason } : {}),
-        ...(acpUsageToTurnMeta(res.usage) ? { usage: acpUsageToTurnMeta(res.usage) } : {})
+        ...(usage ? { usage } : {})
       })
       if (res.stopReason === 'cancelled') {
         broadcast(rec.workspaceId, { kind: 'stopped', sessionId: rec.sessionId })
       }
       debug(
-        `${config.id} turn done ws=${rec.workspaceId} session=${rec.sessionId} stop=${res.stopReason}`
+        `${rec.harness} turn done ws=${rec.workspaceId} session=${rec.sessionId} stop=${res.stopReason}`
       )
     } else {
       flushAssistant(rec)
@@ -597,13 +580,13 @@ function endPrompt(
         sessionId: rec.sessionId,
         content: outcome.err instanceof Error ? outcome.err.message : 'send failed'
       })
-      refreshAvailability(rec, config.id)
+      refreshAvailability(rec, rec.harness)
     }
   } finally {
     void appendRunDuration(scopeOf(rec), rec.sessionId, Date.now() - startedAt)
-    const next = rec.queue.shift()
+    const next = rec.pendingPrompts.shift()
     if (next) {
-      void startPrompt(config, rec, next.blocks).catch(() => {})
+      void startPrompt(rec, next).catch(() => {})
     } else {
       setProcessing(rec, false)
       if (restartWhenIdle.has(scopeKey(scopeOf(rec)))) restartAcpWorkspaceWhenIdle(scopeOf(rec))
@@ -705,7 +688,6 @@ async function sendOnProcess(
       rec = createRecord({
         workspaceId: input.workspaceId,
         workspacePath: input.workspacePath,
-        agentId: input.agentId,
         sessionId: realId,
         client,
         config,
@@ -713,7 +695,7 @@ async function sendOnProcess(
         modelConfigId: modelState?.configId
       })
       await applyNoPromptMode(client, config, realId)
-      if (input.model) await setSessionModel(config, rec, client, input.model)
+      if (input.model) await setSessionModel(rec, input.model)
       if (
         input.model &&
         !(await hasSessionConfig({ id: input.workspaceId, path: input.workspacePath }, realId))
@@ -725,7 +707,7 @@ async function sendOnProcess(
     } else {
       rec = await resumeSession(config, input)
       if (input.model && input.model !== rec.model) {
-        await setSessionModel(config, rec, rec.client, input.model)
+        await setSessionModel(rec, input.model)
       }
     }
   } catch (err) {
@@ -739,10 +721,7 @@ async function sendOnProcess(
       sessionId: input.sessionId,
       content: err instanceof Error ? err.message : `failed to start ${config.id} session`
     })
-    refreshAvailability(
-      { workspaceId: input.workspaceId, workspacePath: input.workspacePath },
-      config.id
-    )
+    refreshAvailability(input, config.id)
     throw err
   }
 
@@ -751,11 +730,10 @@ async function sendOnProcess(
   // Broadcast the user's bubble immediately so every connected tab shows it.
   // ACP never echoes the send back, so this turn is the only record of it —
   // same as the Claude Code path.
-  const turnId = input.optimisticId ?? crypto.randomUUID()
   emitTurnEvent(rec, {
     kind: 'turn',
     turn: {
-      id: turnId,
+      id: input.optimisticId ?? crypto.randomUUID(),
       role: 'user',
       origin: { kind: 'user-input' },
       parts,
@@ -765,37 +743,32 @@ async function sendOnProcess(
 
   // No steer in ACP: queue behind a running turn instead of racing it.
   if (rec.processing) {
-    rec.queue.push({ blocks, turnId })
+    rec.pendingPrompts.push(blocks)
     debug(`${config.id} queued send ws=${rec.workspaceId} session=${rec.sessionId}`)
     return
   }
-  await startPrompt(config, rec, blocks)
+  await startPrompt(rec, blocks)
 }
 
 // Model switches rebuild the agent on some backends; providers that need a
 // post-switch fixup (e.g. re-registering MCP servers) do it in their own
 // folder by wrapping this.
-async function setSessionModel(
-  config: AcpProviderConfig,
-  rec: SessionRecord,
-  client: AcpClient,
-  modelId: string
-): Promise<void> {
+async function setSessionModel(rec: SessionRecord, modelId: string): Promise<void> {
   try {
     if (rec.modelConfigId) {
-      await client.rpc('session/set_config_option', {
+      await rec.client.rpc('session/set_config_option', {
         sessionId: rec.sessionId,
         configId: rec.modelConfigId,
         value: modelId
       })
     } else {
-      await client.rpc('session/set_model', { sessionId: rec.sessionId, modelId })
+      await rec.client.rpc('session/set_model', { sessionId: rec.sessionId, modelId })
     }
     rec.model = modelId
     rec.acc.setModel(modelId)
   } catch (err) {
     debug(
-      `${config.id} set_model failed session=${rec.sessionId}: ${err instanceof Error ? err.message : err}`
+      `${rec.harness} set_model failed session=${rec.sessionId}: ${err instanceof Error ? err.message : err}`
     )
   }
 }
@@ -808,7 +781,7 @@ export async function interruptAcpRun(
   if (!rec) return
   // Drop anything queued behind the running turn — an interrupt means "stop",
   // not "skip to the next message".
-  rec.queue.length = 0
+  rec.pendingPrompts.length = 0
   try {
     // `session/cancel` is a notification: the in-flight `session/prompt`
     // resolves with stopReason "cancelled", which is where the stop is

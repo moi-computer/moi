@@ -1,11 +1,14 @@
-import type { HarnessType } from './types'
+import type { AcpHarnessType, BuiltinHarnessType } from './types'
 
 type HarnessInstruction = {
   reason: string
   command: string
 }
 
-export const HARNESS_INSTRUCTIONS: Record<HarnessType, HarnessInstruction> = {
+type HarnessInstructions = Record<BuiltinHarnessType, HarnessInstruction> &
+  Partial<Record<AcpHarnessType, HarnessInstruction>>
+
+export const HARNESS_INSTRUCTIONS: HarnessInstructions = {
   'claude-code': {
     reason: 'Run in terminal to install Claude:',
     command: 'curl -fsSL https://claude.ai/install.sh | bash'
@@ -24,7 +27,7 @@ export const HARNESS_INSTRUCTIONS: Record<HarnessType, HarnessInstruction> = {
   }
 }
 
-export function harnessInstructionMessage(harness: HarnessType): string {
+export function harnessInstructionMessage(harness: BuiltinHarnessType): string {
   const { reason, command } = HARNESS_INSTRUCTIONS[harness]
   return `${reason} ${command}`
 }

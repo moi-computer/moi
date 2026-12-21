@@ -15,14 +15,21 @@ export const BUILTIN_HARNESS_LABEL: Record<BuiltinHarnessType, string> = {
   hermes: 'Hermes'
 }
 
-export function isAcpHarness(harness: string | null | undefined): harness is AcpHarnessType {
+export function isAcpHarness(harness: unknown): harness is AcpHarnessType {
   return typeof harness === 'string' && harness.startsWith('acp:') && harness.length > 4
 }
 
-// Agents a workspace can switch between. Hermes and OpenClaw workspaces belong
-// to their agent, so they neither switch nor can be switched to.
-export function isSwitchableHarness(harness: string): harness is HarnessType {
+// A new workspace can choose any switchable harness. Hermes and OpenClaw
+// own their workspaces, which can only be imported.
+export function isSwitchableHarness(
+  harness: unknown
+): harness is 'claude-code' | 'codex' | AcpHarnessType {
   return harness === 'claude-code' || harness === 'codex' || isAcpHarness(harness)
+}
+
+// Initial registration of a shared workspace supports only these two harnesses.
+export function canAddSharedWorkspaceWith(harness: unknown): harness is 'claude-code' | 'codex' {
+  return harness === 'claude-code' || harness === 'codex'
 }
 
 export function acpHarness(agentId: string): AcpHarnessType {

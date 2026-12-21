@@ -1,8 +1,8 @@
-import { useCallback } from 'react'
 import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { jsonRequest, requestJson, requestVoid } from '@/client/api/http'
 import { isAcpHarness } from '@/lib/harness-types'
-import type { AcpHarnessInfo, HarnessStatuses, HarnessLogin, HarnessType } from '@/lib/types'
+import { harnessPresentation } from '@/client/lib/harness-presentation'
+import type { HarnessStatuses, HarnessLogin, HarnessType } from '@/lib/types'
 
 export function startHarnessLogin(harness: HarnessType): Promise<HarnessLogin> {
   return requestJson(
@@ -51,14 +51,16 @@ export function useHarnessStatuses() {
   return useQuery(harnessStatusOptions)
 }
 
-// Looks up a user-configured ACP harness's name and icon in the status
-// response, for harnessLabel/harnessIcon. Fetches only when one of
-// `harnesses` is an ACP harness.
-export function useAcpHarnessInfo(
-  harnesses: readonly (HarnessType | null | undefined)[]
-): (harness: HarnessType | null | undefined) => AcpHarnessInfo | undefined {
-  const { data } = useQuery({ ...harnessStatusOptions, enabled: harnesses.some(isAcpHarness) })
-  return useCallback(harness => (isAcpHarness(harness) ? data?.[harness]?.acp : undefined), [data])
+export function useHarnessIconUrl(workspaceHarness: HarnessType | null | undefined): string {
+  const harness = workspaceHarness ?? 'claude-code'
+  const { data: iconUrl } = useQuery({
+    ...harnessStatusOptions,
+    enabled: isAcpHarness(harness),
+    // Icon consumers don't need their own login polling timers.
+    refetchInterval: false,
+    select: statuses => statuses[harness]?.iconUrl
+  })
+  return iconUrl ?? harnessPresentation(harness).iconUrl
 }
 
 export function useHarnessStatus(harness: HarnessType | undefined) {

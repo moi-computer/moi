@@ -5,7 +5,7 @@
 // wiring lives here.
 import type { Harness, HarnessCapabilities } from '../types'
 import type { AcpHarnessType, HarnessAvailability, HarnessType } from '@/lib/types'
-import { acpHarnessId } from '@/lib/harness-types'
+import { BUILTIN_HARNESS_LABEL, acpHarnessId, isAcpHarness } from '@/lib/harness-types'
 
 import { acpWorkspacePreview, listAcpModels, listAcpSessions } from './discovery'
 import {
@@ -32,9 +32,7 @@ import { loginShellPath } from '../shell-path'
 import { getHarnessSecretEnv } from '../../workspaces/env'
 
 export type AcpHarnessOptions = {
-  config: AcpProviderConfig & { id: HarnessType }
-  // Name used in `moi status` lines.
-  label: string
+  config: AcpProviderConfig
   // Resolved agent binary, or null when it is not installed.
   executable: () => string | null
   // Shown when `executable` finds nothing.
@@ -49,7 +47,6 @@ function ctxOf(ws: { id: string; path: string; agentId?: string }) {
 
 export function createAcpHarness({
   config,
-  label,
   executable,
   unavailableReason,
   capabilities,
@@ -121,9 +118,12 @@ export function createAcpHarness({
 
     statusLines: () => {
       const active = getAcpActiveSessions(config.id)
+      const name =
+        overrides?.name ??
+        (isAcpHarness(config.id) ? acpHarnessId(config.id) : BUILTIN_HARNESS_LABEL[config.id])
       return [
         `${config.id} executable  ${executable() ?? '(not found)'}`,
-        `live ${label} runs  ${active.length}`,
+        `live ${name} runs  ${active.length}`,
         ...active.map(r => `  ▶ busy  ws=${r.workspaceId}  session=${r.sessionId}`)
       ]
     },
@@ -146,7 +146,6 @@ export function removedAcpHarness(harness: AcpHarnessType): Harness {
   const id = acpHarnessId(harness)
   const reason = `The harness "${id}" was removed. Add it again with \`moi harnesses add\` or pick another agent in settings.`
   return createAcpHarness({
-    label: id,
     executable: () => null,
     unavailableReason: reason,
     config: {
@@ -163,7 +162,7 @@ export function removedAcpHarness(harness: AcpHarnessType): Harness {
 export function configuredAcpHarness(harness: AcpHarnessType, config: AcpHarnessConfig): Harness {
   const executable = () => findCommand(config.command)
   return createAcpHarness({
-    label: config.name,
+    overrides: { name: config.name, iconUrl: config.icon || undefined },
     executable,
     unavailableReason: `${config.name} is not installed: \`${config.command}\` was not found on PATH`,
     config: {

@@ -214,16 +214,12 @@ async function downloadBinary(target: BinaryTarget, dir: string, command: string
   await chmod(command, 0o755)
 }
 
-async function run(cmd: string[], env?: Record<string, string>): Promise<void> {
-  if (!Bun.which(cmd[0]!)) throw new Error(`Installing this agent needs \`${cmd[0]}\` on PATH`)
-  const proc = Bun.spawn(cmd, {
-    stdout: 'ignore',
-    stderr: 'pipe',
-    ...(env && { env: { ...process.env, ...env } })
-  })
-  const code = await proc.exited
+async function run(cmd: [string, ...string[]]): Promise<void> {
+  if (!Bun.which(cmd[0])) throw new Error(`Installing this agent needs \`${cmd[0]}\` on PATH`)
+  const proc = Bun.spawn(cmd, { stdout: 'ignore', stderr: 'pipe' })
+  // Drain stderr while the installer runs so a full pipe can't block its exit.
+  const [code, stderr] = await Promise.all([proc.exited, new Response(proc.stderr).text()])
   if (code !== 0) {
-    const stderr = await new Response(proc.stderr).text()
     throw new Error(`${cmd.join(' ')} exited with ${code}: ${stderr.trim()}`)
   }
 }

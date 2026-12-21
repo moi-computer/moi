@@ -5,7 +5,7 @@
 //
 // Built-in harnesses are fixed. User-configured ACP harnesses (`acp:<id>`)
 // come from the harness list (./acp/harnesses.ts) and are built on first use.
-import { acpHarnessId, acpHarness, isAcpHarness } from '@/lib/harness-types'
+import { HARNESS_ORDER, acpHarnessId, acpHarness, isAcpHarness } from '@/lib/harness-types'
 import type { AcpHarnessType, BuiltinHarnessType, HarnessType, WorkspaceEntry } from '@/lib/types'
 
 import { type AcpHarnessConfig, findAcpHarness, listAcpHarnesses } from './acp/harnesses'
@@ -61,13 +61,14 @@ export function harnessFor(ws: Pick<WorkspaceEntry, 'harness'> | HarnessType | u
     forgetRemoved(harness)
     return removedAcpHarness(harness)
   }
-  return (harness && harness in builtins && builtins[harness]) || claudeCodeHarness
+  return harness && Object.hasOwn(builtins, harness) ? builtins[harness] : claudeCodeHarness
 }
 
 export function allHarnesses(): Harness[] {
   const configs = listAcpHarnesses()
+  const configured = new Set(configs.map(config => acpHarness(config.id)))
   for (const harness of acpHarnesses.keys()) {
-    if (!configs.some(config => acpHarness(config.id) === harness)) forgetRemoved(harness)
+    if (!configured.has(harness)) forgetRemoved(harness)
   }
   return [...Object.values(builtins), ...configs.map(harnessForConfig)]
 }
@@ -84,10 +85,13 @@ export function allActiveSessions(): ReturnType<Harness['activeSessions']> {
   return sessions
 }
 
-// Is this string a harness moi can actually drive? (Validates the `harness`
-// field on workspace registration.)
-export function isHarnessType(value: unknown): value is HarnessType {
+// List built-ins first, then configured IDs, without starting or retiring harnesses.
+export function registeredHarnessIds(): HarnessType[] {
+  return [...HARNESS_ORDER, ...listAcpHarnesses().map(config => acpHarness(config.id))]
+}
+
+export function isRegisteredHarness(value: unknown): value is HarnessType {
   if (typeof value !== 'string') return false
   if (isAcpHarness(value)) return Boolean(findAcpHarness(acpHarnessId(value)))
-  return value in builtins
+  return Object.hasOwn(builtins, value)
 }

@@ -1,14 +1,16 @@
 import { HarnessSelector } from '@/client/features/harness/harness-selector'
+import type { useHarnessStatuses } from '@/client/features/harness/api'
 import type { ReactNode } from 'react'
 
 import { Button } from '@/client/components/ui/button'
 import { DialogDescription, DialogTitle } from '@/client/components/ui/dialog'
 import { Skeleton } from '@/client/components/ui/skeleton'
-import type { HarnessStatuses, HarnessType } from '@/lib/types'
+import { canAddSharedWorkspaceWith } from '@/lib/harness-types'
+import type { HarnessType } from '@/lib/types'
 
 import {
-  resolveWorkspaceHarnessSelection,
-  type WorkspaceAgentOption
+  getWorkspaceAgentOptions,
+  resolveWorkspaceHarnessSelection
 } from './workspace-agent-options'
 
 const WORKSPACE_AGENT_DESCRIPTION = 'Choose the agent to build the workspace'
@@ -16,10 +18,12 @@ type WorkspaceAgentSelectorProps = {
   title: string
   description?: string
   selectedHarness?: HarnessType
-  options: WorkspaceAgentOption[]
-  statuses?: HarnessStatuses
+  harnesses: Pick<
+    ReturnType<typeof useHarnessStatuses>,
+    'data' | 'isPending' | 'isFetching' | 'isError'
+  >
+  shared?: boolean
   detectedHarnesses?: HarnessType[]
-  isLoading?: boolean
   isPending: boolean
   errorMessage?: string
   emptyMessage?: string
@@ -34,12 +38,11 @@ export function WorkspaceAgentSelector({
   title,
   description = WORKSPACE_AGENT_DESCRIPTION,
   selectedHarness,
-  options,
-  statuses,
+  harnesses,
+  shared = false,
   detectedHarnesses,
-  isLoading = false,
   isPending,
-  errorMessage,
+  errorMessage: submitError,
   emptyMessage,
   secondaryAction,
   primaryLabel,
@@ -47,6 +50,14 @@ export function WorkspaceAgentSelector({
   onHarnessChange,
   onSubmit
 }: WorkspaceAgentSelectorProps) {
+  const checking = harnesses.isPending || harnesses.isFetching
+  const statuses = harnesses.isError ? undefined : harnesses.data
+  const errorMessage = !checking && !statuses ? 'Could not check installed agents.' : submitError
+  const disabled = isPending || checking || !statuses
+  const availableOptions = getWorkspaceAgentOptions(statuses, detectedHarnesses)
+  const options = shared
+    ? availableOptions.filter(option => canAddSharedWorkspaceWith(option.harness))
+    : availableOptions
   const harness = resolveWorkspaceHarnessSelection(
     options,
     selectedHarness,
@@ -62,7 +73,7 @@ export function WorkspaceAgentSelector({
       </div>
 
       <div className="flex flex-col gap-4">
-        {isLoading ? (
+        {checking && !statuses ? (
           <div
             className="flex flex-wrap justify-center gap-2"
             role="status"
@@ -73,7 +84,7 @@ export function WorkspaceAgentSelector({
           </div>
         ) : (
           <HarnessSelector
-            disabled={isPending}
+            disabled={disabled}
             options={options}
             selectedHarness={harness}
             onHarnessChange={onHarnessChange}
@@ -87,13 +98,13 @@ export function WorkspaceAgentSelector({
         </p>
       )}
 
-      {emptyMessage && !harness && !isPending && !errorMessage && (
+      {emptyMessage && !harness && !disabled && !errorMessage && (
         <p className="w-0 min-w-full text-sm text-muted-foreground">{emptyMessage}</p>
       )}
 
       <div className="flex items-center justify-end gap-2">
         {secondaryAction}
-        <Button onClick={() => harness && onSubmit(harness)} disabled={isPending || !harness}>
+        <Button onClick={() => harness && onSubmit(harness)} disabled={disabled || !harness}>
           {isPending && pendingLabel ? pendingLabel : primaryLabel}
         </Button>
       </div>

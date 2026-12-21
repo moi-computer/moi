@@ -4,9 +4,11 @@ import { WorkspaceIcon } from '@/client/components/shared/workspace-icon'
 import { Button } from '@/client/components/ui/button'
 import { WorkspaceListRow, WorkspaceListSection } from './workspace-list-section'
 import { toast } from '@/client/components/ui/toast'
-import { workspaceDisplayName } from '@/client/features/workspace/workspace-presentation'
+import { workspaceDisplayName } from '@/client/features/workspace/workspace-display-name'
 
-import { type WorkspaceListItem, useRestoreWorkspace, useTrashedWorkspaces } from './api'
+import { useHarnessIconUrl } from '@/client/features/harness/api'
+import type { WorkspaceEntry } from '@/lib/types'
+import { useRestoreWorkspace, useTrashedWorkspaces } from './api'
 
 export function WorkspaceTrash() {
   const trash = useTrashedWorkspaces()
@@ -25,15 +27,16 @@ export function WorkspaceTrash() {
   )
 }
 
-type TrashRowProps = { workspace: WorkspaceListItem }
+type TrashRowProps = { workspace: WorkspaceEntry }
 
 function TrashRow({ workspace }: TrashRowProps) {
+  const harnessIconUrl = useHarnessIconUrl(workspace.harness)
   const restore = useRestoreWorkspace()
   return (
     <WorkspaceListRow>
       <WorkspaceIcon
         icon={workspace.icon}
-        fallbackIcon={workspace.fallbackIcon}
+        fallbackIconUrl={harnessIconUrl}
         workspaceTheme={workspace.theme}
         className="size-4 shrink-0 rounded-xs"
       />

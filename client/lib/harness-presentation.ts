@@ -4,38 +4,38 @@ import hermesIcon from '@/client/assets/hermes.png'
 import openaiIcon from '@/client/assets/openai.svg'
 import openclawIcon from '@/client/assets/openclaw.svg'
 import { BUILTIN_HARNESS_LABEL, acpHarnessId, isAcpHarness } from '@/lib/harness-types'
-import type { AcpHarnessInfo, BuiltinHarnessType, HarnessType } from '@/lib/types'
+import type { BuiltinHarnessType, HarnessMetadata, HarnessType } from '@/lib/types'
 
-const builtinDescription: Record<BuiltinHarnessType, string> = {
-  'claude-code': 'Anthropic',
-  codex: 'OpenAI',
-  openclaw: 'Open-source',
-  hermes: 'Nous Research'
+export type HarnessPresentation = {
+  harness: HarnessType
+  label: string
+  iconUrl: string
+  description: string
 }
 
-const builtinIcon: Record<BuiltinHarnessType, string> = {
-  'claude-code': claudeIcon,
-  openclaw: openclawIcon,
-  codex: openaiIcon,
-  hermes: hermesIcon
+const builtinPresentation = {
+  'claude-code': { iconUrl: claudeIcon, description: 'Anthropic' },
+  codex: { iconUrl: openaiIcon, description: 'OpenAI' },
+  openclaw: { iconUrl: openclawIcon, description: 'Open-source' },
+  hermes: { iconUrl: hermesIcon, description: 'Nous Research' }
+} satisfies Record<BuiltinHarnessType, Pick<HarnessPresentation, 'iconUrl' | 'description'>>
+
+export function harnessPresentation(
+  harness: HarnessType,
+  metadata?: HarnessMetadata
+): HarnessPresentation {
+  // Registry descriptions vary in length, so ACP harnesses share one subtitle.
+  const defaults = isAcpHarness(harness)
+    ? { label: acpHarnessId(harness), iconUrl: acpIcon, description: 'ACP agent' }
+    : { label: BUILTIN_HARNESS_LABEL[harness], ...builtinPresentation[harness] }
+  return {
+    harness,
+    label: metadata?.name ?? defaults.label,
+    iconUrl: metadata?.iconUrl ?? defaults.iconUrl,
+    description: defaults.description
+  }
 }
 
-// `acp` describes a user-configured ACP harness (from the harness status
-// response, see useAcpHarnessInfo). Without it one shows its id and the
-// generic icon.
-
-export function harnessLabel(harness: HarnessType, acp?: AcpHarnessInfo): string {
-  if (isAcpHarness(harness)) return acp?.name ?? acpHarnessId(harness)
-  return BUILTIN_HARNESS_LABEL[harness]
-}
-
-// Registry descriptions vary in length, so ACP harnesses share one subtitle.
-export function harnessDescription(harness: HarnessType): string {
-  if (isAcpHarness(harness)) return 'ACP agent'
-  return builtinDescription[harness]
-}
-
-export function harnessIcon(harness: HarnessType, acp?: AcpHarnessInfo): string {
-  if (isAcpHarness(harness)) return acp?.icon ?? acpIcon
-  return builtinIcon[harness]
+export function harnessLabel(harness: HarnessType, metadata?: HarnessMetadata): string {
+  return harnessPresentation(harness, metadata).label
 }

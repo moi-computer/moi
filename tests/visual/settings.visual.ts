@@ -92,7 +92,7 @@ describe('Settings', () => {
           ...HARNESSES,
           'acp:gemini': {
             availability: { status: 'available' },
-            acp: { name: 'Gemini CLI' }
+            name: 'Gemini CLI'
           }
         }
       }

@@ -18,7 +18,7 @@ import { setAppSettingsDir } from '../../app-settings'
 import { DATA_DIR } from '../../data-dir'
 import { resetWorkspaceEnvForTest, setWorkspaceEnvStorePath } from '../../workspaces/env'
 import { allActiveSessions, allHarnesses, harnessFor } from '../registry'
-import { getAcpProcessInfo, killAllAcpClients } from './client'
+import { getAcpProcessInfo, killAllAcpClients, peekAcpClient } from './client'
 import { listAcpModels } from './discovery'
 import { addAcpHarness, removeAcpHarness } from './harnesses'
 import { clearAcpModelCache } from './model-state'
@@ -82,6 +82,8 @@ process.stdin.on('data', chunk => {
       } else {
         held.push(msg.id)
       }
+    } else if (msg.method === 'mock/finish') {
+      send({ jsonrpc: '2.0', id: held.shift(), result: { stopReason: 'end_turn' } })
     } else if (msg.method === 'session/cancel') {
       for (const id of held.splice(0)) send({ jsonrpc: '2.0', id, result: { stopReason: 'cancelled' } })
     } else if (msg.id !== undefined) {
@@ -528,6 +530,28 @@ test('a send returns while its turn is still running', async () => {
   ])
   expect(outcome).toBe('returned')
   expect((await agent.callsAfter(3)).map(call => call.method)).toContain('session/prompt')
+})
+
+test('a busy session sends queued prompts in order, one per completed turn', async () => {
+  const agent = await mockAgent({ holdPrompts: true })
+  const session = { ...agent.ctx, sessionId: agent.sessionId, isNew: false }
+  for (const content of ['first', 'second', 'third']) {
+    await sendAcpMessage(agent.config, { ...session, content })
+  }
+  const client = await peekAcpClient(agent.scope)
+  if (!client) throw new Error('Expected a running ACP client')
+  client.notify('mock/finish')
+  const calls = await agent.callsAfter(5)
+  expect(calls.slice(2).map(call => call.method)).toEqual([
+    'session/prompt',
+    'mock/finish',
+    'session/prompt'
+  ])
+  expect(calls[4]?.params).toMatchObject({ prompt: [{ type: 'text', text: 'second' }] })
+  client.notify('mock/finish')
+  const last = await agent.callsAfter(7)
+  expect(last[6]?.params).toMatchObject({ prompt: [{ type: 'text', text: 'third' }] })
+  await interruptAcpRun(agent.config, session)
 })
 
 // An agent that runs `moi env set` changes its own workspace's env mid-turn.

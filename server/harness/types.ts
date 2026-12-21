@@ -9,6 +9,7 @@ import type { MoiContext } from '@/lib/moi-context'
 import type {
   HarnessAvailability,
   HarnessLogin,
+  HarnessMetadata,
   McpServer,
   Model,
   SessionActivity,
@@ -99,7 +100,7 @@ export type HarnessActionInput<TResult = unknown, TProgress = never> = {
     }
 )
 
-export type Harness = {
+export type Harness = HarnessMetadata & {
   id: HarnessType
   capabilities: HarnessCapabilities
 
