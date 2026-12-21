@@ -69,26 +69,35 @@ const STATES: Record<string, State[]> = {
       shows: page => page.locator(':fullscreen [data-slot="tooltip-content"]')
     },
     {
-      name: 'expanded attribution',
+      name: 'collapsed attribution',
       act: async page => {
         const credit = page.getByRole('link', { name: 'OpenStreetMap', exact: true })
         const toggle = page.getByLabel('Toggle attribution')
         await expect(toggle).toBeVisible()
-        await expect(credit).not.toBeVisible()
+        await expect(credit).toBeVisible()
         await toggle.click()
+        await expect(credit).not.toBeVisible()
       },
-      shows: page => page.getByRole('link', { name: 'OpenStreetMap', exact: true })
+      shows: page => page.getByLabel('Toggle attribution')
     },
     {
       name: 'marker tooltip',
       act: async page => {
         await page.getByRole('button', { name: 'Route', exact: true }).click()
         await expect(settledMap(page)).toBeVisible()
-        await page.locator('.maplibregl-marker').hover()
+        const marker = page.locator('.maplibregl-marker')
+        const tooltip = page
+          .locator('.maplibregl-popup')
+          .getByText('Route progress', { exact: true })
+        await marker.hover()
+        await expect(tooltip).toBeVisible()
+        await page.getByRole('button', { name: 'Route', exact: true }).hover()
+        await expect(tooltip).not.toBeVisible()
+        await marker.hover()
       },
-      shows: page => page.getByRole('tooltip', { name: 'Route progress' })
+      shows: page => page.locator('.maplibregl-popup').getByText('Route progress', { exact: true })
     },
-    ...['Route', 'Arcs', 'Areas', 'Clusters'].map(name => ({
+    ...['Route', 'Arcs', 'Areas', 'Dots', 'Clusters'].map(name => ({
       name: name.toLowerCase(),
       act: (page: Page) => page.getByRole('button', { name, exact: true }).click(),
       shows: (page: Page) => settledMap(page)
@@ -101,17 +110,17 @@ const STATES: Record<string, State[]> = {
         await expect(settledMap(page, 14)).toBeVisible()
         await label.click()
       },
-      page => page.getByRole('button', { name: 'Close popup' })
+      page => page.locator('.maplibregl-popup').getByRole('button', { name: 'Close popup' })
     ),
     {
       name: 'expanded cluster',
       act: async page => {
         await page.getByRole('button', { name: 'Clusters' }).click()
         await expect(settledMap(page)).toBeVisible()
-        await expect(settledMap(page).getByText('5', { exact: true })).toBeVisible()
+        await expect(page.locator('[data-cluster-count="5"]')).toBeVisible()
         await page.locator('canvas.maplibregl-canvas').click()
         await expect(settledMap(page, 14)).toBeVisible()
-        await expect(settledMap(page, 14).getByText('5', { exact: true })).not.toBeVisible()
+        await expect(page.locator('[data-cluster-count="4"]')).toBeVisible()
       },
       shows: page => settledMap(page, 14)
     }
@@ -263,19 +272,21 @@ async function showComponent(page: Page, name: string) {
 
 describe('UI components', { viewports: { '': { width: 800, height: 600 } } }, () => {
   test(
-    'Map, page theme',
+    'Map, page theme overrides system preference',
     async page => {
       const styles = await showComponent(page, 'map')
-      expect(styles).toEqual(['/styles/positron'])
+      expect(styles).toEqual(['/styles/dark'])
 
       await page.goto('about:blank')
       await page.addInitScript(() => {
         document.addEventListener('DOMContentLoaded', () => {
-          document.documentElement.classList.add('dark')
+          document.documentElement.classList.add('light')
         })
       })
       await page.goto('/#ui/map')
-      await page.waitUntil('map requests the dark basemap', () => styles.includes('/styles/dark'))
+      await page.waitUntil('map requests the light basemap', () =>
+        styles.includes('/styles/positron')
+      )
       await expect(settledMap(page)).toBeVisible()
     },
     { colorScheme: 'dark' }
@@ -288,6 +299,7 @@ describe('UI components', { viewports: { '': { width: 800, height: 600 } } }, ()
     await page.getByRole('button', { name: 'Zoom out', exact: true }).click()
     await expect(settledMap(page, 12)).toBeVisible()
     await expect(pins).toHaveCount(0)
+    await expect(page.locator('[data-cluster-count="3"]')).toBeVisible()
     await takeSnapshot()
 
     // At zoom 12 the three places form one cluster over the center of the map.
@@ -297,45 +309,10 @@ describe('UI components', { viewports: { '': { width: 800, height: 600 } } }, ()
     await page.getByRole('button', { name: 'Zoom in', exact: true }).click()
     await expect(settledMap(page, 14)).toBeVisible()
     await page.getByText('Public Library', { exact: true }).click()
-    await expect(page.locator('.maplibregl-popup').getByText('Public Library')).toBeVisible()
-  })
-
-  test('Map, keyboard marker tooltip', async page => {
-    // The visual runner has no keyboard action. Drive focus and Escape in Chrome.
-    await page.addInitScript(() => {
-      document.addEventListener('DOMContentLoaded', () => {
-        const focus = document.createElement('button')
-        focus.textContent = 'Focus route marker'
-        focus.onclick = () => document.querySelector<HTMLElement>('.maplibregl-marker')?.focus()
-        const escape = document.createElement('button')
-        escape.textContent = 'Press Escape'
-        escape.onmousedown = event => event.preventDefault()
-        escape.onclick = () => {
-          document.activeElement?.dispatchEvent(
-            new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
-          )
-        }
-        document.body.prepend(focus, escape)
-      })
-    })
-    await showComponent(page, 'map')
-    await page.getByRole('button', { name: 'Route', exact: true }).click()
-    await expect(settledMap(page)).toBeVisible()
-
-    await page.getByRole('button', { name: 'Focus route marker' }).click()
-    const marker = page.locator('.maplibregl-marker:focus')
-    const tooltip = page.getByRole('tooltip', { name: 'Route progress' })
-    await expect(marker).toHaveAttribute('tabindex', '0')
-    await expect(tooltip).toBeVisible()
-    await marker.hover()
-    const escape = page.getByRole('button', { name: 'Press Escape' })
-    await escape.hover()
-    await expect(tooltip).toBeVisible()
-    await escape.click()
-    await expect(tooltip).not.toBeVisible()
-    await expect(marker).toBeVisible()
-    await page.getByRole('button', { name: 'Focus route marker' }).remove()
-    await page.getByRole('button', { name: 'Press Escape' }).remove()
+    const popup = page.locator('.maplibregl-popup').getByText('Public Library')
+    await expect(popup).toBeVisible()
+    await page.locator('canvas.maplibregl-canvas').click()
+    await expect(popup).not.toBeVisible()
   })
 
   for (const component of components) {

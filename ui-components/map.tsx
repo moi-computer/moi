@@ -56,6 +56,8 @@ function loadMapLibre() {
   return maplibrePromise
 }
 
+if (typeof window !== 'undefined') loadMapLibre().catch(() => {})
+
 const defaultStyles = {
   dark: 'https://tiles.openfreemap.org/styles/dark',
   light: 'https://tiles.openfreemap.org/styles/positron'
@@ -119,40 +121,66 @@ function mergeHoverPaint<T extends Record<string, unknown>>(
 
 type Theme = 'light' | 'dark'
 
-function getDocumentTheme(): Theme {
-  if (typeof document === 'undefined') return 'light'
+// Check the document for an explicit theme (works with next-themes, etc.).
+// Covers both `attribute="class"` (the default) and `attribute="data-theme"`.
+function getDocumentTheme(): Theme | null {
+  if (typeof document === 'undefined') return null
   const root = document.documentElement
   if (root.classList.contains('dark')) return 'dark'
   if (root.classList.contains('light')) return 'light'
-  return root.dataset.theme === 'dark' ? 'dark' : 'light'
+  const dataTheme = root.dataset.theme
+  if (dataTheme === 'dark' || dataTheme === 'light') return dataTheme
+  return null
 }
 
-function useResolvedTheme(themeProp?: Theme): Theme {
-  const [pageTheme, setPageTheme] = useState(getDocumentTheme)
+// Get system preference
+function getSystemTheme(): Theme {
+  if (typeof window === 'undefined') return 'light'
+  return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+}
+
+function useResolvedTheme(themeProp?: 'light' | 'dark'): Theme {
+  const [detectedTheme, setDetectedTheme] = useState<Theme>(
+    () => getDocumentTheme() ?? getSystemTheme()
+  )
 
   useEffect(() => {
-    if (themeProp) return
+    if (themeProp) return // Skip detection if theme is provided via prop
 
-    const update = () => setPageTheme(getDocumentTheme())
-    update()
-    const observer = new MutationObserver(update)
+    // Watch for document theme changes (e.g., next-themes toggling the class
+    // or the data-theme attribute).
+    const observer = new MutationObserver(() => {
+      setDetectedTheme(getDocumentTheme() ?? getSystemTheme())
+    })
     observer.observe(document.documentElement, {
       attributes: true,
       attributeFilter: ['class', 'data-theme']
     })
-    return () => observer.disconnect()
+
+    // Also watch for system preference changes
+    const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)')
+    const handleSystemChange = (e: MediaQueryListEvent) => {
+      // Only use system preference if no document class is set
+      if (!getDocumentTheme()) {
+        setDetectedTheme(e.matches ? 'dark' : 'light')
+      }
+    }
+    mediaQuery.addEventListener('change', handleSystemChange)
+
+    return () => {
+      observer.disconnect()
+      mediaQuery.removeEventListener('change', handleSystemChange)
+    }
   }, [themeProp])
 
-  return themeProp ?? pageTheme
+  return themeProp ?? detectedTheme
 }
-
-const MARKER_LABEL_MIN_ZOOM = 14
 
 type MapContextValue = {
   map: MapLibreGL.Map | null
   mapLib: MapLibreModule | null
   isLoaded: boolean
-  showMarkerLabels: boolean
+  isGlobe: boolean
   resolvedTheme: Theme
 }
 
@@ -194,7 +222,7 @@ type MapProps = {
   children?: ReactNode
   /** Additional CSS classes for the map container */
   className?: string
-  /** Basemap theme. Defaults to the page theme. */
+  /** Defaults to the document theme, falling back to the system preference. */
   theme?: Theme
   /** Custom map styles for light and dark themes. Overrides the default OpenFreeMap styles. */
   styles?: {
@@ -228,7 +256,7 @@ type MapProps = {
 
 function DefaultLoader() {
   return (
-    <div className="absolute inset-0 z-10 flex items-center justify-center bg-background/50">
+    <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
       <Spinner aria-label="Loading map" />
     </div>
   )
@@ -264,7 +292,6 @@ const Map = forwardRef<MapRef, MapProps>(function Map(
   const [mapInstance, setMapInstance] = useState<MapLibreGL.Map | null>(null)
   const [isLoaded, setIsLoaded] = useState(false)
   const [isStyleLoaded, setIsStyleLoaded] = useState(false)
-  const [showMarkerLabels, setShowMarkerLabels] = useState(false)
   const [pendingStyle, setPendingStyle] = useState<MapStyleOption | null>(null)
   const currentStyleRef = useRef<MapStyleOption | null>(null)
   const styleSwapInFlightRef = useRef(false)
@@ -316,31 +343,20 @@ const Map = forwardRef<MapRef, MapProps>(function Map(
         const { props, viewport, resolvedTheme, mapStyles } = initOptionsRef.current
         const initialStyle = resolvedTheme === 'dark' ? mapStyles.dark : mapStyles.light
         currentStyleRef.current = initialStyle
-        const { attributionControl = { compact: true } } = props
 
         // Create the map (no painter means WebGL2 is unavailable)
         const instance = new lib.Map({
           container: containerRef.current,
           style: initialStyle,
           renderWorldCopies: false,
+          attributionControl: {
+            compact: true
+          },
           ...props,
-          attributionControl,
           ...viewport
         })
         if (!instance.painter) throw new lib.GPUInitializationError({}, null)
         map = instance
-
-        // MapLibre normally opens compact attribution when the first source credits arrive.
-        if (attributionControl && attributionControl.compact) {
-          const credits = instance
-            .getContainer()
-            .querySelector<HTMLDetailsElement>('details.maplibregl-ctrl-attrib')
-          if (credits) {
-            credits.classList.add('maplibregl-compact')
-            credits.classList.remove('maplibregl-compact-show')
-            credits.open = false
-          }
-        }
 
         // Track load state
         instance.on('load', () => setIsLoaded(true))
@@ -375,13 +391,6 @@ const Map = forwardRef<MapRef, MapProps>(function Map(
       setMapInstance(null)
     }
   }, [])
-
-  useLayoutEffect(() => {
-    if (!mapInstance) return
-    const update = () => setShowMarkerLabels(mapInstance.getZoom() >= MARKER_LABEL_MIN_ZOOM)
-    update()
-    return mapInstance.on('zoom', update).unsubscribe
-  }, [mapInstance])
 
   // Sync controlled viewport to map
   useEffect(() => {
@@ -447,10 +456,10 @@ const Map = forwardRef<MapRef, MapProps>(function Map(
       map: mapInstance,
       mapLib,
       isLoaded: isLoaded && isStyleLoaded,
-      showMarkerLabels,
+      isGlobe,
       resolvedTheme
     }),
-    [mapInstance, mapLib, isLoaded, isStyleLoaded, showMarkerLabels, resolvedTheme]
+    [mapInstance, mapLib, isLoaded, isStyleLoaded, isGlobe, resolvedTheme]
   )
 
   return (
@@ -662,16 +671,39 @@ function DefaultMarkerIcon() {
   )
 }
 
-function PopupCloseButton({ onClick }: { onClick: () => void }) {
+type MapPopupContentProps = {
+  children: ReactNode
+  className?: string
+  onClose?: () => void
+}
+
+const mapOverlayClassName =
+  'rounded-lg bg-popover text-popover-foreground shadow-md animate-in duration-100 fade-in-0 zoom-in-95'
+
+function MapPopupContent({ children, className, onClose }: MapPopupContentProps) {
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-label="Close popup"
-      className="absolute top-1 right-1 z-10 inline-flex size-5 cursor-pointer items-center justify-center rounded-sm text-foreground transition-colors hover:bg-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+    <div
+      className={cn(
+        mapOverlayClassName,
+        'relative max-w-62 p-3 text-sm',
+        onClose && 'pr-9',
+        className
+      )}
     >
-      <IconX stroke={1.75} className="size-3" />
-    </button>
+      {onClose && (
+        <Button
+          type="button"
+          size="icon-xs"
+          variant="ghost"
+          aria-label="Close popup"
+          onClick={onClose}
+          className="absolute top-1 right-1"
+        >
+          <IconX stroke={2} />
+        </Button>
+      )}
+      {children}
+    </div>
   )
 }
 
@@ -728,19 +760,10 @@ function MarkerPopup({
     }
   }, [popup, offset, maxWidth])
 
-  const handleClose = () => popup.remove()
-
   return createPortal(
-    <div
-      className={cn(
-        'relative max-w-62 rounded-md border bg-popover p-3 text-popover-foreground shadow-md',
-        'animate-in duration-200 ease-out fade-in-0 zoom-in-95',
-        className
-      )}
-    >
-      {closeButton && <PopupCloseButton onClick={handleClose} />}
+    <MapPopupContent className={className} onClose={closeButton ? () => popup.remove() : undefined}>
       {children}
-    </div>,
+    </MapPopupContent>,
     container
   )
 }
@@ -801,9 +824,10 @@ function MarkerTooltip({ children, className, ...popupOptions }: MarkerTooltipPr
 
   return createPortal(
     <div
+      role="tooltip"
       className={cn(
-        'pointer-events-none rounded-md bg-foreground px-2 py-1 text-xs text-balance text-background shadow-md',
-        'animate-in duration-200 ease-out fade-in-0 zoom-in-95',
+        mapOverlayClassName,
+        'pointer-events-none max-w-xs px-2.5 py-1.5 text-xs font-medium text-balance',
         className
       )}
     >
@@ -823,10 +847,6 @@ type MarkerLabelProps = {
 }
 
 function MarkerLabel({ children, className, position = 'top' }: MarkerLabelProps) {
-  const { showMarkerLabels } = useMap()
-
-  if (!showMarkerLabels) return null
-
   const positionClasses = {
     top: 'bottom-full mb-0.5',
     bottom: 'top-full mt-0.5'
@@ -955,8 +975,8 @@ function MapControls({
   const handleFullscreen = useCallback(() => {
     const container = map?.getContainer()
     if (!container) return
-    if (container.matches(':fullscreen')) {
-      container.ownerDocument.exitFullscreen()
+    if (document.fullscreenElement) {
+      document.exitFullscreen()
     } else {
       container.requestFullscreen()
     }
@@ -986,7 +1006,11 @@ function MapControls({
       )}
       {showCompass && <CompassButton onClick={handleResetBearing} />}
       {showLocate && (
-        <ControlButton onClick={handleLocate} label="Find me" disabled={waitingForLocation}>
+        <ControlButton
+          onClick={handleLocate}
+          label="Find my location"
+          disabled={waitingForLocation}
+        >
           {waitingForLocation ? (
             <Spinner aria-label="Finding your location" />
           ) : (
@@ -1113,21 +1137,10 @@ function MapPopup({
     }
   }, [popup, longitude, latitude, offset, maxWidth])
 
-  const handleClose = () => {
-    popup.remove()
-  }
-
   return createPortal(
-    <div
-      className={cn(
-        'relative max-w-62 rounded-md border bg-popover p-3 text-popover-foreground shadow-md',
-        'animate-in duration-200 ease-out fade-in-0 zoom-in-95',
-        className
-      )}
-    >
-      {closeButton && <PopupCloseButton onClick={handleClose} />}
+    <MapPopupContent className={className} onClose={closeButton ? () => popup.remove() : undefined}>
       {children}
-    </div>,
+    </MapPopupContent>,
     container
   )
 }
@@ -1248,7 +1261,7 @@ type RouteContextValue = {
   /** The traveled slice of the route. Empty when `progress` is unset. */
   traveled: [number, number][]
   progress: number | undefined
-  /** Base line style, with `active` overrides already applied. */
+  /** Base line style. Child layers inherit it. */
   color: string
   width: number
   opacity: number
@@ -1297,18 +1310,10 @@ type MapRouteProps = {
    */
   progress?: number
   /**
-   * Marks this route as the selected one: it moves above sibling routes and
-   * switches to the `active*` styles below. (default: false)
+   * Marks this route as the selected one, which moves it above sibling routes.
+   * (default: false)
    */
   active?: boolean
-  /** Line color while `active`. Falls back to `color`. */
-  activeColor?: string
-  /** Line width while `active`. Falls back to `width`. */
-  activeWidth?: number
-  /** Line opacity while `active`. Falls back to `opacity`. */
-  activeOpacity?: number
-  /** Dash pattern while `active`. Falls back to `dashArray`. */
-  activeDashArray?: [number, number]
   /** Optional MapLibre layer id to insert the route layers before (z-order control). */
   beforeId?: string
   /** Callback when the route line is clicked */
@@ -1332,10 +1337,6 @@ function MapRoute({
   dashArray,
   progress,
   active = false,
-  activeColor,
-  activeWidth,
-  activeOpacity,
-  activeDashArray,
   beforeId,
   onClick,
   onMouseEnter,
@@ -1349,15 +1350,12 @@ function MapRoute({
   const sourceId = `route-source-${id}`
   const layerId = `route-layer-${id}`
   const [ready, setReady] = useState(false)
+  const latestRef = useRef({ onClick, onMouseEnter, onMouseLeave })
+  latestRef.current = { onClick, onMouseEnter, onMouseLeave }
 
   // Callers often pass `data?.coordinates ?? []`, a fresh array each render.
   // Collapse empties to one shared instance so nothing downstream re-runs.
   const coordinates = coordinatesProp.length > 0 ? coordinatesProp : EMPTY_COORDINATES
-
-  const resolvedColor = active ? (activeColor ?? color) : color
-  const resolvedWidth = active ? (activeWidth ?? width) : width
-  const resolvedOpacity = active ? (activeOpacity ?? opacity) : opacity
-  const resolvedDashArray = active ? (activeDashArray ?? dashArray) : dashArray
 
   const measure = useMemo(() => measureRoute(coordinates), [coordinates])
   const traveled = useMemo(
@@ -1409,10 +1407,10 @@ function MapRoute({
         source: sourceId,
         layout: { 'line-join': 'round', 'line-cap': 'round' },
         paint: {
-          'line-color': resolvedColor,
-          'line-width': resolvedWidth,
-          'line-opacity': resolvedOpacity,
-          ...(resolvedDashArray && { 'line-dasharray': resolvedDashArray })
+          'line-color': color,
+          'line-width': width,
+          'line-opacity': opacity,
+          ...(dashArray && { 'line-dasharray': dashArray })
         }
       },
       resolveBeforeId(map, beforeId)
@@ -1454,11 +1452,11 @@ function MapRoute({
   useEffect(() => {
     if (!isLoaded || !map || !map.getLayer(layerId)) return
 
-    map.setPaintProperty(layerId, 'line-color', resolvedColor)
-    map.setPaintProperty(layerId, 'line-width', resolvedWidth)
-    map.setPaintProperty(layerId, 'line-opacity', resolvedOpacity)
-    map.setPaintProperty(layerId, 'line-dasharray', resolvedDashArray)
-  }, [isLoaded, map, layerId, resolvedColor, resolvedWidth, resolvedOpacity, resolvedDashArray])
+    map.setPaintProperty(layerId, 'line-color', color)
+    map.setPaintProperty(layerId, 'line-width', width)
+    map.setPaintProperty(layerId, 'line-opacity', opacity)
+    map.setPaintProperty(layerId, 'line-dasharray', dashArray)
+  }, [isLoaded, map, layerId, color, width, opacity, dashArray])
 
   // Raise the active route (and anything it owns) above its siblings. With a
   // `beforeId` it moves to the top of the group below that layer instead.
@@ -1505,15 +1503,15 @@ function MapRoute({
     if (!isLoaded || !map || !interactive) return
 
     const handleClick = () => {
-      onClick?.()
+      latestRef.current.onClick?.()
     }
     const handleMouseEnter = () => {
       map.getCanvas().style.cursor = 'pointer'
-      onMouseEnter?.()
+      latestRef.current.onMouseEnter?.()
     }
     const handleMouseLeave = () => {
       map.getCanvas().style.cursor = ''
-      onMouseLeave?.()
+      latestRef.current.onMouseLeave?.()
     }
 
     map.on('click', layerId, handleClick)
@@ -1524,8 +1522,9 @@ function MapRoute({
       map.off('click', layerId, handleClick)
       map.off('mouseenter', layerId, handleMouseEnter)
       map.off('mouseleave', layerId, handleMouseLeave)
+      map.getCanvas().style.cursor = ''
     }
-  }, [isLoaded, map, layerId, onClick, onMouseEnter, onMouseLeave, interactive])
+  }, [isLoaded, map, layerId, interactive])
 
   const contextValue = useMemo(
     () => ({
@@ -1534,10 +1533,10 @@ function MapRoute({
       coordinates,
       traveled,
       progress,
-      color: resolvedColor,
-      width: resolvedWidth,
-      opacity: resolvedOpacity,
-      dashArray: resolvedDashArray,
+      color,
+      width,
+      opacity,
+      dashArray,
       beforeId,
       pointAt,
       registerLayer
@@ -1548,10 +1547,10 @@ function MapRoute({
       coordinates,
       traveled,
       progress,
-      resolvedColor,
-      resolvedWidth,
-      resolvedOpacity,
-      resolvedDashArray,
+      color,
+      width,
+      opacity,
+      dashArray,
       beforeId,
       pointAt,
       registerLayer
@@ -1740,7 +1739,8 @@ type MapGeoJSONProps<P extends GeoJSON.GeoJsonProperties = GeoJSON.GeoJsonProper
   linePaint?: MapLinePaint | false
   /**
    * Paint merged onto the fill layer for the feature under the cursor, applied
-   * as a `case` expression keyed on hover feature-state. Requires `promoteId`.
+   * as a `case` expression keyed on hover feature-state. Requires `promoteId`
+   * and `interactive`.
    */
   fillHoverPaint?: MapFillPaint
   /** Callback when a feature is clicked. */
@@ -2290,11 +2290,11 @@ type MapClusterLayerProps<P extends GeoJSON.GeoJsonProperties = GeoJSON.GeoJsonP
   clusterMaxZoom?: number
   /** Radius of each cluster when clustering points in pixels (default: 50) */
   clusterRadius?: number
-  /** Colors for cluster circles: [small, medium, large] based on point count (default: ["#3b82f6", "#1d4ed8", "#1e3a8a"]) */
+  /** Colors for cluster circles: [small, medium, large] based on point count (default: the theme’s accent color) */
   clusterColors?: [string, string, string]
   /** Point count thresholds for color/size steps: [medium, large] (default: [100, 750]) */
   clusterThresholds?: [number, number]
-  /** Color for unclustered individual points (default: "#3b82f6") */
+  /** Color for unclustered individual points (default: the theme’s primary color) */
   pointColor?: string
   /** Callback when an unclustered point is clicked */
   onPointClick?: (feature: GeoJSON.Feature<GeoJSON.Point, P>, coordinates: [number, number]) => void
@@ -2302,17 +2302,28 @@ type MapClusterLayerProps<P extends GeoJSON.GeoJsonProperties = GeoJSON.GeoJsonP
   onClusterClick?: (clusterId: number, coordinates: [number, number], pointCount: number) => void
 }
 
-const DEFAULT_CLUSTER_COLORS: [string, string, string] = ['#3b82f6', '#1d4ed8', '#1e3a8a']
+// Let the browser convert theme colors (including OKLCH and color-mix) to sRGB for the map.
+function toMapPaintColor(value: string) {
+  if (value.startsWith('#')) return value
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = 1
+  const context = canvas.getContext('2d')
+  if (!context) return value
+  context.fillStyle = value
+  context.fillRect(0, 0, 1, 1)
+  const [r, g, b, a] = context.getImageData(0, 0, 1, 1).data
+  return `rgba(${r}, ${g}, ${b}, ${a / 255})`
+}
+
 const DEFAULT_CLUSTER_THRESHOLDS: [number, number] = [100, 750]
-const clusterOpacity = 0.8
 
 function MapClusterLayer<P extends GeoJSON.GeoJsonProperties = GeoJSON.GeoJsonProperties>({
   data,
   clusterMaxZoom = 14,
   clusterRadius = 50,
-  clusterColors = DEFAULT_CLUSTER_COLORS,
+  clusterColors: customClusterColors,
   clusterThresholds = DEFAULT_CLUSTER_THRESHOLDS,
-  pointColor = '#3b82f6',
+  pointColor: customPointColor,
   onPointClick,
   onClusterClick
 }: MapClusterLayerProps<P>) {
@@ -2322,6 +2333,22 @@ function MapClusterLayer<P extends GeoJSON.GeoJsonProperties = GeoJSON.GeoJsonPr
   const clusterLayerId = `clusters-${id}`
   const clusterCountLayerId = `cluster-count-${id}`
   const unclusteredLayerId = `unclustered-point-${id}`
+
+  // MapLibre paint values need concrete colors when the style loads.
+  const colors = useMemo(() => {
+    const style = map && isLoaded ? getComputedStyle(map.getContainer()) : undefined
+    const token = (name: string, fallback: string) =>
+      style?.getPropertyValue(name).trim() || fallback
+    const accent = toMapPaintColor(`rgb(from ${token('--accent', '#171717')} r g b / 1)`)
+    return {
+      clusters: [accent, accent, accent] as [string, string, string],
+      point: toMapPaintColor(token('--primary', '#171717')),
+      text: toMapPaintColor(token('--primary-foreground', '#fff')),
+      border: toMapPaintColor(token('--background', '#fff'))
+    }
+  }, [map, isLoaded])
+  const clusterColors = customClusterColors ?? colors.clusters
+  const pointColor = customPointColor ?? colors.point
 
   const stylePropsRef = useRef({
     clusterColors,
@@ -2367,9 +2394,7 @@ function MapClusterLayer<P extends GeoJSON.GeoJsonProperties = GeoJSON.GeoJsonPr
           clusterThresholds[1],
           40
         ],
-        'circle-stroke-width': 0.75,
-        'circle-stroke-color': '#fff',
-        'circle-opacity': clusterOpacity
+        'circle-opacity': 0.8
       }
     })
 
@@ -2381,12 +2406,12 @@ function MapClusterLayer<P extends GeoJSON.GeoJsonProperties = GeoJSON.GeoJsonPr
       filter: ['has', 'point_count'],
       layout: {
         'text-field': '{point_count_abbreviated}',
-        'text-font': ['Open Sans Semibold'],
+        'text-font': ['Noto Sans Bold'],
         'text-size': 12
       },
       paint: {
-        'text-color': '#fff',
-        'text-opacity': clusterOpacity
+        'text-color': colors.text,
+        'text-opacity': 0.8
       }
     })
 
@@ -2400,7 +2425,7 @@ function MapClusterLayer<P extends GeoJSON.GeoJsonProperties = GeoJSON.GeoJsonPr
         'circle-color': pointColor,
         'circle-radius': 5,
         'circle-stroke-width': 2,
-        'circle-stroke-color': '#fff'
+        'circle-stroke-color': colors.border
       }
     })
 
@@ -2564,12 +2589,190 @@ function MapClusterLayer<P extends GeoJSON.GeoJsonProperties = GeoJSON.GeoJsonPr
   return null
 }
 
+type MapDotsPaint = NonNullable<MapLibreGL.FillLayerSpecification['paint']>
+
+type MapDotsProps<P extends GeoJSON.GeoJsonProperties = GeoJSON.GeoJsonProperties> = {
+  /** Polygon features to fill with dots, e.g. world countries. Each dot keeps its feature's properties. */
+  data: GeoJSON.FeatureCollection<GeoJSON.Geometry, P>
+  /** Optional unique identifier prefix for the source/layer. Auto-generated if not provided. */
+  id?: string
+  /** Distance between dots in degrees, above 0. Lower is denser. (default: 3) */
+  spacing?: number
+  /** Dot diameter relative to the spacing, from 0 to 1. (default: 0.6) */
+  size?: number
+  /** MapLibre fill paint, merged on top of a theme-aware neutral `fill-color`. */
+  paint?: MapDotsPaint
+  /** Optional MapLibre layer id to insert the dots before (z-order control). */
+  beforeId?: string
+}
+
+const DOT_COLORS = {
+  flat: { light: '#b5b5b5', dark: '#363636' },
+  globe: { light: '#b5b5b5', dark: '#4a4a4a' }
+}
+
+/**
+ * Fills polygons with evenly spaced dots. Follows the parent `<Map>`: a flat
+ * grid by default, or a sphere when its `projection` prop is a globe.
+ */
+function MapDots<P extends GeoJSON.GeoJsonProperties>({
+  data,
+  id: propId,
+  spacing = 3,
+  size = 0.6,
+  paint,
+  beforeId
+}: MapDotsProps<P>) {
+  const { map, isLoaded, isGlobe, resolvedTheme } = useMap()
+  const autoId = useId()
+  const id = propId ?? autoId
+  const sourceId = `dots-source-${id}`
+  const layerId = `dots-layer-${id}`
+
+  const dots = useMemo(
+    () => buildDots(data, spacing, size, isGlobe),
+    [data, spacing, size, isGlobe]
+  )
+
+  const mergedPaint = useMemo<MapDotsPaint>(
+    () => ({
+      'fill-color': DOT_COLORS[isGlobe ? 'globe' : 'flat'][resolvedTheme],
+      ...paint
+    }),
+    [isGlobe, resolvedTheme, paint]
+  )
+
+  // Add source and layer on mount.
+  useEffect(() => {
+    if (!isLoaded || !map) return
+
+    // Simplifying would turn small dots into diamonds.
+    map.addSource(sourceId, { type: 'geojson', data: dots, tolerance: 0 })
+    map.addLayer({ id: layerId, type: 'fill', source: sourceId, paint: mergedPaint }, beforeId)
+
+    return () => {
+      try {
+        if (map.getLayer(layerId)) map.removeLayer(layerId)
+        if (map.getSource(sourceId)) map.removeSource(sourceId)
+      } catch {
+        // style may be mid-reload
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isLoaded, map])
+
+  // Sync dots when data, spacing, size or projection changes.
+  useEffect(() => {
+    if (!isLoaded || !map) return
+    const source = map.getSource(sourceId) as MapLibreGL.GeoJSONSource | undefined
+    source?.setData(dots)
+  }, [isLoaded, map, dots, sourceId])
+
+  // Sync paint when it changes.
+  useEffect(() => {
+    if (!isLoaded || !map || !map.getLayer(layerId)) return
+    for (const [key, value] of Object.entries(mergedPaint)) {
+      map.setPaintProperty(layerId, key as keyof MapDotsPaint, value as never)
+    }
+  }, [isLoaded, map, layerId, mergedPaint])
+
+  return null
+}
+
+function buildDots<P extends GeoJSON.GeoJsonProperties>(
+  data: GeoJSON.FeatureCollection<GeoJSON.Geometry, P>,
+  spacing: number,
+  size: number,
+  isGlobe: boolean
+): GeoJSON.FeatureCollection<GeoJSON.MultiPolygon, P> {
+  return {
+    type: 'FeatureCollection',
+    features: data.features.map(({ id, geometry, properties }) => {
+      const rings =
+        geometry?.type === 'Polygon'
+          ? geometry.coordinates
+          : geometry?.type === 'MultiPolygon'
+            ? geometry.coordinates.flat()
+            : []
+
+      return {
+        type: 'Feature',
+        id,
+        properties,
+        geometry: {
+          type: 'MultiPolygon',
+          coordinates: fillWithDots(rings, spacing, size, isGlobe)
+        }
+      }
+    })
+  }
+}
+
+const RAD = Math.PI / 180
+
+// Dots are drawn as polygons because circle layers shrink near a globe's poles.
+const DOT_SHAPE = Array.from({ length: 17 }, (_, i) => {
+  const angle = ((i % 16) * Math.PI) / 8
+  return [Math.cos(angle), Math.sin(angle)]
+})
+
+// Walks a straight grid row by row, placing dots between the rings' borders.
+function fillWithDots(
+  rings: GeoJSON.Position[][],
+  spacing: number,
+  size: number,
+  isGlobe: boolean
+) {
+  if (spacing <= 0) return []
+
+  // Rows are even in degrees on a globe, in Mercator when flat.
+  const toLat = (y: number) => (isGlobe ? y : (2 * Math.atan(Math.exp(y * RAD))) / RAD - 90)
+
+  const dots: GeoJSON.Position[][][] = []
+  const radius = (size * spacing) / 2
+  // MapLibre smears fills past 85 degrees into the poles.
+  const rows = Math.floor(((isGlobe ? 85 : 180) - radius) / spacing)
+  for (let row = -rows; row <= rows; row++) {
+    const y = row * spacing
+    const lat = toLat(y)
+    const stretch = isGlobe ? 1 / Math.cos(lat * RAD) : 1
+    // On a globe, an odd number of dots keeps the row even across 180 degrees.
+    const step = isGlobe ? 360 / (2 * Math.floor(180 / (spacing * stretch)) + 1) : spacing
+
+    // Each pair of crossings marks where the row enters and leaves a polygon.
+    const crossings = getCrossings(lat, rings)
+    for (let i = 0; i < crossings.length; i += 2) {
+      const [enter, leave] = [crossings[i], crossings[i + 1]]
+      for (let col = Math.ceil(enter / step); col * step < leave; col++) {
+        dots.push([
+          DOT_SHAPE.map(([dx, dy]) => [col * step + dx * radius * stretch, toLat(y + dy * radius)])
+        ])
+      }
+    }
+  }
+  return dots
+}
+
+// Longitudes where a row crosses the rings, west to east.
+function getCrossings(lat: number, rings: GeoJSON.Position[][]) {
+  const crossings: number[] = []
+  for (const ring of rings) {
+    for (let i = 1; i < ring.length; i++) {
+      const a = ring[i - 1]
+      const b = ring[i]
+      if (a[1] > lat !== b[1] > lat) {
+        crossings.push(a[0] + ((lat - a[1]) * (b[0] - a[0])) / (b[1] - a[1]))
+      }
+    }
+  }
+  return crossings.sort((a, b) => a - b)
+}
+
 export {
   Map,
   useMap,
   MapMarker,
   MarkerContent,
-  DefaultMarkerIcon,
   MarkerPopup,
   MarkerTooltip,
   MarkerLabel,
@@ -2580,7 +2783,8 @@ export {
   RouteMarker,
   MapArc,
   MapGeoJSON,
-  MapClusterLayer
+  MapClusterLayer,
+  MapDots
 }
 
 export type {
@@ -2606,5 +2810,6 @@ export type {
   RouteAnchor,
   MapArcProps,
   MapGeoJSONProps,
-  MapClusterLayerProps
+  MapClusterLayerProps,
+  MapDotsProps
 }

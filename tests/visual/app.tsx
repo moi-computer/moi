@@ -37,6 +37,11 @@ function MapSnapshotState() {
     if (!map || !isLoaded) return
     const onIdle = () => {
       map.getContainer().dataset.settledZoom = map.getZoom().toFixed(1)
+      // Cluster counts are drawn on the canvas by MapLibre.
+      const count = map
+        .queryRenderedFeatures()
+        .find(feature => feature.layer.id.startsWith('cluster-count-'))
+      map.getContainer().dataset.clusterCount = String(count?.properties.point_count ?? 0)
     }
     map.on('idle', onIdle)
     map.triggerRepaint()

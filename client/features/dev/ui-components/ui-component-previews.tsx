@@ -129,11 +129,11 @@ import { Input } from '@/ui-components/input'
 import { Kbd, KbdGroup } from '@/ui-components/kbd'
 import { Label } from '@/ui-components/label'
 import {
-  DefaultMarkerIcon,
   Map,
   MapArc,
   MapClusterLayer,
   MapControls,
+  MapDots,
   MapGeoJSON,
   MapMarker,
   MapRoute,
@@ -590,12 +590,16 @@ function LabelPreview() {
   )
 }
 
-const examples = ['Places', 'Route', 'Arcs', 'Areas', 'Clusters'] as const
+const examples = ['Places', 'Route', 'Arcs', 'Areas', 'Dots', 'Clusters'] as const
 type Example = (typeof examples)[number]
 type Coordinate = [number, number]
 const center: Coordinate = [-122.42, 37.776]
-const places: { name: string; point: Coordinate }[] = [
-  { name: 'City Hall', point: [-122.4193, 37.7793] },
+const places: { name: string; point: Coordinate; description?: string }[] = [
+  {
+    name: 'City Hall',
+    point: [-122.4193, 37.7793],
+    description: 'Look up from Civic Center Plaza to see the gold detailing on the dome.'
+  },
   { name: 'Public Library', point: [-122.4163, 37.7786] },
   { name: 'Patricia’s Green', point: [-122.4245, 37.7764] }
 ]
@@ -625,6 +629,28 @@ const area: GeoJSON.Polygon = {
     ]
   ]
 }
+const district: GeoJSON.FeatureCollection<GeoJSON.Polygon> = {
+  type: 'FeatureCollection',
+  features: [
+    {
+      type: 'Feature',
+      properties: {},
+      geometry: {
+        type: 'Polygon',
+        coordinates: [
+          [
+            [-122.432, 37.779],
+            [-122.4305, 37.772],
+            [-122.426, 37.7726],
+            [-122.4255, 37.7701],
+            [-122.41, 37.7824],
+            [-122.432, 37.779]
+          ]
+        ]
+      }
+    }
+  ]
+}
 const points: GeoJSON.FeatureCollection<GeoJSON.Point> = {
   type: 'FeatureCollection',
   features: [-2, -1, 0, 1, 2].map(offset => ({
@@ -639,23 +665,35 @@ const points: GeoJSON.FeatureCollection<GeoJSON.Point> = {
 
 function PlaceMarkers() {
   const { map } = useMap()
-  const [clustered, setClustered] = useState(false)
+  const [zoom, setZoom] = useState(placePinZoom)
   useEffect(() => {
     if (!map) return
-    const update = () => setClustered(map.getZoom() < placePinZoom)
+    const update = () => setZoom(Math.floor(map.getZoom()))
     update()
     return map.on('zoom', update).unsubscribe
   }, [map])
 
-  if (clustered) return <MapClusterLayer data={placePoints} clusterMaxZoom={placePinZoom - 1} />
+  if (zoom < placePinZoom)
+    return <MapClusterLayer data={placePoints} clusterMaxZoom={placePinZoom - 1} />
 
-  return places.map(({ name, point }) => (
+  return places.map(({ name, point, description }) => (
     <MapMarker key={name} longitude={point[0]} latitude={point[1]}>
-      <MarkerContent>
-        <DefaultMarkerIcon />
-        <MarkerLabel>{name}</MarkerLabel>
-      </MarkerContent>
-      <MarkerPopup closeButton>{name}</MarkerPopup>
+      <MarkerContent />
+      {zoom >= 14 && (
+        <MarkerContent className="absolute inset-0">
+          <MarkerLabel>{name}</MarkerLabel>
+        </MarkerContent>
+      )}
+      <MarkerPopup closeButton={Boolean(description)}>
+        {description ? (
+          <div className="space-y-1">
+            <p className="font-medium">{name}</p>
+            <p className="text-sm text-muted-foreground">{description}</p>
+          </div>
+        ) : (
+          name
+        )}
+      </MarkerPopup>
     </MapMarker>
   ))
 }
@@ -695,6 +733,7 @@ function MapPreview({ children }: PropsWithChildren) {
           {example === 'Areas' && (
             <MapGeoJSON data={area} fillPaint={{ 'fill-color': '#34847c', 'fill-opacity': 0.5 }} />
           )}
+          {example === 'Dots' && <MapDots data={district} spacing={0.0008} />}
           {example === 'Clusters' && <MapClusterLayer data={points} clusterMaxZoom={14} />}
           {children}
         </Map>

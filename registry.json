@@ -426,7 +426,7 @@
         }
       ],
       "title": "Map",
-      "description": "Interactive maps with OpenFreeMap streets, markers, routes, arcs, GeoJSON, and clusters"
+      "description": "Interactive maps with OpenFreeMap streets, markers, routes, arcs, GeoJSON, dot maps, and clusters"
     },
     {
       "name": "pagination",
