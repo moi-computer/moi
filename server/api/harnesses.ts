@@ -5,7 +5,7 @@ import type { HarnessStatus, HarnessType } from '@/lib/types'
 import { loginShellPath } from '../harness/shell-path'
 import { installHarness } from '../harness/install'
 import { harnessStore } from '../harness/auth'
-import { allHarnesses, harnessFor, isHarnessType } from '../harness/registry'
+import { allHarnesses, harnessFor, isRegisteredHarness } from '../harness/registry'
 
 export const harnesses = new Hono<{ Variables: { harnessType: HarnessType } }>()
 
@@ -33,7 +33,7 @@ harnesses.get('/status', async c => {
 
 harnesses.use('/:type/*', async (c, next) => {
   const type = c.req.param('type')
-  if (!isHarnessType(type)) return c.text('Unknown agent', 404)
+  if (!isRegisteredHarness(type)) return c.text('Unknown agent', 404)
   const harness = harnessFor(type)
   if (!harness.startLogin || !harness.authStatus) {
     return c.text('This agent requires terminal sign-in', 409)

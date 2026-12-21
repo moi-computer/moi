@@ -2,7 +2,7 @@ import { afterEach, expect, test } from 'bun:test'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { allHarnesses, harnessFor, isHarnessType } from './registry'
+import { allHarnesses, harnessFor, isRegisteredHarness } from './registry'
 import { setAppSettingsDir } from '../app-settings'
 import { DATA_DIR } from '../data-dir'
 import { runClaudeAction } from './claude-code/run-action'
@@ -10,6 +10,13 @@ import { runCodexAction } from './codex/run-action'
 import { z } from 'zod'
 
 afterEach(() => setAppSettingsDir(DATA_DIR))
+
+test('only registered IDs are accepted as harnesses', () => {
+  expect(isRegisteredHarness('codex')).toBe(true)
+  expect(isRegisteredHarness('constructor')).toBe(false)
+  expect(isRegisteredHarness('toString')).toBe(false)
+  expect(isRegisteredHarness('__proto__')).toBe(false)
+})
 
 test('entries in the harness list register as acp:<id> harnesses', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'acp-harnesses-'))
@@ -26,9 +33,9 @@ test('entries in the harness list register as acp:<id> harnesses', async () => {
       })
     )
 
-    expect(isHarnessType('acp:sh-agent')).toBe(true)
-    expect(isHarnessType('acp:Bad Id')).toBe(false)
-    expect(isHarnessType('acp:unknown')).toBe(false)
+    expect(isRegisteredHarness('acp:sh-agent')).toBe(true)
+    expect(isRegisteredHarness('acp:Bad Id')).toBe(false)
+    expect(isRegisteredHarness('acp:unknown')).toBe(false)
     expect(allHarnesses().map(h => h.id)).toEqual(
       expect.arrayContaining(['claude-code', 'acp:sh-agent', 'acp:gone'])
     )

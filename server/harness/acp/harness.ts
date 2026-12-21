@@ -32,7 +32,7 @@ import { loginShellPath } from '../shell-path'
 import { getHarnessSecretEnv } from '../../workspaces/env'
 
 export type AcpHarnessOptions = {
-  config: AcpProviderConfig & { id: HarnessType }
+  config: AcpProviderConfig
   // Resolved agent binary, or null when it is not installed.
   executable: () => string | null
   // Shown when `executable` finds nothing.

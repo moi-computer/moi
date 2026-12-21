@@ -8,8 +8,7 @@ import * as p from '@clack/prompts'
 import { defineCommand } from 'citty'
 import { parse as parseShell } from 'shell-quote'
 
-import { acpHarness, isAcpHarness } from '@/lib/harness-types'
-import type { BuiltinHarnessType } from '@/lib/types'
+import { BUILTIN_HARNESS_LABEL, HARNESS_ORDER, acpHarness } from '@/lib/harness-types'
 
 import { isAgentCaller } from '../../agent-caller'
 import {
@@ -28,7 +27,6 @@ import {
   registryAgentDir,
   registryInstall
 } from '../../harness/acp/registry-agents'
-import { harnessLabel, harnessNames } from '../../harness/detect'
 import { findCommand, findHarnessExecutable } from '../../harness/executable'
 import { loginShellPath } from '../../harness/shell-path'
 import { secretBackend, setHarnessSecretEnv } from '../../workspaces/env'
@@ -38,10 +36,9 @@ import { columns, keyValue } from '../ui'
 
 async function printHarnesses(): Promise<void> {
   await loginShellPath()
-  const builtins = harnessNames().filter(h => !isAcpHarness(h)) as BuiltinHarnessType[]
   const rows = [
-    ...builtins.map(h => [
-      harnessLabel(h),
+    ...HARNESS_ORDER.map(h => [
+      BUILTIN_HARNESS_LABEL[h],
       h,
       'Built-in',
       findHarnessExecutable(h) ? 'Installed' : pc.dim('Not installed')

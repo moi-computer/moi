@@ -20,7 +20,6 @@ import type { HarnessType } from '@/lib/types'
 import { DemoDialog } from '@/client/features/demo/demo-dialog'
 import { welcomeNewWorkspace } from '../setup/workspace-welcome-state'
 import { WorkspaceAgentSelector } from './workspace-agent-selector'
-import { getWorkspaceAgentOptions } from './workspace-agent-options'
 import { WorkspaceDialogContent } from './workspace-dialog-content'
 
 type CreateWorkspaceDialogProps = {
@@ -32,7 +31,7 @@ type CreateWorkspaceStep = 'agent' | 'name'
 export function CreateWorkspaceDialog({ trigger }: CreateWorkspaceDialogProps) {
   const [, navigate] = useLocation()
   const appConfig = useAppConfig()
-  const info = useHarnessStatuses()
+  const harnesses = useHarnessStatuses()
   const createMutation = useCreateWorkspace()
 
   const [open, setOpen] = useState(false)
@@ -43,10 +42,6 @@ export function CreateWorkspaceDialog({ trigger }: CreateWorkspaceDialogProps) {
   const trimmedName = name.trim()
   const nameError = trimmedName ? validateWorkspaceName(trimmedName) : null
   const isCreating = createMutation.isPending
-  const isChecking = info.isPending || info.isFetching
-  const installed = info.isError ? undefined : info.data
-  const options = getWorkspaceAgentOptions(installed)
-  const detectionError = !isChecking && !installed ? 'Could not check installed agents.' : undefined
 
   // Cloud demo: creating workspaces is off — the same trigger opens the
   // cloud-demo promo dialog instead. After every hook so the hook order is stable.
@@ -74,7 +69,7 @@ export function CreateWorkspaceDialog({ trigger }: CreateWorkspaceDialogProps) {
   }
 
   function createWorkspace(harness: HarnessType) {
-    if (!trimmedName || nameError || isCreating || isChecking || detectionError) return
+    if (!trimmedName || nameError || isCreating) return
     createMutation.reset()
     createMutation.mutate({ name: trimmedName, harness }, { onSuccess: entry => finish(entry.id) })
   }
@@ -85,7 +80,7 @@ export function CreateWorkspaceDialog({ trigger }: CreateWorkspaceDialogProps) {
       onOpenChange={nextOpen => {
         if (!nextOpen && isCreating) return
         setOpen(nextOpen)
-        if (nextOpen) void info.refetch({ cancelRefetch: false })
+        if (nextOpen) void harnesses.refetch({ cancelRefetch: false })
       }}
       onOpenChangeComplete={nextOpen => {
         if (!nextOpen) resetDialog()
@@ -105,12 +100,10 @@ export function CreateWorkspaceDialog({ trigger }: CreateWorkspaceDialogProps) {
           <WorkspaceAgentSelector
             title="Create new workspace"
             selectedHarness={harness}
-            options={options}
-            statuses={installed}
-            isLoading={isChecking && !installed}
-            errorMessage={detectionError ?? createMutation.error?.message}
+            harnesses={harnesses}
+            errorMessage={createMutation.error?.message}
             emptyMessage="Install at least one agent to create a new workspace"
-            isPending={isCreating || isChecking || Boolean(detectionError)}
+            isPending={isCreating}
             secondaryAction={
               <Button variant="secondary" disabled={isCreating} onClick={() => setStep('name')}>
                 Back

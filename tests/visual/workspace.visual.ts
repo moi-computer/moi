@@ -842,8 +842,13 @@ describe('Workspace', () => {
       await page.getByRole('button', { name: 'New', exact: true }).click()
       await page.getByRole('textbox', { name: 'Workspace name' }).fill('Project notes')
       await page.getByRole('button', { name: 'Continue', exact: true }).click()
-      await expect(page.getByRole('button', { name: /Cline.*ACP agent/ })).toBeVisible()
+      const cline = page.getByRole('button', { name: /Cline.*ACP agent/ })
+      await expect(cline).toBeVisible()
       await takeSnapshot('workspace agent with ACP agents')
+      await cline.click()
+      await page.getByRole('button', { name: 'Back', exact: true }).click()
+      await page.getByRole('button', { name: 'Continue', exact: true }).click()
+      await expect(cline).toHaveAttribute('aria-pressed', 'true')
     },
     {
       viewports: { '': DEFAULT_VIEWPORT, narrow: { width: 390, height: 844 } },
