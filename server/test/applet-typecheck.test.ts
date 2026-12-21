@@ -19,6 +19,17 @@ afterEach(async () => {
 })
 
 describe('applet typecheck', () => {
+  test('checks the map component with only the ambient types available to applets', async () => {
+    const map = join(import.meta.dir, '../../ui-components/map')
+    await Bun.write(
+      join(workspaceRoot, '.moi', 'widgets', 'places.tsx'),
+      `export { Map as default } from ${JSON.stringify(map)}\n`
+    )
+
+    const result = await typecheckApplets(workspaceRoot, 'widgets')
+    expect(result.diagnostics.map(diagnostic => diagnostic.messageText)).toEqual([])
+  })
+
   test('checks applet and Bun ambient types without a workspace tsconfig', async () => {
     await Bun.write(
       join(workspaceRoot, '.moi', 'views', 'notes.tsx'),

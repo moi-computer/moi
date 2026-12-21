@@ -1,3 +1,4 @@
+/// <reference types="geojson" />
 'use client'
 
 import type * as MapLibreGL from 'maplibre-gl'
