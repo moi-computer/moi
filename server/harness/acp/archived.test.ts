@@ -9,10 +9,12 @@ import {
   setArchivedSessionsPath,
   unarchiveAcpSession
 } from './archived'
+import type { AcpScope } from './scope'
 
 let dir: string
-const WS = '/ws/alpha'
-const OTHER = '/ws/beta'
+const WS: AcpScope = { harness: 'acp:one', workspacePath: '/ws/alpha' }
+const OTHER: AcpScope = { harness: 'acp:one', workspacePath: '/ws/beta' }
+const OTHER_HARNESS: AcpScope = { harness: 'acp:two', workspacePath: '/ws/alpha' }
 
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), 'acp-archived-'))
@@ -51,13 +53,25 @@ describe('archiveAcpSession', () => {
     expect([...(await archivedAcpSessions(WS))]).toEqual(['s1'])
   })
 
-  // Workspaces share one store file, so they must not leak into each other.
-  test('scopes by workspace path', async () => {
+  // Workspaces and harnesses share one store file, so they must not leak into
+  // each other: two agents can use the same session id.
+  test('scopes by harness and workspace path', async () => {
     await archiveAcpSession(WS, 's1')
     await archiveAcpSession(OTHER, 's2')
 
     expect(await archivedAcpSessions(WS)).toEqual(new Set(['s1']))
     expect(await archivedAcpSessions(OTHER)).toEqual(new Set(['s2']))
+    expect(await archivedAcpSessions(OTHER_HARNESS)).toEqual(new Set())
+  })
+
+  // Entries saved while Hermes was the only ACP harness are keyed by path.
+  test('reads Hermes entries stored under the bare workspace path', async () => {
+    const file = join(dir, 'acp-archived-sessions.json')
+    await Bun.write(file, JSON.stringify({ '/ws/alpha': ['old'] }))
+    expect(await archivedAcpSessions({ harness: 'hermes', workspacePath: '/ws/alpha' })).toEqual(
+      new Set(['old'])
+    )
+    expect(await archivedAcpSessions(WS)).toEqual(new Set())
   })
 
   test('ignores an empty session id', async () => {

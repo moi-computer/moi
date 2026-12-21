@@ -1,26 +1,17 @@
 import { createElement } from 'react'
 import { IconDots } from '@tabler/icons-react'
 
-import claudeIcon from '@/client/assets/claude.svg'
-import hermesIcon from '@/client/assets/hermes.png'
-import openaiIcon from '@/client/assets/openai.svg'
-import openclawIcon from '@/client/assets/openclaw.svg'
+import { harnessIcon } from '@/client/lib/harness-presentation'
 import { resolveIdentityIcon } from '@/client/lib/identity-icon-registry'
 import { cn } from '@/client/lib/cn'
 import { DEFAULT_PRIMARY_COLOR, deriveThemeColors, resolveThemeColorOverrides } from '@/lib/themes'
-import type { WorkspaceIcon as WorkspaceIconValue, WorkspaceLayout, HarnessType } from '@/lib/types'
-
-export const harnessIcon: Record<HarnessType, string> = {
-  'claude-code': claudeIcon,
-  openclaw: openclawIcon,
-  codex: openaiIcon,
-  hermes: hermesIcon
-}
+import type { WorkspaceIcon as WorkspaceIconValue, WorkspaceLayout } from '@/lib/types'
 
 type WorkspaceIconProps = {
   className?: string
   icon?: WorkspaceIconValue | { type: 'glyph'; value: 'dots'; background?: 'theme' }
-  harness?: HarnessType | null
+  // Image shown when the workspace has no icon of its own: its harness logo.
+  fallbackIcon?: string
   workspaceTheme?: WorkspaceLayout['theme']
 }
 
@@ -69,10 +60,14 @@ export function workspaceIconColors(
   }
 }
 
-export function WorkspaceIcon({ className, icon, harness, workspaceTheme }: WorkspaceIconProps) {
+export function WorkspaceIcon({
+  className,
+  icon,
+  fallbackIcon = harnessIcon('claude-code'),
+  workspaceTheme
+}: WorkspaceIconProps) {
   const colors = workspaceIconColors(icon, workspaceTheme)
   const themed = !!colors
-  const fallbackIcon = harnessIcon[harness ?? 'claude-code']
 
   return (
     <span

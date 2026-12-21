@@ -836,6 +836,33 @@ describe('Workspace', () => {
   })
 
   test(
+    'new workspace lists ACP agents',
+    async page => {
+      await page.goto('/#/')
+      await page.getByRole('button', { name: 'New', exact: true }).click()
+      await page.getByRole('textbox', { name: 'Workspace name' }).fill('Project notes')
+      await page.getByRole('button', { name: 'Continue', exact: true }).click()
+      await expect(page.getByRole('button', { name: /Cline.*ACP agent/ })).toBeVisible()
+      await takeSnapshot('workspace agent with ACP agents')
+    },
+    {
+      viewports: { '': DEFAULT_VIEWPORT, narrow: { width: 390, height: 844 } },
+      api: {
+        '/api/harnesses/status': {
+          ...HARNESSES,
+          'acp:cline': { availability: { status: 'available' }, acp: { name: 'Cline' } },
+          'acp:amp-acp': { availability: { status: 'available' }, acp: { name: 'Amp' } },
+          // Wraps to two lines on narrow cards.
+          'acp:opencode': {
+            availability: { status: 'available' },
+            acp: { name: 'OpenCode (legacy ID)' }
+          }
+        }
+      }
+    }
+  )
+
+  test(
     'import preselects a detected connected agent',
     async page => {
       await page.goto('/#/')

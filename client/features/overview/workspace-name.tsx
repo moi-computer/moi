@@ -7,7 +7,7 @@ import { WorkspaceIconPicker } from '@/client/features/workspace/settings/worksp
 import { useWorkspaceLayoutCtx } from '@/client/features/workspace/workspace-layout-context'
 
 export function WorkspaceName() {
-  const { layout, name, harness, workspaceId } = useWorkspaceLayoutCtx()
+  const { layout, name, fallbackIcon, workspaceId } = useWorkspaceLayoutCtx()
   const workspaceName = name ?? 'Workspace'
   const saveName = useSaveWorkspaceName(workspaceId)
   const [nameDraft, setNameDraft] = useState(workspaceName)
@@ -25,7 +25,7 @@ export function WorkspaceName() {
     <WorkspaceIdentity
       name={nameDraft}
       icon={layout.icon}
-      harness={harness}
+      fallbackIcon={fallbackIcon}
       workspaceTheme={layout.theme}
       onNameChange={setNameDraft}
       onNameCommit={commitName}

@@ -15,6 +15,7 @@ test('renders Markdown in user message bubbles', () => {
           name: null,
           cwd: null,
           harness: 'codex',
+          fallbackIcon: '',
           workspaceId: 'test',
           apiBase: '/api/workspaces/test',
           isRemote: false,

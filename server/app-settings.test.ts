@@ -35,6 +35,18 @@ describe('app settings API', () => {
     expect(settings).toEqual({ autoUpdateSkills: false, showOnboarding: true })
   })
 
+  test('never returns the harness list, whose env may hold keys', async () => {
+    await Bun.write(
+      join(tempDir, 'settings.json'),
+      JSON.stringify({ harnesses: [{ id: 'a', command: 'a', env: { API_KEY: 'secret' } }] })
+    )
+    setAppSettingsDir(tempDir)
+    expect(await (await api.request('/api/settings')).json()).toEqual({
+      autoUpdateSkills: false,
+      showOnboarding: true
+    })
+  })
+
   test('existing settings without the flag get onboarding, saved false survives restart', async () => {
     await Bun.write(join(tempDir, 'settings.json'), JSON.stringify({ autoUpdateSkills: true }))
     setAppSettingsDir(tempDir)

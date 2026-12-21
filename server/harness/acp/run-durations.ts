@@ -5,13 +5,15 @@
 // label falls back to a plain "Worked".
 //
 // Stored OUTSIDE the workspace in ONE global JSON file in Moi's data dir
-// (same choice, shape and locking as ./archived.ts), keyed by workspace path
-// then session id, one entry per prompt run in prompt order:
-//   { "<workspacePath>": { "<sessionId>": [12100, 3400, …] } }
+// (same choice, shape and locking as ./archived.ts), keyed by harness and
+// workspace path (storeKey in ./scope.ts) then session id, one entry per
+// prompt run in prompt order:
+//   { "<storeKey>": { "<sessionId>": [12100, 3400, …] } }
 import { mkdir, rename } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import { DATA_DIR } from '../../data-dir'
+import { type AcpScope, storeKey } from './scope'
 
 type Store = Record<string, Record<string, number[]>>
 
@@ -50,19 +52,19 @@ function locked<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 export async function appendRunDuration(
-  workspacePath: string,
+  scope: AcpScope,
   sessionId: string,
   durationMs: number
 ): Promise<void> {
   if (!sessionId || !Number.isFinite(durationMs) || durationMs < 0) return
   await locked(async () => {
     const store = await readStore()
-    const sessions = (store[workspacePath] ??= {})
+    const sessions = (store[storeKey(scope)] ??= {})
     sessions[sessionId] = [...(sessions[sessionId] ?? []), Math.round(durationMs)]
     await writeStore(store)
   })
 }
 
-export async function runDurations(workspacePath: string, sessionId: string): Promise<number[]> {
-  return locked(async () => (await readStore())[workspacePath]?.[sessionId] ?? [])
+export async function runDurations(scope: AcpScope, sessionId: string): Promise<number[]> {
+  return locked(async () => (await readStore())[storeKey(scope)]?.[sessionId] ?? [])
 }

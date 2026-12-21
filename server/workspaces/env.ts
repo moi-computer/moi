@@ -117,13 +117,14 @@ function withWriteLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
 // SecretStore: where custom secret VALUES live
 // ---------------------------------------------------------------------------
 
-// Per-workspace bag of `{ KEY: value }`. Stored as one opaque value per
-// workspace (keychain entry or file row). Values never leave this layer except
-// when injected into a spawn.
+// A bag of `{ KEY: value }` per name: a workspace's absolute path, or
+// `harness:<id>` for an ACP harness. Stored as one opaque value per name
+// (keychain entry or file row). Values never leave this layer except when
+// injected into a spawn.
 type SecretStore = {
   readonly backend: 'keychain' | 'file'
-  get(workspacePath: string): Promise<Record<string, string>>
-  set(workspacePath: string, secrets: Record<string, string>): Promise<void>
+  get(name: string): Promise<Record<string, string>>
+  set(name: string, secrets: Record<string, string>): Promise<void>
 }
 
 // Primary: OS-native secure storage via Bun.secrets (Keychain / libsecret /
@@ -131,13 +132,12 @@ type SecretStore = {
 class KeychainSecretStore implements SecretStore {
   readonly backend = 'keychain' as const
 
-  async get(workspacePath: string): Promise<Record<string, string>> {
-    const raw = await Bun.secrets.get({ service: SECRET_SERVICE, name: resolve(workspacePath) })
+  async get(name: string): Promise<Record<string, string>> {
+    const raw = await Bun.secrets.get({ service: SECRET_SERVICE, name })
     return parseJsonObject<Record<string, string>>(raw)
   }
 
-  async set(workspacePath: string, secrets: Record<string, string>): Promise<void> {
-    const name = resolve(workspacePath)
+  async set(name: string, secrets: Record<string, string>): Promise<void> {
     if (Object.keys(secrets).length === 0) {
       try {
         await Bun.secrets.delete({ service: SECRET_SERVICE, name })
@@ -158,15 +158,14 @@ class FileSecretStore implements SecretStore {
     return readJsonObjectFile<Record<string, Record<string, string>>>(_secretFilePath)
   }
 
-  async get(workspacePath: string): Promise<Record<string, string>> {
-    return (await this.readAll())[resolve(workspacePath)] ?? {}
+  async get(name: string): Promise<Record<string, string>> {
+    return (await this.readAll())[name] ?? {}
   }
 
-  async set(workspacePath: string, secrets: Record<string, string>): Promise<void> {
+  async set(name: string, secrets: Record<string, string>): Promise<void> {
     const all = await this.readAll()
-    const key = resolve(workspacePath)
-    if (Object.keys(secrets).length === 0) delete all[key]
-    else all[key] = secrets
+    if (Object.keys(secrets).length === 0) delete all[name]
+    else all[name] = secrets
     await writeJsonAtomic(_secretFilePath, all)
   }
 }
@@ -282,7 +281,7 @@ async function loadWorkspaceEnvState(workspacePath: string): Promise<WorkspaceEn
   const [meta, files, secrets] = await Promise.all([
     getMeta(workspacePath),
     discoverDotenv(workspacePath),
-    store.get(workspacePath)
+    store.get(resolve(workspacePath))
   ])
   return {
     meta,
@@ -361,7 +360,7 @@ export function parseEnvUpdate(body: unknown): EnvUpdate | string {
 export function updateWorkspaceEnv(workspacePath: string, patch: EnvUpdate): Promise<void> {
   return withWriteLock(resolve(workspacePath), async () => {
     const store = await secretStore()
-    const secrets = await store.get(workspacePath)
+    const secrets = await store.get(resolve(workspacePath))
 
     if (patch.set) {
       for (const [k, v] of Object.entries(patch.set)) {
@@ -371,7 +370,7 @@ export function updateWorkspaceEnv(workspacePath: string, patch: EnvUpdate): Pro
     if (patch.remove) {
       for (const k of patch.remove) delete secrets[k]
     }
-    await store.set(workspacePath, secrets)
+    await store.set(resolve(workspacePath), secrets)
 
     // Meta holds only inheritDotenv now, so a secrets-only patch has nothing
     // to write (this is also the write that drops legacy `scopes` entries).
@@ -385,8 +384,23 @@ export function updateWorkspaceEnv(workspacePath: string, patch: EnvUpdate): Pro
 export function clearWorkspaceEnv(workspacePath: string): Promise<void> {
   return withWriteLock(resolve(workspacePath), async () => {
     const store = await secretStore()
-    if (Object.keys(await store.get(workspacePath)).length) await store.set(workspacePath, {})
+    const name = resolve(workspacePath)
+    if (Object.keys(await store.get(name)).length) await store.set(name, {})
   })
+}
+
+// An ACP harness's environment variables from `moi harnesses add`, kept out of
+// settings.json. Workspace paths are absolute, so the names never collide.
+const harnessSecretName = (id: string) => `harness:${id}`
+
+export async function getHarnessSecretEnv(id: string): Promise<Record<string, string>> {
+  return (await secretStore()).get(harnessSecretName(id))
+}
+
+// An empty `env` deletes the entry.
+export function setHarnessSecretEnv(id: string, env: Record<string, string>): Promise<void> {
+  const name = harnessSecretName(id)
+  return withWriteLock(name, async () => (await secretStore()).set(name, env))
 }
 
 // The env view for the settings UI and `moi env`: every effective key with its

@@ -1,18 +1,22 @@
 import { createElement, useLayoutEffect, useRef } from 'react'
 import { useLocation } from 'wouter'
 
-import { harnessIcon, workspaceIconColors } from '@/client/components/shared/workspace-icon'
+import { workspaceIconColors } from '@/client/components/shared/workspace-icon'
+import { useAcpHarnessInfo } from '@/client/features/harness/api'
+import { harnessIcon } from '@/client/lib/harness-presentation'
 import { useWorkspaceLayoutCtx } from '@/client/features/workspace/workspace-layout-context'
 import { resolveIdentityIcon } from '@/client/lib/identity-icon-registry'
 
 export function WorkspaceTabMetadata() {
   const [location] = useLocation()
   const { name, workspaceId, layout, harness } = useWorkspaceLayoutCtx()
+  const acpInfo = useAcpHarnessInfo([harness])
   const { icon, theme } = layout
   const svg = useRef<SVGSVGElement>(null)
   const Glyph = icon?.type === 'glyph' ? resolveIdentityIcon(icon.value) : null
   const colors = workspaceIconColors(icon, theme)
-  const image = icon?.type === 'upload' ? icon.value : harnessIcon[harness ?? 'claude-code']
+  const image =
+    icon?.type === 'upload' ? icon.value : harnessIcon(harness ?? 'claude-code', acpInfo(harness))
 
   useLayoutEffect(() => {
     const originalIcon = document.querySelector<HTMLLinkElement>('link[rel="icon"]')

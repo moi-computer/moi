@@ -1,11 +1,14 @@
-// Per-workspace model state (catalog + the backend's own default) for ACP
-// backends. The state only ever arrives inline on `session/new`, so there is
+// Model state (catalog + the backend's own default) per ACP harness and
+// workspace. The state only ever arrives inline on `session/new`, so there is
 // no standalone list RPC to poll: creating a session just to read models
 // leaves a zero-history row in the agent's store (Hermes lists them as blank
 // entries in `hermes sessions list`). The cache lets every real chat start
 // keep the picker fresh for free, and a provider fingerprint (Hermes: config
 // file mtimes) invalidates it when the default changes outside moi.
 import type { AcpModelState } from './wire'
+import type { HarnessType } from '@/lib/types'
+
+import { type AcpScope, scopeKey } from './scope'
 
 type Entry = {
   state: Promise<AcpModelState | undefined>
@@ -18,10 +21,10 @@ type Entry = {
 const entries = new Map<string, Entry>()
 
 export function peekAcpModelState(
-  workspacePath: string,
+  scope: AcpScope,
   fingerprint?: string
 ): Promise<AcpModelState | undefined> | undefined {
-  const entry = entries.get(workspacePath)
+  const entry = entries.get(scopeKey(scope))
   if (!entry) return undefined
   if (
     fingerprint !== undefined &&
@@ -33,25 +36,32 @@ export function peekAcpModelState(
 }
 
 export function storeAcpModelState(
-  workspacePath: string,
+  scope: AcpScope,
   state: Promise<AcpModelState | undefined>,
   fingerprint?: string
 ): void {
-  entries.set(workspacePath, { state, fingerprint })
+  entries.set(scopeKey(scope), { state, fingerprint })
 }
 
 // Seed from a `session/new` moi made anyway. Empty catalogs are skipped so a
 // degraded response cannot shadow a good one.
 export function cacheAcpModelState(
-  workspacePath: string,
+  scope: AcpScope,
   models: AcpModelState | null | undefined,
   fingerprint?: string
 ): void {
   if (models?.availableModels?.length) {
-    storeAcpModelState(workspacePath, Promise.resolve(models), fingerprint)
+    storeAcpModelState(scope, Promise.resolve(models), fingerprint)
   }
 }
 
-export function clearAcpModelCache(workspacePath: string): void {
-  entries.delete(workspacePath)
+export function clearAcpModelCache(scope: AcpScope): void {
+  entries.delete(scopeKey(scope))
+}
+
+// Every workspace's catalog for a harness that changed: a new version can
+// offer different models.
+export function clearAcpModelCaches(harness: HarnessType): void {
+  const prefix = scopeKey({ harness, workspacePath: '' })
+  for (const key of entries.keys()) if (key.startsWith(prefix)) entries.delete(key)
 }

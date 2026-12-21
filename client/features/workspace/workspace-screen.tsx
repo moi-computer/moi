@@ -22,11 +22,11 @@ export function WorkspaceScreen({
   widgets,
   views
 }: WorkspaceScreenProps) {
-  const { layout, workspaceId, name, harness } = useWorkspaceLayoutCtx()
+  const { layout, workspaceId, name, fallbackIcon } = useWorkspaceLayoutCtx()
   const { content, ready, showPanel } = useWorkspaceSetup(
     workspaceId,
     contentPending,
-    { name: name ?? 'Workspace', icon: layout.icon, harness, workspaceTheme: layout.theme },
+    { name: name ?? 'Workspace', icon: layout.icon, fallbackIcon, workspaceTheme: layout.theme },
     !workspacePending && !problem
   )
 

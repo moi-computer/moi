@@ -42,6 +42,43 @@ test('serves the cached availability within the TTL and re-probes after invalida
   expect(probes).toBe(2)
 })
 
+// A workspace switches harness, and a user-configured harness can change or be
+// removed: no cached answer may outlive or stand in for another harness's. A
+// workspace's env reaches whichever harness runs there.
+test('availability is cached per harness and dropped when that harness changes', async () => {
+  const probed: string[] = []
+  const store = createHarnessStore({
+    probe: async context => {
+      probed.push(typeof context === 'string' ? context : `${context.id}:${context.harness}`)
+      return { status: 'available' }
+    },
+    startLogin: async () => instructions,
+    publish: () => {},
+    availabilityTtlMs: 60_000
+  })
+  const onOne = { ...ws, harness: 'acp:one' as const }
+  const onTwo = { ...ws, harness: 'acp:two' as const }
+
+  await store.getAvailability(onOne)
+  await store.getAvailability(onTwo)
+  await store.getAvailability('acp:one')
+  store.invalidateHarness('acp:one')
+  await store.getAvailability(onOne)
+  await store.getAvailability(onTwo)
+  await store.getAvailability('acp:one')
+  store.invalidate(onOne)
+  await store.getAvailability(onTwo)
+
+  expect(probed).toEqual([
+    'w1:acp:one',
+    'w1:acp:two',
+    'acp:one',
+    'w1:acp:one',
+    'acp:one',
+    'w1:acp:two'
+  ])
+})
+
 test('a stale available answer is served at once and re-checked in the background', async () => {
   let next: HarnessAvailability = { status: 'available' }
   const publish = mock(() => {})

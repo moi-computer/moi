@@ -2,12 +2,11 @@ import { WorkspaceSuggestions } from './workspace-suggestions'
 import { WorkspaceInvitations } from './workspace-invitations'
 import { WorkspaceTrash } from './workspace-trash'
 import { workspaceDisplayName } from '@/client/features/workspace/workspace-presentation'
-import type { WorkspaceEntry } from '@/lib/types'
 
 import { IconEggCracked, IconLoader2, IconPlus } from '@tabler/icons-react'
 import { Link } from 'wouter'
 
-import { useWorkspaces } from './api'
+import { type WorkspaceListItem, useWorkspaces } from './api'
 import { CreateWorkspaceDialog } from '@/client/features/workspace/add/create-workspace-dialog'
 import { HomeLogo } from './home-logo'
 import { useAppConfig } from '@/client/api/app-config'
@@ -97,7 +96,7 @@ export function HomePage() {
 }
 
 type WorkspaceCardProps = {
-  workspace: WorkspaceEntry
+  workspace: WorkspaceListItem
 }
 
 function WorkspaceCard({ workspace }: WorkspaceCardProps) {
@@ -155,7 +154,7 @@ function WorkspaceCard({ workspace }: WorkspaceCardProps) {
         >
           <WorkspaceIcon
             icon={workspace.icon}
-            harness={workspace.harness}
+            fallbackIcon={workspace.fallbackIcon}
             workspaceTheme={theme}
             className="size-4 shrink-0 rounded-xs"
           />

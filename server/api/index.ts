@@ -60,7 +60,8 @@ import {
 } from '../applets/thumbnails'
 import { getClientFrameLog, getWireLog } from '../harness/debug'
 import { loginShellPath } from '../harness/shell-path'
-import { allHarnesses, harnessFor, isHarnessType } from '../harness/registry'
+import { isAcpHarness, isSwitchableHarness } from '@/lib/harness-types'
+import { allActiveSessions, harnessFor, isHarnessType } from '../harness/registry'
 import {
   createWorkspaceDirectory,
   listWorkspaceSuggestions,
@@ -210,7 +211,7 @@ const one = new Hono<ApiEnv>()
 one.patch('/harness', workspaceAccess('personal', { reserveOperation: false }), async c => {
   if (getAppConfig().demo) return c.text('Changing agents is unavailable in the demo', 403)
   const body = await c.req.json().catch(() => null)
-  if (!body || !['claude-code', 'codex'].includes(body.harness))
+  if (!body || typeof body.harness !== 'string' || !isSwitchableHarness(body.harness))
     return c.text('Invalid agent selection', 400)
   try {
     return c.json(await changeWorkspaceHarness(c.get('ws'), body.harness))
@@ -1229,8 +1230,9 @@ workspaces.post('/trash/:id/restore', async c => {
   return c.json((await mergeWorkspaceList([result.entry]))[0])
 })
 
-// Backends the create dialog can provision from scratch. OpenClaw workspaces
-// belong to their agents and appear in workspace suggestions.
+// Backends the create dialog can provision from scratch, besides
+// user-configured ACP harnesses. OpenClaw and Hermes workspaces belong to their agents
+// and appear in workspace suggestions.
 const CREATABLE_HARNESSES = new Set<HarnessType>(['claude-code', 'codex'])
 
 async function harnessTypeAvailability(harness: HarnessType): Promise<HarnessAvailability> {
@@ -1247,7 +1249,7 @@ workspaces.post('/create', async c => {
     return c.text('Unknown workspace type', 400)
   }
   const harness: HarnessType = requestedHarness
-  if (!CREATABLE_HARNESSES.has(harness)) {
+  if (!CREATABLE_HARNESSES.has(harness) && !isAcpHarness(harness)) {
     return c.text('Add this type of workspace from Suggestions', 400)
   }
   const availability = await harnessTypeAvailability(harness)
@@ -1312,9 +1314,7 @@ api.post('/api/update', async c => {
     )
   }
 
-  const agentRunning = hasRunningAgentSessions(
-    allHarnesses().flatMap(harness => harness.activeSessions())
-  )
+  const agentRunning = hasRunningAgentSessions(allActiveSessions())
   if (agentRunning) {
     return c.text(UPDATE_ACTIVE_AGENT_MESSAGE, 409)
   }

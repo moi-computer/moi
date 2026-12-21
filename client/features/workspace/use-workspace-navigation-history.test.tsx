@@ -225,6 +225,7 @@ function mountNavigation(
           name: null,
           cwd: null,
           harness: null,
+          fallbackIcon: '',
           workspaceId: 'abc',
           apiBase: remote ? '/api/workspaces/alice:board' : '/api/workspaces/abc',
           isRemote: remote,

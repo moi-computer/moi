@@ -38,6 +38,7 @@ function ScreenFixture({ workspaceId = 'test', contentPending = false }: ScreenF
         name: 'Test workspace',
         cwd: null,
         harness: 'codex',
+        fallbackIcon: '',
         apiBase: '/api/workspaces/test',
         isRemote: false,
         isLoading: false

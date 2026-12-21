@@ -26,6 +26,7 @@ function render(views: ViewInfo[], canCreate = true): string {
             name: null,
             cwd: null,
             harness: 'codex',
+            fallbackIcon: '',
             workspaceId: 'workspace',
             apiBase: '/api/workspaces/test',
             isRemote: false,

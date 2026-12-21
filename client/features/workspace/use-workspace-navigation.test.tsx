@@ -89,6 +89,7 @@ function readNavigation(
                 name: null,
                 cwd: null,
                 harness: null,
+                fallbackIcon: '',
                 workspaceId: 'abc',
                 apiBase: '/api/workspaces/abc',
                 isRemote: false,

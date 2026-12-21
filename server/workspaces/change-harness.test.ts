@@ -3,6 +3,8 @@ import { afterEach, beforeEach, expect, spyOn, test } from 'bun:test'
 import { mkdtemp, readlink, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { setAppSettingsDir } from '../app-settings'
+import { DATA_DIR } from '../data-dir'
 import * as executable from '../harness/executable'
 import { claudeCodeHarness } from '../harness/claude-code'
 import { changeWorkspaceHarness } from './change-harness'
@@ -71,6 +73,22 @@ test('rejects reserved startup without changing registration', async () => {
   }
   expect((await getWorkspace(ws.id))?.harness).toBe('claude-code')
 })
+test('switches to and from harnesses in the harness list, and refuses others', async () => {
+  setAppSettingsDir(root)
+  restore.push(() => setAppSettingsDir(DATA_DIR))
+  await Bun.write(
+    join(root, 'settings.json'),
+    JSON.stringify({ harnesses: [{ id: 'gemini', command: 'sh' }] })
+  )
+  const ws = await registerWorkspace(root, { harness: 'claude-code' })
+  await changeWorkspaceHarness(ws, 'acp:gemini')
+  expect((await getWorkspace(ws.id))?.harness).toBe('acp:gemini')
+  await expect(changeWorkspaceHarness(ws, 'acp:missing')).rejects.toThrow('not set up')
+  await expect(changeWorkspaceHarness(ws, 'hermes')).rejects.toThrow('cannot be changed')
+  await changeWorkspaceHarness(ws, 'codex')
+  expect((await getWorkspace(ws.id))?.harness).toBe('codex')
+})
+
 test('rejects provider-owned workspaces', async () => {
   const ws = await registerWorkspace(root, { harness: 'hermes' })
   await expect(changeWorkspaceHarness(ws, 'codex')).rejects.toThrow('cannot be changed')
