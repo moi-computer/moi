@@ -6,7 +6,8 @@ import { suite } from './fixtures'
 
 const { describe, test } = suite(import.meta.path)
 
-const components = registry.items.filter(item => item.type === 'registry:ui')
+// MapLibre needs WebGL2, which the default headless browser disables.
+const components = registry.items.filter(item => item.type === 'registry:ui' && item.name !== 'map')
 
 type State = {
   name: string

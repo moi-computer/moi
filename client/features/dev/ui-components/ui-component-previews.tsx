@@ -1,4 +1,4 @@
-import { useState, type ComponentType } from 'react'
+import { useEffect, useState, type ComponentType } from 'react'
 
 import {
   IconBold,
@@ -128,6 +128,23 @@ import {
 import { Input } from '@/ui-components/input'
 import { Kbd, KbdGroup } from '@/ui-components/kbd'
 import { Label } from '@/ui-components/label'
+import {
+  Map,
+  MapArc,
+  MapClusterLayer,
+  MapControls,
+  MapDots,
+  MapGeoJSON,
+  MapMarker,
+  MapRoute,
+  MarkerContent,
+  MarkerLabel,
+  MarkerPopup,
+  MarkerTooltip,
+  RouteMarker,
+  RouteProgress,
+  useMap
+} from '@/ui-components/map'
 import {
   Pagination,
   PaginationContent,
@@ -573,6 +590,170 @@ function LabelPreview() {
   )
 }
 
+const examples = ['Places', 'Route', 'Arcs', 'Areas', 'Dots', 'Clusters'] as const
+type Example = (typeof examples)[number]
+type Coordinate = [number, number]
+const center: Coordinate = [-122.42, 37.776]
+const places: { name: string; point: Coordinate; description?: string }[] = [
+  {
+    name: 'City Hall',
+    point: [-122.4193, 37.7793],
+    description: 'Look up from Civic Center Plaza to see the gold detailing on the dome.'
+  },
+  { name: 'Public Library', point: [-122.4163, 37.7786] },
+  { name: 'Patricia’s Green', point: [-122.4245, 37.7764] }
+]
+const path = places.map(place => place.point)
+const placePinZoom = 13
+const placePoints: GeoJSON.FeatureCollection<GeoJSON.Point> = {
+  type: 'FeatureCollection',
+  features: places.map(({ name, point }) => ({
+    type: 'Feature',
+    properties: { name },
+    geometry: { type: 'Point', coordinates: point }
+  }))
+}
+const arcs = [
+  { id: 'west', from: path[0], to: path[2] },
+  { id: 'east', from: path[2], to: path[1] }
+]
+const area: GeoJSON.Polygon = {
+  type: 'Polygon',
+  coordinates: [
+    [
+      [-122.4248, 37.7751],
+      [-122.4224, 37.7754],
+      [-122.4227, 37.7774],
+      [-122.4251, 37.7771],
+      [-122.4248, 37.7751]
+    ]
+  ]
+}
+const district: GeoJSON.FeatureCollection<GeoJSON.Polygon> = {
+  type: 'FeatureCollection',
+  features: [
+    {
+      type: 'Feature',
+      properties: {},
+      geometry: {
+        type: 'Polygon',
+        coordinates: [
+          [
+            [-122.432, 37.779],
+            [-122.4305, 37.772],
+            [-122.426, 37.7726],
+            [-122.4255, 37.7701],
+            [-122.41, 37.7824],
+            [-122.432, 37.779]
+          ]
+        ]
+      }
+    }
+  ]
+}
+const points: GeoJSON.FeatureCollection<GeoJSON.Point> = {
+  type: 'FeatureCollection',
+  features: [-2, -1, 0, 1, 2].map(offset => ({
+    type: 'Feature',
+    properties: {},
+    geometry: {
+      type: 'Point',
+      coordinates: [center[0] + offset * 0.00055, center[1]]
+    }
+  }))
+}
+
+function PlaceMarkers() {
+  const { map } = useMap()
+  const [zoom, setZoom] = useState(placePinZoom)
+  useEffect(() => {
+    if (!map) return
+    const update = () => setZoom(Math.floor(map.getZoom()))
+    update()
+    return map.on('zoom', update).unsubscribe
+  }, [map])
+
+  if (zoom < placePinZoom)
+    return <MapClusterLayer data={placePoints} clusterMaxZoom={placePinZoom - 1} />
+
+  return places.map(({ name, point, description }) => (
+    <MapMarker key={name} longitude={point[0]} latitude={point[1]}>
+      <MarkerContent />
+      {zoom >= 14 && (
+        <MarkerContent className="absolute inset-0">
+          <MarkerLabel>{name}</MarkerLabel>
+        </MarkerContent>
+      )}
+      <MarkerPopup closeButton={Boolean(description)}>
+        {description ? (
+          <div className="space-y-1">
+            <p className="font-medium">{name}</p>
+            <p className="text-sm text-muted-foreground">{description}</p>
+          </div>
+        ) : (
+          name
+        )}
+      </MarkerPopup>
+    </MapMarker>
+  ))
+}
+
+function MapPreview() {
+  const [example, setExample] = useState<Example>('Places')
+  const [progress, setProgress] = useState(0.5)
+  return (
+    <div className="flex w-full max-w-2xl flex-col gap-3">
+      <div aria-label="Map examples" role="group" className="flex flex-wrap gap-1">
+        {examples.map(name => (
+          <Button
+            key={name}
+            size="sm"
+            aria-pressed={example === name}
+            variant={example === name ? 'secondary' : 'ghost'}
+            onClick={() => setExample(name)}
+          >
+            {name}
+          </Button>
+        ))}
+      </div>
+      <div className="h-72 overflow-hidden rounded-lg">
+        <Map key={example} center={center} zoom={13}>
+          <MapControls position="top-right" showLocate showFullscreen />
+          {example === 'Places' && <PlaceMarkers />}
+          {example === 'Route' && (
+            <MapRoute coordinates={path} progress={progress} color="#60728b">
+              <RouteProgress color="#2266ad" />
+              <RouteMarker at="progress">
+                <MarkerContent />
+                <MarkerTooltip>Route progress</MarkerTooltip>
+              </RouteMarker>
+            </MapRoute>
+          )}
+          {example === 'Arcs' && <MapArc data={arcs} />}
+          {example === 'Areas' && (
+            <MapGeoJSON data={area} fillPaint={{ 'fill-color': '#34847c', 'fill-opacity': 0.5 }} />
+          )}
+          {example === 'Dots' && <MapDots data={district} spacing={0.0008} />}
+          {example === 'Clusters' && <MapClusterLayer data={points} clusterMaxZoom={14} />}
+        </Map>
+      </div>
+      {example === 'Route' && (
+        <label className="flex items-center gap-2 text-sm">
+          Route progress
+          <input
+            type="range"
+            min="0"
+            max="1"
+            step="0.01"
+            value={progress}
+            onChange={event => setProgress(Number(event.target.value))}
+          />
+        </label>
+      )}
+    </div>
+  )
+}
+
 function PaginationPreview() {
   return (
     <Pagination>
@@ -835,6 +1016,7 @@ export const UI_COMPONENT_PREVIEWS = {
   'input-group': InputGroupPreview,
   kbd: KbdPreview,
   label: LabelPreview,
+  map: MapPreview,
   pagination: PaginationPreview,
   popover: PopoverPreview,
   progress: ProgressPreview,
