@@ -204,6 +204,15 @@ export async function handleBundleViews(
   const listChanged = results.some(r => r.status === 'built') || orderChanged || membershipChanged
   const views = listChanged ? await listCompiledViews(workspacePath) : []
 
+  // Replace the worker before announcing the builds: an applet reloads on its
+  // event and must reach the new server code, which also opens its stores again.
+  const changedServerModules = new Set(
+    results.flatMap(r => (r.status === 'built' ? (r.serverModules ?? []) : []))
+  )
+  if (changedServerModules.size > 0) {
+    reloadModules([...changedServerModules], workspacePath)
+  }
+
   // Each build is announced before the list that names it. A browser reloads a
   // view on its event and again when a list names a build it has not loaded, so
   // the other order would reload an open view twice.
@@ -214,7 +223,6 @@ export async function handleBundleViews(
   }
   if (listChanged) publish({ type: 'views-list:changed', workspaceId, views })
 
-  const changedServerModules = new Set<string>()
   for (const r of results) {
     if (r.status === 'built') {
       await completeViewBuild(
@@ -222,12 +230,7 @@ export async function handleBundleViews(
         r.name,
         views.find(view => view.id === r.name)
       )
-      for (const m of r.serverModules ?? []) changedServerModules.add(m)
     }
-  }
-
-  if (changedServerModules.size > 0) {
-    reloadModules([...changedServerModules], workspacePath)
   }
 
   return results

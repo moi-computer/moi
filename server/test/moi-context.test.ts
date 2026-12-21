@@ -57,6 +57,16 @@ describe('moi context envelope', () => {
     expect(isMoiContext({ activeTab: { id: 'overview' }, collabReference: 7 })).toBe(false)
   })
 
+  test('points the agent to the installed store reference when available', () => {
+    const storeReference = '/workspace/.agents/skills/moi-workspace/references/STORE.md'
+    expect(renderMoiContext({ activeTab: { id: 'overview' }, storeReference })).toContain(
+      `# Live store\nThe live store runtime is available. Before writing applets that share live data between people or tabs, read ${storeReference}.`
+    )
+    expect(context).not.toContain('# Live store')
+    expect(isMoiContext({ storeReference })).toBe(true)
+    expect(isMoiContext({ storeReference: 7 })).toBe(false)
+  })
+
   test('append + strip round-trips the user text', () => {
     const sent = appendMoiContext('Fix the header', context)
     expect(sent).toContain('<moi-context>')

@@ -1,0 +1,8 @@
+import { useStore } from 'moi/store'
+
+import notes, { countWords } from './with-store-and-fn.server'
+
+export default function StoreAndFunctionFixture() {
+  const { data } = useStore(notes, state => state.notes)
+  return <button onClick={() => void countWords('a b').then(String).then(notes.add)}>{data?.length}</button>
+}

@@ -1,0 +1,89 @@
+// Remote store relay (docs/remote-store.md): passes `store:*` messages from a
+// workspace socket to the workspace's functions worker and the answers back.
+// It keeps no state; the worker holds every store.
+import {
+  isStoreClientMessage,
+  type StoreCallReply,
+  type StoreServerMessage,
+  type StoreSnapshot
+} from '@/lib/store'
+
+import type { HarnessType } from '@/lib/types'
+import { join } from 'node:path'
+
+import { publishStoreMessage, storeTopic } from '../events'
+import { skillsDirFor } from '../workspaces/init'
+import { callStore } from './functions'
+
+// The installed author guide, told to the agent in the chat context.
+export async function getStoreReferencePath(
+  workspacePath: string,
+  harness?: HarnessType
+): Promise<string | undefined> {
+  const skill = join(skillsDirFor(workspacePath, harness), 'moi-workspace')
+  const path = join(skill, 'references', 'STORE.md')
+  // A skill installed before the remote store shipped gets the guide from `moi skill update`.
+  return (await Bun.file(path).exists()) ? path : undefined
+}
+
+export type StoreSocket = {
+  send: (data: string) => unknown
+  subscribe: (topic: string) => unknown
+}
+
+const INVALID = 'Invalid store or action name'
+
+function send(ws: StoreSocket, message: StoreServerMessage) {
+  ws.send(JSON.stringify(message))
+}
+
+const errorMessage = (error: unknown) => (error instanceof Error ? error.message : 'Unknown error')
+
+export async function handleStoreMessage(
+  ws: StoreSocket,
+  message: unknown,
+  workspaceId: string,
+  workspacePath: string
+): Promise<void> {
+  if (!isStoreClientMessage(message)) {
+    // A name the wire format refuses: answer, so the window does not wait forever.
+    const { type, store, callId } = (message ?? {}) as Record<string, unknown>
+    if (typeof store !== 'string') return
+    if (type === 'store:open') {
+      send(ws, { type: 'store:snapshot', store, error: INVALID })
+    } else if (type === 'store:call' && typeof callId === 'string') {
+      send(ws, { type: 'store:result', store, callId, error: INVALID })
+    }
+    return
+  }
+  const { store } = message
+
+  if (message.type === 'store:open') {
+    try {
+      const snapshot = JSON.parse(await callStore(workspacePath, { store })) as StoreSnapshot
+      // Subscribe and answer in one step: every change after this snapshot
+      // reaches the socket, and none before it.
+      ws.subscribe(storeTopic(workspaceId, store))
+      send(ws, { type: 'store:snapshot', store, ...snapshot })
+    } catch (error) {
+      send(ws, { type: 'store:snapshot', store, error: errorMessage(error) })
+    }
+    return
+  }
+
+  const { callId, name, input } = message
+  try {
+    const reply = JSON.parse(
+      await callStore(workspacePath, { store, name, input, callId })
+    ) as StoreCallReply
+    // The change goes to every window first, the caller included; then the
+    // caller alone gets the result.
+    if (reply.patches.length > 0) {
+      const { epoch, rev, patches } = reply
+      publishStoreMessage(workspaceId, { type: 'store:change', store, epoch, rev, patches, callId })
+    }
+    send(ws, { type: 'store:result', store, callId, result: reply.result })
+  } catch (error) {
+    send(ws, { type: 'store:result', store, callId, error: errorMessage(error) })
+  }
+}

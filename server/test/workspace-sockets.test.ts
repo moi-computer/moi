@@ -120,6 +120,15 @@ test('real socket routes isolate shared workspaces, personal state, harness even
     const [machine, harness, one, two] = connections
     one!.socket.send(JSON.stringify({ type: 'ping' }))
     await until(() => one!.messages.some(message => message.type === 'pong'))
+    // Frames are routed by `type`, whatever the field order and whitespace; bad JSON is dropped.
+    one!.socket.send('not json')
+    one!.socket.send('null')
+    one!.socket.send('{ "store": "bad name", "type": "store:open" }')
+    await until(() => one!.messages.some(message => message.type === 'store:snapshot'))
+    expect(one!.messages).toEqual([
+      { type: 'pong' },
+      { type: 'store:snapshot', store: 'bad name', error: 'Invalid store or action name' }
+    ])
     expect(harness!.messages).toContainEqual({ type: 'sessions:status-snapshot', sessions: [] })
     for (const connection of connections) connection.messages.length = 0
     const send = (event: ServerEvent) => child.send({ type: 'publish', event })

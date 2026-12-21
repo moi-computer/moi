@@ -135,7 +135,7 @@ Use the task-specific sections below for workflow guidance. The CLI will grow ov
 `moi --help` to discover commands and `moi <command> --help` before using an unfamiliar command or option.
 
 - **Develop applets:** `moi check`, `moi bundle`, and `moi refresh`.
-- **Call actions:** `moi call-server-fn`.
+- **Call server functions:** `moi call-server-fn`.
 - **Debug applets:** `moi debug logs` (see Debugging).
 - **Navigate the workspace:** `moi tabs` and `moi navigate <address>` (see Workspace navigation).
 - **Customize the workspace:** `moi theme` and `moi config` (see Appearance and settings).
@@ -435,9 +435,13 @@ Inspect source only for local customizations, doc conflicts, or concrete build i
 
 ### Server functions
 
-In `<name>.server.ts`, export named `async function`s (only — no `const`, sync, or class) and call
-them from the component like ordinary async functions; arguments and return values are auto-serialized (`Date`, `Map`,
-`Set`, … work). They run on the Bun server with `process.env` and full filesystem access, at
+In `<name>.server.ts`, export named `async function`s and call them from the component like
+ordinary async functions; arguments and return values are auto-serialized (`Date`, `Map`,
+`Set`, … work). Export no other values: no sync functions, classes, or constants. The build
+rejects them. Two exceptions: types, and a live store made with `defineStore`, which can also
+be the default export (see [Live data and collaboration](#live-data-and-collaboration)).
+
+Server functions run on the Bun server with `process.env` and full filesystem access, at
 `cwd = <workspace root>` (the parent of `.moi/`, where you operate) — so workspace files are plain
 relative paths:
 
@@ -453,6 +457,26 @@ The component fetches on mount; after you change underlying data a server fn rea
 
 It's plain Bun — every Bun API is available with no setup: `bun:sqlite`, `Bun.redis`, `Bun.s3`,
 `Bun.file`, `fetch`, …
+
+### Live data and collaboration
+
+A workspace can be shared with other people and agents. One person can have it open in
+several tabs. Pick the tool by the kind of data:
+
+- **Server functions** (above): data that a screen loads when it needs it. Other open tabs
+  see a change only after they load the data again.
+- **Live store** (`moi/store`): saved data that people change together and that must update
+  on every open tab at once, such as a task list, a board, or a vote. Works in every
+  workspace. Read [Live store](references/STORE.md) first.
+- **Collab** (`moi/collab`): the people and agents in the workspace and what they are doing
+  right now, such as member profiles, cursors, focus, and selection. It saves nothing. Read
+  `references/COLLAB.md` first.
+
+Collab needs Moi Cloud, so it is not in every workspace. When it is available, the newest
+`<moi-context>` has a `# Collab` section with the path to the guide. Without that section,
+do not import `moi/collab`.
+
+A shared applet often uses both: a live store for the content and preserving it, and collab for showing presence.
 
 ### Files and assets
 
