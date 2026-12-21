@@ -15,7 +15,8 @@ function ScopedPortal({ portal: Portal, children, ...props }: ScopedPortalProps)
   const fullscreenContainer = React.useMemo(
     () => ({
       get current() {
-        return marker?.closest(':fullscreen') ?? null
+        const fullscreen = marker?.ownerDocument.fullscreenElement
+        return fullscreen?.contains(marker) ? fullscreen : null
       }
     }),
     [marker]
