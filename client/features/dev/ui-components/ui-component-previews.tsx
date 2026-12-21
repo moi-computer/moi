@@ -1,4 +1,4 @@
-import { useEffect, useState, type ComponentType, type PropsWithChildren } from 'react'
+import { useEffect, useState, type ComponentType } from 'react'
 
 import {
   IconBold,
@@ -698,7 +698,7 @@ function PlaceMarkers() {
   ))
 }
 
-function MapPreview({ children }: PropsWithChildren) {
+function MapPreview() {
   const [example, setExample] = useState<Example>('Places')
   const [progress, setProgress] = useState(0.5)
   return (
@@ -735,7 +735,6 @@ function MapPreview({ children }: PropsWithChildren) {
           )}
           {example === 'Dots' && <MapDots data={district} spacing={0.0008} />}
           {example === 'Clusters' && <MapClusterLayer data={points} clusterMaxZoom={14} />}
-          {children}
         </Map>
       </div>
       {example === 'Route' && (
