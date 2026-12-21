@@ -163,5 +163,7 @@ test('archiving a hermes chat records it in the acp store', async () => {
   })
 
   expect(response.status).toBe(200)
-  expect(await archivedAcpSessions(join(tempDir, 'hermes'))).toEqual(new Set(['sess-1']))
+  expect(
+    await archivedAcpSessions({ harness: 'hermes', workspacePath: join(tempDir, 'hermes') })
+  ).toEqual(new Set(['sess-1']))
 })

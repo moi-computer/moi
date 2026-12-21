@@ -1,4 +1,5 @@
 import Conf from 'conf'
+import { join } from 'node:path'
 
 import type { AppSettings } from '@/lib/types'
 
@@ -8,8 +9,8 @@ import { DATA_DIR } from './data-dir'
 // the workspace registry. Backed by `conf`: atomic writes, per-key JSON-schema
 // validation, and migrations when the settings shape evolves. Adding a key
 // means extending `AppSettings` (lib/types.ts) and the schema here — with a
-// default, so GET /api/settings always returns a complete object — plus
-// `API_UPDATABLE` if clients may change it.
+// default, so GET /api/settings always returns a complete object. Include
+// public fields in `getAppSettings` and editable ones in `API_UPDATABLE`.
 
 export type AppSettingsPatch = Partial<AppSettings>
 
@@ -33,8 +34,13 @@ export function pickAppSettingsPatch(body: Record<string, unknown>): AppSettings
   return picked as AppSettingsPatch
 }
 
+// `harnesses` is the list of user-configured ACP harnesses
+// (harness/acp/harnesses.ts). `moi harnesses` edits it; the settings API
+// neither returns nor changes it.
+type StoredSettings = AppSettings & { harnesses?: unknown[] }
+
 let _dir = DATA_DIR
-let _store: Conf<AppSettings> | null = null
+let _store: Conf<StoredSettings> | null = null
 
 // Test seam: point the store at a scratch dir (mirrors setSessionConfigPath).
 export function setAppSettingsDir(dir: string): void {
@@ -42,20 +48,43 @@ export function setAppSettingsDir(dir: string): void {
   _store = null
 }
 
-function store(): Conf<AppSettings> {
-  _store ??= new Conf<AppSettings>({
+function store(): Conf<StoredSettings> {
+  _store ??= new Conf<StoredSettings>({
     cwd: _dir,
     configName: 'settings',
     schema: {
       autoUpdateSkills: { type: 'boolean', default: false },
-      showOnboarding: { type: 'boolean', default: true }
+      showOnboarding: { type: 'boolean', default: true },
+      // Entries are checked one by one when read, so a bad entry does not
+      // make the whole settings file invalid.
+      harnesses: { type: 'array' }
     }
   })
   return _store
 }
 
 export function getAppSettings(): AppSettings {
-  return store().store
+  // Expose only app settings, even if other private keys are added to the file.
+  const { autoUpdateSkills, showOnboarding } = store().store
+  return { autoUpdateSkills, showOnboarding }
+}
+
+// Conf's own path, without opening the store: opening reads the file, which
+// the agent's OS user on a managed machine is not allowed to do.
+export function appSettingsPath(): string {
+  return join(_dir, 'settings.json')
+}
+
+// The raw harness list; harness/acp/harnesses.ts parses it.
+export function getAcpHarnessList(): unknown[] {
+  return store().get('harnesses') ?? []
+}
+
+// Read and write in one synchronous step, so no other write in this process
+// lands in between.
+export function updateAcpHarnessList(update: (harnesses: unknown[]) => unknown[]): void {
+  const settings = store()
+  settings.set('harnesses', update(settings.get('harnesses') ?? []))
 }
 
 // Merge a partial settings object over the stored one and return the result.
@@ -65,5 +94,5 @@ export function getAppSettings(): AppSettings {
 export function saveAppSettings(patch: AppSettingsPatch): AppSettings {
   const settings = store()
   if (Object.keys(patch).length > 0) settings.set(patch)
-  return settings.store
+  return getAppSettings()
 }

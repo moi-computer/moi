@@ -1,33 +1,23 @@
 import { createElement } from 'react'
 import { IconDots } from '@tabler/icons-react'
 
-import claudeIcon from '@/client/assets/claude.svg'
-import hermesIcon from '@/client/assets/hermes.png'
-import openaiIcon from '@/client/assets/openai.svg'
-import openclawIcon from '@/client/assets/openclaw.svg'
 import { resolveIdentityIcon } from '@/client/lib/identity-icon-registry'
 import { cn } from '@/client/lib/cn'
 import { DEFAULT_PRIMARY_COLOR, deriveThemeColors, resolveThemeColorOverrides } from '@/lib/themes'
-import type { WorkspaceIcon as WorkspaceIconValue, WorkspaceLayout, HarnessType } from '@/lib/types'
-
-export const harnessIcon: Record<HarnessType, string> = {
-  'claude-code': claudeIcon,
-  openclaw: openclawIcon,
-  codex: openaiIcon,
-  hermes: hermesIcon
-}
+import type { WorkspaceIcon as WorkspaceIconValue, WorkspaceLayout } from '@/lib/types'
 
 type WorkspaceIconProps = {
   className?: string
   icon?: WorkspaceIconValue | { type: 'glyph'; value: 'dots'; background?: 'theme' }
-  harness?: HarnessType | null
+  // Image shown when the workspace has no icon of its own.
+  fallbackIconUrl?: string
   workspaceTheme?: WorkspaceLayout['theme']
 }
 
 function renderIconContent(
   icon: WorkspaceIconProps['icon'],
   themed: boolean,
-  fallbackIcon: string
+  fallbackIconUrl?: string
 ) {
   switch (icon?.type) {
     case 'emoji':
@@ -53,10 +43,10 @@ function renderIconContent(
           className: themed ? 'size-[70%]' : 'size-[95%] text-foreground'
         })
       }
-      // Fall through to the default provider icon.
+      // Fall through to the workspace’s fallback image.
     }
     default:
-      return <img src={fallbackIcon} alt="" className="size-[95%]" />
+      return fallbackIconUrl ? <img src={fallbackIconUrl} alt="" className="size-[95%]" /> : null
   }
 }
 
@@ -69,10 +59,14 @@ export function workspaceIconColors(
   }
 }
 
-export function WorkspaceIcon({ className, icon, harness, workspaceTheme }: WorkspaceIconProps) {
+export function WorkspaceIcon({
+  className,
+  icon,
+  fallbackIconUrl,
+  workspaceTheme
+}: WorkspaceIconProps) {
   const colors = workspaceIconColors(icon, workspaceTheme)
   const themed = !!colors
-  const fallbackIcon = harnessIcon[harness ?? 'claude-code']
 
   return (
     <span
@@ -85,7 +79,7 @@ export function WorkspaceIcon({ className, icon, harness, workspaceTheme }: Work
         colors ? { backgroundColor: colors.primary, color: colors.primaryForeground } : undefined
       }
     >
-      {renderIconContent(icon, themed, fallbackIcon)}
+      {renderIconContent(icon, themed, fallbackIconUrl)}
     </span>
   )
 }

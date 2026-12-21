@@ -2,11 +2,9 @@ import { IconCircleCheckFilled } from '@tabler/icons-react'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/client/components/ui/tooltip'
 import { cn } from '@/client/lib/cn'
 import type { HarnessType } from '@/lib/types'
-import { harnessLabel, harnessIcon } from './harness-presentation'
+import type { HarnessPresentation } from '@/client/lib/harness-presentation'
 
-export type HarnessOption = {
-  harness: HarnessType
-  description: string
+export type HarnessOption = HarnessPresentation & {
   disabled: boolean
   disabledReason?: string
   disabledCommand?: string
@@ -71,7 +69,7 @@ function HarnessOptionButton({ option, selected, onSelect, className }: HarnessO
         onSelect(option.harness)
       }}
       className={cn(
-        'relative flex h-32 min-w-32 flex-1 flex-col items-start justify-between gap-6 rounded-xl bg-card p-4 text-left ring-1 ring-border transition-opacity outline-none focus-visible:ring-3 focus-visible:ring-ring/50',
+        'relative flex min-h-32 min-w-32 flex-1 flex-col items-start justify-between gap-6 rounded-xl bg-card p-4 text-left ring-1 ring-border transition-opacity outline-none focus-visible:ring-3 focus-visible:ring-ring/50',
         (selected === false || option.disabled) && 'opacity-70',
         !selected && !option.disabled && 'cursor-pointer hover:opacity-100',
         option.disabled && 'cursor-not-allowed',
@@ -79,7 +77,7 @@ function HarnessOptionButton({ option, selected, onSelect, className }: HarnessO
       )}
     >
       <span className="relative inline-flex">
-        <img src={harnessIcon[option.harness]} alt="" className="size-8 shrink-0" />
+        <img src={option.iconUrl} alt="" className="size-8 shrink-0" />
         {selected && (
           <IconCircleCheckFilled
             size={16}
@@ -90,7 +88,7 @@ function HarnessOptionButton({ option, selected, onSelect, className }: HarnessO
         )}
       </span>
       <span className="flex min-w-0 flex-col gap-0.5">
-        <span className="text-sm font-medium text-foreground">{harnessLabel[option.harness]}</span>
+        <span className="text-sm font-medium text-foreground">{option.label}</span>
         <span className="text-xs leading-4 text-muted-foreground">{option.description}</span>
       </span>
     </button>

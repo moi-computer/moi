@@ -11,7 +11,7 @@ const greetings = [
   'Good to see you in'
 ]
 
-export type WorkspaceWelcomeStateProps = Omit<
+type WorkspaceWelcomeStateProps = Omit<
   WorkspaceIdentityProps,
   'onNameChange' | 'onNameCommit' | 'renderIcon'
 >

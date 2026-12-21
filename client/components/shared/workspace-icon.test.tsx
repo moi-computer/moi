@@ -3,13 +3,13 @@ import { renderToStaticMarkup } from 'react-dom/server'
 
 import { COLOR_THEMES, DEFAULT_PRIMARY_COLOR, deriveThemeColors } from '@/lib/themes'
 
-import { WorkspaceIcon, harnessIcon } from './workspace-icon'
+import { WorkspaceIcon } from './workspace-icon'
 
 test('workspace icon paints themed glyphs with primary foreground', () => {
   const html = renderToStaticMarkup(
     <WorkspaceIcon
       icon={{ type: 'glyph', value: 'rocket', background: 'theme' }}
-      harness="codex"
+      fallbackIconUrl="/agent.svg"
       workspaceTheme={{ font: 'sans', color: 'rose', radius: 'soft', agent: 'boxy' }}
     />
   )
@@ -25,21 +25,22 @@ test('workspace icon renders uploads and provider fallbacks as images', () => {
   const upload = renderToStaticMarkup(
     <WorkspaceIcon
       icon={{ type: 'upload', value: 'data:image/webp;base64,upload' }}
-      harness="codex"
+      fallbackIconUrl="/agent.svg"
     />
   )
-  const provider = renderToStaticMarkup(<WorkspaceIcon harness="codex" />)
+  const provider = renderToStaticMarkup(<WorkspaceIcon fallbackIconUrl="/agent.svg" />)
 
   expect(upload).toContain('src="data:image/webp;base64,upload"')
-  expect(provider).toContain(`src="${harnessIcon.codex}"`)
+  expect(upload).not.toContain('/agent.svg')
+  expect(provider).toContain('src="/agent.svg"')
 })
 
 test('renders a chosen glyph or emoji without falling back to the provider image', () => {
   const glyph = renderToStaticMarkup(
-    <WorkspaceIcon harness="codex" icon={{ type: 'glyph', value: 'leaf' }} />
+    <WorkspaceIcon fallbackIconUrl="/agent.svg" icon={{ type: 'glyph', value: 'leaf' }} />
   )
   const emoji = renderToStaticMarkup(
-    <WorkspaceIcon harness="codex" icon={{ type: 'emoji', value: '💡' }} />
+    <WorkspaceIcon fallbackIconUrl="/agent.svg" icon={{ type: 'emoji', value: '💡' }} />
   )
 
   expect(glyph).toContain('<svg')

@@ -836,12 +836,45 @@ describe('Workspace', () => {
   })
 
   test(
+    'new workspace lists ACP agents',
+    async page => {
+      await page.goto('/#/')
+      await page.getByRole('button', { name: 'New', exact: true }).click()
+      await page.getByRole('textbox', { name: 'Workspace name' }).fill('Project notes')
+      await page.getByRole('button', { name: 'Continue', exact: true }).click()
+      const cline = page.getByRole('button', { name: /Cline.*ACP agent/ })
+      await expect(cline).toBeVisible()
+      await takeSnapshot('workspace agent with ACP agents')
+      await cline.click()
+      await page.getByRole('button', { name: 'Back', exact: true }).click()
+      await page.getByRole('button', { name: 'Continue', exact: true }).click()
+      await expect(cline).toHaveAttribute('aria-pressed', 'true')
+    },
+    {
+      viewports: { '': DEFAULT_VIEWPORT, narrow: { width: 390, height: 844 } },
+      api: {
+        '/api/harnesses/status': {
+          ...HARNESSES,
+          'acp:cline': { availability: { status: 'available' }, name: 'Cline' },
+          'acp:amp-acp': { availability: { status: 'available' }, name: 'Amp' },
+          // Wraps to two lines on narrow cards.
+          'acp:opencode': {
+            availability: { status: 'available' },
+            name: 'OpenCode (legacy ID)'
+          }
+        }
+      }
+    }
+  )
+
+  test(
     'import preselects a detected connected agent',
     async page => {
       await page.goto('/#/')
       const suggestions = page.getByRole('button', { name: 'Suggestions', exact: true })
       await expect(suggestions).toHaveAttribute('aria-expanded', 'false')
       await suggestions.click()
+      await expect(page.getByLabel('ChatGPT', { exact: true }).locator('img')).toBeVisible()
       await page.getByRole('button', { name: 'Add', exact: true }).click()
       const dialog = page.getByRole('dialog', { name: 'Import notes' })
       await expect(dialog.getByRole('button', { name: /ChatGPT/ })).toHaveAttribute(

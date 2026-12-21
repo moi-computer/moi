@@ -1,4 +1,4 @@
-import { afterEach, expect, spyOn, test } from 'bun:test'
+import { afterEach, expect, mock, spyOn, test } from 'bun:test'
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { parseHTML } from 'linkedom'
@@ -16,12 +16,13 @@ import {
 } from '@/client/features/chat/connection/chat-connection'
 import { useWorkspaceHarness } from '@/client/features/workspace/api'
 import { workspaceKeys } from '@/client/api/workspace-keys'
-import { useHarnessStatus, useRetryHarnessStatus } from './api'
+import type { HarnessType } from '@/lib/types'
+import { useHarnessIconUrl, useHarnessStatus, useRetryHarnessStatus } from './api'
 
 let cleanup = async () => {}
 afterEach(() => cleanup())
 
-test('workspaces and onboarding share status; auth events and harness switches update every consumer', async () => {
+function setup() {
   const { window, document } = parseHTML('<html><body><div id="root"></div></body></html>')
   const globals = {
     window,
@@ -35,9 +36,56 @@ test('workspaces and onboarding share status; auth events and harness switches u
   for (const [key, value] of Object.entries(globals))
     Object.defineProperty(globalThis, key, { configurable: true, value })
   notifyManager.setNotifyFunction(callback => act(callback))
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const root = createRoot(document.getElementById('root')!)
+  cleanup = async () => {
+    await act(async () => root.unmount())
+    client.clear()
+    notifyManager.setNotifyFunction(callback => callback())
+    for (const [key, descriptor] of descriptors) {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor)
+      else Reflect.deleteProperty(globalThis, key)
+    }
+  }
+  return { client, document, root }
+}
+
+test('workspace rows only rerender when their selected harness icon changes', async () => {
+  const { client, root } = setup()
+  const renderIcon = mock((iconUrl: string) => <span>{iconUrl}</span>)
+  type RowProps = { harness: HarnessType }
+  function Row({ harness }: RowProps) {
+    return renderIcon(useHarnessIconUrl(harness))
+  }
+
+  client.setQueryData(['harness-status'], {
+    'acp:one': { iconUrl: '/one.svg', availability: { status: 'available' } },
+    'acp:two': { iconUrl: '/two.svg' }
+  })
+  await act(async () => {
+    root.render(
+      <QueryClientProvider client={client}>
+        <Row harness="acp:one" />
+        <Row harness="acp:two" />
+      </QueryClientProvider>
+    )
+  })
+  expect(renderIcon.mock.calls).toEqual([['/one.svg'], ['/two.svg']])
+  renderIcon.mockClear()
+  await act(async () => {
+    client.setQueryData(['harness-status'], {
+      'acp:one': { iconUrl: '/one.svg', availability: { status: 'login-required' } },
+      'acp:two': { iconUrl: '/new.svg' }
+    })
+    await Bun.sleep(10)
+  })
+  expect(renderIcon.mock.calls).toEqual([['/new.svg']])
+})
+
+test('workspaces and onboarding share status; auth events and harness switches update every consumer', async () => {
+  const { client, document, root } = setup()
   const connect = spyOn(AppEventsClient.prototype, 'connect').mockImplementation(() => {})
   const close = spyOn(AppEventsClient.prototype, 'close').mockImplementation(() => {})
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   __setQueryClientForTests(client)
   const requests: string[] = []
   let harness = 'claude-code'
@@ -65,20 +113,14 @@ test('workspaces and onboarding share status; auth events and harness switches u
       { preconnect: fetch.preconnect }
     )
   )
-  const root = createRoot(document.getElementById('root')!)
+  const unmount = cleanup
   cleanup = async () => {
-    await act(async () => root.unmount())
-    client.clear()
+    await unmount()
     focusManager.setFocused(undefined)
     __setQueryClientForTests(null)
     connect.mockRestore()
     close.mockRestore()
     fetchSpy.mockRestore()
-    notifyManager.setNotifyFunction(callback => callback())
-    for (const [key, descriptor] of descriptors) {
-      if (descriptor) Object.defineProperty(globalThis, key, descriptor)
-      else Reflect.deleteProperty(globalThis, key)
-    }
   }
   function Onboarding() {
     const status = useHarnessStatus('claude-code')

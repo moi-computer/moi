@@ -20,10 +20,11 @@ import { collabManager } from './collab/manager'
 import { EVENTS_TOPIC, HARNESS_EVENTS_TOPIC, workspaceEventsTopic, setEventServer } from './events'
 import { killBuildWorkers } from './applets/build-worker'
 import { killAllWorkers } from './applets/functions'
+import { handleStoreMessage } from './applets/store'
 import { startScratchpadSweeper } from './scratchpad/document'
 import { navigationRelay } from './navigation-relay'
 import { resolveScratchOp } from './scratchpad/relay'
-import { allHarnesses, harnessFor } from './harness/registry'
+import { allActiveSessions, allHarnesses, harnessFor } from './harness/registry'
 import { getWorkspace, listWorkspaces } from './workspaces/registry'
 import { syncRemoteWorkspacesInBackground, startRemoteWorkspaceSync } from './workspaces/remote'
 import { startTrashSweeper } from './workspaces/trash'
@@ -98,7 +99,7 @@ const shell = prebuilt ? distShell : index
 function statusSnapshot(): StatusSnapshotMessage {
   return {
     type: 'sessions:status-snapshot',
-    sessions: allHarnesses().flatMap(h => h.activeSessions())
+    sessions: allActiveSessions()
   }
 }
 
@@ -227,8 +228,19 @@ export const app = Bun.serve<WsData>({
     },
     async message(ws, message) {
       if (ws.data.channel === 'workspace') {
+        let data: unknown
+        try {
+          data = JSON.parse(String(message))
+        } catch {}
+        const type = (data as { type?: unknown } | null | undefined)?.type
+        if (typeof type === 'string' && type.startsWith('store:')) {
+          if (ws.data.workspacePath) {
+            void handleStoreMessage(ws, data, ws.data.workspaceId, ws.data.workspacePath)
+          }
+          return
+        }
         // Presence starts with the first presence message; until then the socket only pings.
-        if (!ws.data.presence && String(message) === '{"type":"ping"}') {
+        if (!ws.data.presence && type === 'ping') {
           ws.send('{"type":"pong"}')
         } else if (getAppConfig().environment === 'cloud' && ws.data.workspacePath) {
           if (!ws.data.presence) {
@@ -238,7 +250,7 @@ export const app = Bun.serve<WsData>({
             })
           }
           ws.data.presence = true
-          collabManager.message(ws, message)
+          collabManager.message(ws, message, data)
         }
         return
       }

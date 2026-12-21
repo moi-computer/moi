@@ -1,50 +1,59 @@
-import { harnessDescription } from '@/client/features/harness/harness-presentation'
+import type { HarnessOption } from '@/client/features/harness/harness-selector'
+import { harnessPresentation } from '@/client/lib/harness-presentation'
 import { HARNESS_INSTRUCTIONS } from '@/lib/harness-instructions'
 import type { HarnessStatuses, HarnessType } from '@/lib/types'
-import { HARNESS_ORDER } from '@/lib/harness-types'
+import {
+  HARNESS_ORDER,
+  isAcpHarness,
+  isSwitchableHarness,
+  orderHarnesses
+} from '@/lib/harness-types'
 
-type WorkspaceAgentConfig = {
-  importOnly: boolean
+// Settings keeps the current harness visible even if it has been removed.
+function listedHarnesses(statuses?: HarnessStatuses, current?: HarnessType) {
+  return orderHarnesses([
+    ...HARNESS_ORDER,
+    ...Object.keys(statuses ?? {}).filter(isAcpHarness),
+    ...(current ? [current] : [])
+  ])
 }
 
-const workspaceAgents: Record<HarnessType, WorkspaceAgentConfig> = {
-  'claude-code': { importOnly: false },
-  codex: { importOnly: false },
-  openclaw: { importOnly: true },
-  hermes: { importOnly: true }
+export function getSwitchableHarnessOptions(current: HarnessType, statuses?: HarnessStatuses) {
+  return listedHarnesses(statuses, current)
+    .filter(isSwitchableHarness)
+    .map(harness => harnessPresentation(harness, statuses?.[harness]))
 }
-
-export type { HarnessOption as WorkspaceAgentOption } from '@/client/features/harness/harness-selector'
-import type { HarnessOption as WorkspaceAgentOption } from '@/client/features/harness/harness-selector'
 
 export function getWorkspaceAgentOptions(
   statuses?: HarnessStatuses,
   detectedHarnesses: HarnessType[] = []
-): WorkspaceAgentOption[] {
+): HarnessOption[] {
   if (!statuses) return []
-  const installed = (harness: HarnessType) => {
-    const availability = statuses[harness].availability
-    return availability.status !== 'unavailable' || availability.code !== 'not-installed'
-  }
-  return HARNESS_ORDER.filter(
-    harness => installed(harness) || !workspaceAgents[harness].importOnly
-  ).map(harness => {
-    const config = workspaceAgents[harness]
-    const instruction = HARNESS_INSTRUCTIONS[harness]
-    const disabled =
-      !installed(harness) || (config.importOnly && !detectedHarnesses.includes(harness))
-    return {
-      harness,
-      description: harnessDescription[harness],
+  const options: HarnessOption[] = []
+  for (const harness of listedHarnesses(statuses)) {
+    const status = statuses[harness]
+    const availability = status?.availability
+    const installed =
+      !!availability &&
+      (availability.status !== 'unavailable' || availability.code !== 'not-installed')
+    const importOnly = !isSwitchableHarness(harness)
+    if (importOnly && !installed) continue
+    const disabled = !installed || (importOnly && !detectedHarnesses.includes(harness))
+    const instruction = disabled ? HARNESS_INSTRUCTIONS[harness] : undefined
+    options.push({
+      ...harnessPresentation(harness, status),
       disabled,
-      disabledReason: disabled ? instruction.reason : undefined,
-      disabledCommand: disabled ? instruction.command : undefined
-    }
-  })
+      disabledReason:
+        instruction?.reason ??
+        (disabled && availability?.status === 'unavailable' ? availability.reason : undefined),
+      disabledCommand: instruction?.command
+    })
+  }
+  return options
 }
 
 export function resolveWorkspaceHarnessSelection(
-  options: WorkspaceAgentOption[],
+  options: HarnessOption[],
   selectedHarness?: HarnessType,
   statuses?: HarnessStatuses,
   detectedHarnesses: readonly HarnessType[] = []
@@ -53,11 +62,9 @@ export function resolveWorkspaceHarnessSelection(
   if (selectedHarness && selectable.includes(selectedHarness)) return selectedHarness
 
   const connected = selectable.filter(
-    harness => statuses?.[harness].availability.status === 'available'
+    harness => statuses?.[harness]?.availability.status === 'available'
   )
   const candidates = connected.length ? connected : selectable
-  return (
-    detectedHarnesses.find(harness => candidates.includes(harness)) ??
-    HARNESS_ORDER.find(harness => candidates.includes(harness))
-  )
+  // Filtering preserves the display order from listedHarnesses.
+  return detectedHarnesses.find(harness => candidates.includes(harness)) ?? candidates[0]
 }

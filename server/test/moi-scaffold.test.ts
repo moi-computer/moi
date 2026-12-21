@@ -199,7 +199,7 @@ describe('ensureMoiGitignore', () => {
 describe('syncAppletDeclarations', () => {
   test('leaves a current ambient type file untouched', async () => {
     mkdirSync(join(WS, '.moi'), { recursive: true })
-    expect(await syncAppletDeclarations(WS)).toEqual(['base.d.ts'])
+    expect(await syncAppletDeclarations(WS)).toEqual(['base.d.ts', 'store.d.ts'])
     const path = join(WS, '.moi', 'base.d.ts')
     const fixedTime = new Date('2000-01-01T00:00:00.000Z')
     utimesSync(path, fixedTime, fixedTime)

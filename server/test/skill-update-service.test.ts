@@ -297,7 +297,7 @@ describe('workspace skill update service', () => {
 
     const result = await updateWorkspaceSkills(tempRoot, 'codex')
 
-    expect(result.updatedAppletTypes).toEqual(['base.d.ts'])
+    expect(result.updatedAppletTypes).toEqual(['base.d.ts', 'store.d.ts'])
     expect(await Bun.file(dts).text()).toBe(await Bun.file(BASE_DECLARATION_SOURCE_PATH).text())
     expect(await Bun.file(join(tempRoot, '.moi', 'collab.d.ts')).exists()).toBe(false)
   })
@@ -309,7 +309,7 @@ describe('workspace skill update service', () => {
 
     const result = await updateWorkspaceSkills(tempRoot, 'codex')
 
-    expect(result.updatedAppletTypes).toEqual(['base.d.ts', 'collab.d.ts'])
+    expect(result.updatedAppletTypes).toEqual(['base.d.ts', 'collab.d.ts', 'store.d.ts'])
     expect(await Bun.file(dts).text()).toBe(await Bun.file(COLLAB_DECLARATION_SOURCE_PATH).text())
     expect((await updateWorkspaceSkills(tempRoot, 'codex')).updatedAppletTypes).toEqual([])
   })

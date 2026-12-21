@@ -68,6 +68,80 @@ export default function Members() {
     expect(await Bun.file(dts).text()).toBe(await Bun.file(COLLAB_DECLARATION_SOURCE_PATH).text())
   })
 
+  test('types a store from its server file', async () => {
+    await Bun.write(join(workspaceRoot, '.moi', 'store.d.ts'), "declare module 'moi/store' {}\n")
+    await Bun.write(
+      join(workspaceRoot, '.moi', 'views', 'todo.server.ts'),
+      `import { defineStore } from 'moi/store'
+export type TodoState = { items: { id: string; text: string }[] }
+export default defineStore({
+  load: (): TodoState => ({ items: [] }),
+  actions: {
+    add(state, input: { text: string }, ctx) {
+      state.items.push({ id: ctx.callId, text: input.text })
+      return state.items.length
+    },
+    async clear(state) { state.items = [] },
+    trim(state, input?: number) { state.items.length = input ?? 10 },
+    keep(state, input = 10) { state.items.length = input }
+  }
+})
+export const tags = defineStore({
+  load: () => ({ names: ['home'] }),
+  actions: { add(state, input: string) { state.names.push(input) } }
+})
+// @ts-expect-error The state must be an object or an array.
+export const wrong = defineStore({ load: () => 5, actions: {} })
+`
+    )
+    await Bun.write(
+      join(workspaceRoot, '.moi', 'views', 'todo.tsx'),
+      `import { useAction, useStore, useStoreConnection } from 'moi/store'
+import todos, { tags } from './todo.server'
+todos.optimistic({
+  add(state, input, ctx) { state.items.push({ id: ctx.callId, text: input.text }) },
+  trim(state, input) {
+    state.items.length = input ?? 10
+    // @ts-expect-error An optional input may be missing in the guess too.
+    state.items.length = input
+  },
+  // @ts-expect-error Only the server's actions can have a guess.
+  rename(state) { state.items = [] }
+})
+export default function Todo() {
+  const view = useStore(todos, state => state.items)
+  const whole = useStore(todos)
+  const add = useAction(todos.add)
+  const open: boolean = useStoreConnection(todos) === 'open'
+  // @ts-expect-error data may be undefined until the store is loaded.
+  view.data.length
+  if (!view.loaded || !whole.loaded) return null
+  const count: Promise<number> = todos.add({ text: 'Milk' })
+  const viaHook: Promise<number | undefined> = add.run({ text: 'Milk' })
+  const cleared: Promise<void> = todos.clear()
+  const trimmed: Promise<void>[] = [todos.trim(), todos.trim(5), todos.keep(), todos.keep(5)]
+  // @ts-expect-error An optional input has a type too.
+  void todos.trim('5')
+  // @ts-expect-error This action has no input.
+  void todos.clear(5)
+  // @ts-expect-error The input must match the server action.
+  void todos.add({ title: 'Milk' })
+  // @ts-expect-error Storage hooks are not actions.
+  void todos.load()
+  const tagged: Promise<void> = tags.add('work')
+  // @ts-expect-error Each store has its own actions.
+  void tags.clear()
+  void count; void viaHook; void cleared; void tagged; void trimmed
+  return view.data.length + whole.data.items.length + (open ? 1 : 0)
+}
+`
+    )
+
+    const result = await typecheckApplets(workspaceRoot, 'views')
+
+    expect(result.diagnostics).toEqual([])
+  })
+
   test('uses the @types/bun shipped with Moi, not one installed in the workspace', async () => {
     const shadow = join(workspaceRoot, '.moi', 'node_modules', '@types', 'bun')
     await mkdir(shadow, { recursive: true })

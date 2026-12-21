@@ -60,7 +60,8 @@ import {
 } from '../applets/thumbnails'
 import { getClientFrameLog, getWireLog } from '../harness/debug'
 import { loginShellPath } from '../harness/shell-path'
-import { allHarnesses, harnessFor, isHarnessType } from '../harness/registry'
+import { canAddSharedWorkspaceWith, isSwitchableHarness } from '@/lib/harness-types'
+import { allActiveSessions, harnessFor, isRegisteredHarness } from '../harness/registry'
 import {
   createWorkspaceDirectory,
   listWorkspaceSuggestions,
@@ -210,8 +211,7 @@ const one = new Hono<ApiEnv>()
 one.patch('/harness', workspaceAccess('personal', { reserveOperation: false }), async c => {
   if (getAppConfig().demo) return c.text('Changing agents is unavailable in the demo', 403)
   const body = await c.req.json().catch(() => null)
-  if (!body || !['claude-code', 'codex'].includes(body.harness))
-    return c.text('Invalid agent selection', 400)
+  if (!isSwitchableHarness(body?.harness)) return c.text('Invalid agent selection', 400)
   try {
     return c.json(await changeWorkspaceHarness(c.get('ws'), body.harness))
   } catch (error) {
@@ -1169,8 +1169,7 @@ workspaces.post('/', async c => {
     // default as any other workspace without a stored harness.
     const requested: unknown = body.harness
     if (requested !== undefined) {
-      if (requested !== 'claude-code' && requested !== 'codex')
-        return c.text('Unknown workspace type', 400)
+      if (!canAddSharedWorkspaceWith(requested)) return c.text('Unknown workspace type', 400)
       const availability = await harnessTypeAvailability(requested)
       if (availability.status !== 'available') return c.text(availability.reason, 400)
     }
@@ -1183,7 +1182,7 @@ workspaces.post('/', async c => {
   }
   if (!body?.path) return c.text('Missing path', 400)
   const requestedHarness: unknown = body?.harness ?? 'claude-code'
-  if (!isHarnessType(requestedHarness)) return c.text('Unknown workspace type', 400)
+  if (!isRegisteredHarness(requestedHarness)) return c.text('Unknown workspace type', 400)
   const harness: HarnessType = requestedHarness
   const availability = await harnessTypeAvailability(harness)
   if (availability.status !== 'available') return c.text(availability.reason, 400)
@@ -1229,10 +1228,6 @@ workspaces.post('/trash/:id/restore', async c => {
   return c.json((await mergeWorkspaceList([result.entry]))[0])
 })
 
-// Backends the create dialog can provision from scratch. OpenClaw workspaces
-// belong to their agents and appear in workspace suggestions.
-const CREATABLE_HARNESSES = new Set<HarnessType>(['claude-code', 'codex'])
-
 async function harnessTypeAvailability(harness: HarnessType): Promise<HarnessAvailability> {
   return (await harnessFor(harness).availability?.()) ?? { status: 'available' }
 }
@@ -1243,11 +1238,11 @@ workspaces.post('/create', async c => {
   if (getAppConfig().demo) return c.text(DEMO_CREATE_BLOCKED, 403)
   const body = await c.req.json()
   const requestedHarness: unknown = body?.harness ?? 'claude-code'
-  if (!isHarnessType(requestedHarness)) {
+  if (!isRegisteredHarness(requestedHarness)) {
     return c.text('Unknown workspace type', 400)
   }
   const harness: HarnessType = requestedHarness
-  if (!CREATABLE_HARNESSES.has(harness)) {
+  if (!isSwitchableHarness(harness)) {
     return c.text('Add this type of workspace from Suggestions', 400)
   }
   const availability = await harnessTypeAvailability(harness)
@@ -1312,9 +1307,7 @@ api.post('/api/update', async c => {
     )
   }
 
-  const agentRunning = hasRunningAgentSessions(
-    allHarnesses().flatMap(harness => harness.activeSessions())
-  )
+  const agentRunning = hasRunningAgentSessions(allActiveSessions())
   if (agentRunning) {
     return c.text(UPDATE_ACTIVE_AGENT_MESSAGE, 409)
   }
@@ -1330,8 +1323,8 @@ api.post('/api/update', async c => {
   }
 })
 
-// App-wide settings (settings.json in the data dir). GET returns every key
-// with defaults applied; PATCH merges a partial body and returns the result.
+// Only public settings are returned or broadcast. The same file also stores
+// private harness configuration.
 api.get('/api/settings', c => c.json(getAppSettings()))
 
 api.patch('/api/settings', async c => {

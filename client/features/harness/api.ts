@@ -1,5 +1,7 @@
 import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { jsonRequest, requestJson, requestVoid } from '@/client/api/http'
+import { isAcpHarness } from '@/lib/harness-types'
+import { harnessPresentation } from '@/client/lib/harness-presentation'
 import type { HarnessStatuses, HarnessLogin, HarnessType } from '@/lib/types'
 
 export function startHarnessLogin(harness: HarnessType): Promise<HarnessLogin> {
@@ -22,7 +24,7 @@ const harnessStatusOptions = queryOptions({
   refetchOnWindowFocus: 'always',
   refetchInterval: query =>
     Object.values(query.state.data ?? {}).some(
-      status => status.login?.state === 'starting' || status.login?.state === 'pending'
+      status => status?.login?.state === 'starting' || status?.login?.state === 'pending'
     )
       ? 2_000
       : false
@@ -47,6 +49,18 @@ export function useRetryHarnessStatus() {
 
 export function useHarnessStatuses() {
   return useQuery(harnessStatusOptions)
+}
+
+export function useHarnessIconUrl(workspaceHarness: HarnessType | null | undefined): string {
+  const harness = workspaceHarness ?? 'claude-code'
+  const { data: iconUrl } = useQuery({
+    ...harnessStatusOptions,
+    enabled: isAcpHarness(harness),
+    // Icon consumers don't need their own login polling timers.
+    refetchInterval: false,
+    select: statuses => statuses[harness]?.iconUrl
+  })
+  return iconUrl ?? harnessPresentation(harness).iconUrl
 }
 
 export function useHarnessStatus(harness: HarnessType | undefined) {

@@ -24,8 +24,12 @@ import { createDefaultWorkspaceLayout } from '@/lib/workspace-layout'
 import { useWorkspaceSetup } from '@/client/features/workspace/setup/workspace-setup'
 import { WorkspaceWelcomeState } from '@/client/features/workspace/setup/workspace-welcome-state'
 import type { AppEnvironment } from '@/lib/types'
-import { harnessLabel } from '@/client/features/harness/harness-presentation'
-import { useHarnessStatus, type LoginHarness } from '@/client/features/harness/api'
+import { harnessLabel } from '@/client/lib/harness-presentation'
+import {
+  useHarnessIconUrl,
+  useHarnessStatus,
+  type LoginHarness
+} from '@/client/features/harness/api'
 import {
   createSetupMocks,
   MOCK_SIGN_IN_URL,
@@ -56,6 +60,7 @@ function SetupPreview({ mocks, client, environment, harness, scenario }: SetupPr
   const [deviceCode, setDeviceCode] = useState('')
   const [layout, setLayout] = useState(createDefaultWorkspaceLayout)
   const auth = useHarnessStatus(harness)
+  const harnessIconUrl = useHarnessIconUrl(harness)
   const pendingId = auth.data?.login?.state === 'pending' ? auth.data.login.id : undefined
   // Both local harnesses open the browser automatically.
   const providerPage = provider ?? (environment === 'local' && pendingId ? 'browser' : 'closed')
@@ -106,7 +111,7 @@ function SetupPreview({ mocks, client, environment, harness, scenario }: SetupPr
               variant={harness === value ? 'default' : 'secondary'}
               onClick={() => restart({ harness: value })}
             >
-              {harnessLabel[value]}
+              {harnessLabel(value)}
             </Button>
           ))}
         </div>
@@ -131,7 +136,7 @@ function SetupPreview({ mocks, client, environment, harness, scenario }: SetupPr
           setLayout: update => setLayout(current => ({ ...current, ...update })),
           name: 'My workspace',
           cwd: null,
-          harness: harness,
+          harness,
           apiBase: '/api/workspaces/test',
           isRemote: false,
           isLoading: false
@@ -140,7 +145,7 @@ function SetupPreview({ mocks, client, environment, harness, scenario }: SetupPr
         <main className="flex min-h-0 flex-1 overflow-y-auto bg-muted">
           {scenario === 'welcome' ? (
             <WorkspaceFallbackScreen showPanel>
-              <WorkspaceWelcomeState name="My workspace" harness={harness} />
+              <WorkspaceWelcomeState name="My workspace" fallbackIconUrl={harnessIconUrl} />
             </WorkspaceFallbackScreen>
           ) : scenario === 'loading' ? (
             <WorkspaceFallbackScreen>
@@ -197,7 +202,7 @@ function SetupPreview({ mocks, client, environment, harness, scenario }: SetupPr
 
 function SetupScreen() {
   const [path] = useLocation()
-  const { content, ready, showPanel } = useWorkspaceSetup(PREVIEW_WORKSPACE_ID)
+  const { content, ready, showPanel } = useWorkspaceSetup()
   if (ready) return null
   return path === '/' ? (
     <div

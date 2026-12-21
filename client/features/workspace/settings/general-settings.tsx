@@ -18,7 +18,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/client/components/ui/
 import { WorkspaceIcon } from '@/client/components/shared/workspace-icon'
 import { useDeleteWorkspace } from '@/client/features/home/api'
 import { useWorkspaceLayoutCtx } from '@/client/features/workspace/workspace-layout-context'
-import { harnessIcon, harnessLabel } from '@/client/features/harness/harness-presentation'
+import { harnessPresentation } from '@/client/lib/harness-presentation'
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -29,7 +29,10 @@ import {
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/client/components/ui/tooltip'
 import { useLive } from '@/client/features/chat/chat-store'
 
+import { useHarnessIconUrl, useHarnessStatuses } from '@/client/features/harness/api'
 import { useChangeWorkspaceHarness } from '@/client/features/workspace/api'
+import { isSwitchableHarness } from '@/lib/harness-types'
+import { getSwitchableHarnessOptions } from '../add/workspace-agent-options'
 import { useSaveWorkspaceName } from './api'
 import { SettingsPage, SettingsRow, SettingsSection } from './settings-layout'
 import { WorkspaceIconPicker } from './workspace-icon-picker'
@@ -116,6 +119,7 @@ function WorkspaceNameSetting() {
 
 function WorkspaceIconSetting() {
   const { layout, harness } = useWorkspaceLayoutCtx()
+  const harnessIconUrl = useHarnessIconUrl(harness)
   return (
     <SettingsRow
       title="Icon"
@@ -127,7 +131,7 @@ function WorkspaceIconSetting() {
           >
             <WorkspaceIcon
               icon={layout.icon}
-              harness={harness}
+              fallbackIconUrl={harnessIconUrl}
               workspaceTheme={layout.theme}
               className="size-8 rounded-lg"
             />
@@ -219,6 +223,9 @@ function WorkspaceHarnessSetting() {
   const { workspaceId, harness } = useWorkspaceLayoutCtx()
   const current = harness ?? 'claude-code'
   const change = useChangeWorkspaceHarness(workspaceId)
+  const statuses = useHarnessStatuses().data
+  const selected = harnessPresentation(current, statuses?.[current])
+  const options = getSwitchableHarnessOptions(current, statuses)
   const active = useLive(state =>
     Object.entries(state.activity).some(
       ([key, activity]) => key.startsWith(`${workspaceId}:`) && activity !== 'idle'
@@ -226,7 +233,7 @@ function WorkspaceHarnessSetting() {
   )
   const reason = demo
     ? 'Changing agents is unavailable in the demo'
-    : current === 'hermes' || current === 'openclaw'
+    : !isSwitchableHarness(current)
       ? 'This workspace belongs to its agent and cannot use another agent'
       : active
         ? 'Wait for the agent to finish before changing it'
@@ -245,8 +252,8 @@ function WorkspaceHarnessSetting() {
                   disabled={Boolean(reason) || change.isPending}
                   aria-label="Agent"
                 >
-                  <img src={harnessIcon[current]} alt="" className="size-4 shrink-0" />
-                  {harnessLabel[current]}
+                  <img src={selected.iconUrl} alt="" className="size-4 shrink-0" />
+                  {selected.label}
                   <IconChevronDown stroke={1.5} />
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="min-w-44">
@@ -254,10 +261,10 @@ function WorkspaceHarnessSetting() {
                     value={current}
                     onValueChange={value => change.mutate(value)}
                   >
-                    {(['claude-code', 'codex'] as const).map(option => (
-                      <DropdownMenuRadioItem key={option} value={option}>
-                        <img src={harnessIcon[option]} alt="" className="size-4 shrink-0" />
-                        {harnessLabel[option]}
+                    {options.map(option => (
+                      <DropdownMenuRadioItem key={option.harness} value={option.harness}>
+                        <img src={option.iconUrl} alt="" className="size-4 shrink-0" />
+                        {option.label}
                       </DropdownMenuRadioItem>
                     ))}
                   </DropdownMenuRadioGroup>

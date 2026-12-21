@@ -7,13 +7,8 @@ import { existsSync } from 'node:fs'
 import { join, resolve } from 'path'
 import { PORT } from '../../constants'
 import type { DetectedAgent } from '../../harness/detect'
-import {
-  agentBindingFor,
-  detectHarness,
-  HARNESS_TYPES,
-  harnessLabel,
-  isHarnessName
-} from '../../harness/detect'
+import { agentBindingFor, detectHarness, harnessLabel } from '../../harness/detect'
+import { isRegisteredHarness, registeredHarnessIds } from '../../harness/registry'
 import { openBrowser } from '../../open-browser'
 import {
   assertWorkspaceIdAvailable,
@@ -40,9 +35,9 @@ async function resolveInitHarness(
 ): Promise<{ harness: HarnessType; agent: DetectedAgent | null }> {
   if (requested !== undefined) {
     const value = requested.trim()
-    if (!isHarnessName(value)) {
+    if (!isRegisteredHarness(value)) {
       console.error('\n' + pc.red('✗') + ' Unknown harness: ' + pc.bold(requested))
-      console.error(pc.dim('  Valid values: ' + HARNESS_TYPES.join(', ')) + '\n')
+      console.error(pc.dim('  Valid values: ' + registeredHarnessIds().join(', ')) + '\n')
       process.exit(1)
     }
     // An explicit choice still picks up the agent binding when the provider
@@ -55,13 +50,13 @@ async function resolveInitHarness(
         '\n' +
           pc.yellow('⚠') +
           ' No ' +
-          harnessLabel[value] +
+          harnessLabel(value) +
           ' ' +
           noun +
           ' found at this path — registering without one.\n' +
           pc.dim('  Run ') +
           pc.bold('moi ' + value + ' init') +
-          pc.dim(' to bind it once ' + harnessLabel[value] + ' can see the workspace.')
+          pc.dim(' to bind it once ' + harnessLabel(value) + ' can see the workspace.')
       )
     }
     return { harness: value, agent }
@@ -75,7 +70,7 @@ async function resolveInitHarness(
   if (known) {
     const harness = known.harness ?? 'claude-code'
     console.log(
-      '\n' + pc.dim('  Already registered — initializing for ') + pc.bold(harnessLabel[harness])
+      '\n' + pc.dim('  Already registered — initializing for ') + pc.bold(harnessLabel(harness))
     )
     return {
       harness,
@@ -98,7 +93,7 @@ async function resolveInitHarness(
         ' Detected ' +
         detected.reason +
         ' — initializing for ' +
-        pc.bold(harnessLabel[detected.harness]) +
+        pc.bold(harnessLabel(detected.harness)) +
         '.'
     )
     return { harness: detected.harness, agent: detected.agent ?? null }
@@ -111,7 +106,7 @@ async function resolveInitHarness(
   console.error('  Pick one:\n')
   console.error(
     keyValue(
-      HARNESS_TYPES.map(t => [pc.bold('moi init --harness=' + t), harnessLabel[t]]),
+      registeredHarnessIds().map(t => [pc.bold('moi init --harness=' + t), harnessLabel(t)]),
       '    '
     )
   )
@@ -134,7 +129,7 @@ export const init = defineCommand({
     },
     harness: {
       type: 'string',
-      description: 'Agent harness: ' + HARNESS_TYPES.join(', ') + ' (default: auto-detect)'
+      description: 'Agent harness: ' + registeredHarnessIds().join(', ') + ' (default: auto-detect)'
     },
     web: {
       type: 'boolean',

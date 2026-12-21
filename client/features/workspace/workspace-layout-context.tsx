@@ -73,6 +73,7 @@ type WorkspaceLayoutProviderProps = {
 export function WorkspaceLayoutProvider({ id, data, children }: WorkspaceLayoutProviderProps) {
   const qc = useQueryClient()
   const save = useSaveLayout(id)
+  const harness = data?.harness ?? (data && !data.isRemote ? 'claude-code' : null)
 
   // `setLayout` must be referentially stable (it feeds effect deps in the grid
   // reconcile), so reach the latest mutate via a ref instead of closing over it.
@@ -113,13 +114,13 @@ export function WorkspaceLayoutProvider({ id, data, children }: WorkspaceLayoutP
       setLayout,
       name: data?.name ?? null,
       cwd: data?.cwd ?? null,
-      harness: data?.harness ?? (data && !data.isRemote ? 'claude-code' : null),
+      harness,
       workspaceId: id,
       apiBase: data?.apiBase ?? '',
       isRemote: data?.isRemote ?? false,
       isLoading: !data
     }),
-    [data, setLayout, id]
+    [data, setLayout, id, harness]
   )
 
   return <WorkspaceLayoutContext value={value}>{children}</WorkspaceLayoutContext>

@@ -1,14 +1,15 @@
-import { useHarnessStatus, useRetryHarnessStatus } from '@/client/features/harness/api'
+import {
+  useHarnessIconUrl,
+  useHarnessStatus,
+  useRetryHarnessStatus
+} from '@/client/features/harness/api'
 import { useCallback } from 'react'
 import { useAppConfig } from '@/client/api/app-config'
 
 import { WorkspaceLoadingState } from '../workspace-fallback-screen'
 import { useWorkspaceHarness } from '../api'
-import {
-  useWorkspaceWelcome,
-  WorkspaceWelcomeState,
-  type WorkspaceWelcomeStateProps
-} from './workspace-welcome-state'
+import { useWorkspaceWelcome, WorkspaceWelcomeState } from './workspace-welcome-state'
+import { useWorkspaceLayoutCtx } from '../workspace-layout-context'
 import { WorkspaceLoginState } from './workspace-login-state'
 import {
   HarnessUnavailableState,
@@ -16,12 +17,9 @@ import {
   WorkspaceFolderMissingState
 } from '../workspace-error-states'
 
-export function useWorkspaceSetup(
-  workspaceId: string,
-  contentPending = false,
-  welcome: WorkspaceWelcomeStateProps = {},
-  workspaceReady = true
-) {
+export function useWorkspaceSetup(contentPending = false, workspaceReady = true) {
+  const { workspaceId, name, layout, harness } = useWorkspaceLayoutCtx()
+  const harnessIconUrl = useHarnessIconUrl(harness)
   const { environment, demo } = useAppConfig()
   const workspace = useWorkspaceHarness(workspaceId)
   const { data } = workspace
@@ -76,7 +74,7 @@ export function useWorkspaceSetup(
     }
     return (
       <HarnessUnavailableState
-        harness={harness}
+        iconUrl={harnessIconUrl}
         availability={availability}
         retrying={isFetching}
         onRetry={retryStatus}
@@ -89,7 +87,12 @@ export function useWorkspaceSetup(
   const ready = !recovery && !contentPending && !checking
   return {
     content: welcoming ? (
-      <WorkspaceWelcomeState {...welcome} />
+      <WorkspaceWelcomeState
+        name={name ?? 'Workspace'}
+        icon={layout.icon}
+        fallbackIconUrl={harnessIconUrl}
+        workspaceTheme={layout.theme}
+      />
     ) : (
       (recovery ?? <WorkspaceLoadingState />)
     ),

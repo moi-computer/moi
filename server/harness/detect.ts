@@ -11,25 +11,18 @@
 import { existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
+import { BUILTIN_HARNESS_LABEL, acpHarnessId, isAcpHarness } from '@/lib/harness-types'
 import type { HarnessType } from '@/lib/types'
 
+import { findAcpHarness } from './acp/harnesses'
 import { listCodexWorkspaceSuggestions } from './codex/workspace-suggestions'
 import { type HermesProfile, discoverHermesProfiles } from './hermes/discovery'
 import { type OpenClawAgent, discoverOpenClawAgents } from './openclaw/discovery'
 
-// Harness names accepted by `--harness`, in the order they are listed to the
-// user. Detection order is separate (see detectHarness).
-export const HARNESS_TYPES: readonly HarnessType[] = ['claude-code', 'codex', 'hermes', 'openclaw']
-
-export const harnessLabel: Record<HarnessType, string> = {
-  'claude-code': 'Claude Code',
-  codex: 'Codex',
-  hermes: 'Hermes',
-  openclaw: 'OpenClaw'
-}
-
-export function isHarnessName(value: string): value is HarnessType {
-  return (HARNESS_TYPES as readonly string[]).includes(value)
+export function harnessLabel(harness: HarnessType): string {
+  if (isAcpHarness(harness))
+    return findAcpHarness(acpHarnessId(harness))?.name ?? acpHarnessId(harness)
+  return BUILTIN_HARNESS_LABEL[harness]
 }
 
 // The provider binding a registry entry carries for agent-owned workspaces

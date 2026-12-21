@@ -105,7 +105,10 @@ async function mount(
   }
   let fail = false
   client.setQueryData(key, data)
-  let globalAuth = { availability: globalConnected ? { status: 'available' as const } : status }
+  let globalAuth = {
+    availability: globalConnected ? { status: 'available' as const } : status,
+    iconUrl: '/workspace-agent.svg'
+  }
   if (!check) client.setQueryData(['harness-status'], { codex: globalAuth })
   const requests: string[] = []
   const fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(
@@ -216,7 +219,7 @@ async function mount(
   const update = async (availability: HarnessAvailability) => {
     data = { ...data, availability }
     await act(async () => {
-      globalAuth = { availability }
+      globalAuth = { ...globalAuth, availability }
       await client.cancelQueries({ queryKey: ['harness-status'] })
       client.setQueryData(['harness-status'], { codex: globalAuth })
       client.setQueryData(key, data)
@@ -386,6 +389,7 @@ test('unavailable and failed status checks show recovery and retry a fresh check
     reason: 'Install Codex in your terminal'
   })
   expect(document.body.textContent).toContain('Install Codex in your terminal')
+  expect(document.querySelector('img[src="/workspace-agent.svg"]')).not.toBeNull()
   expect(document.body.textContent).not.toContain('Set up ChatGPT')
   setFail(true)
   await click('Try again')

@@ -4,6 +4,7 @@ import { viewBuildDirectives } from '@/lib/view-build-directives'
 import { viewIdFromTab } from '@/lib/workspace-tabs'
 import type { WorkspaceEntry } from '@/lib/types'
 import { getCollabReferencePath } from '../collab/config'
+import { getStoreReferencePath } from '../applets/store'
 import { harnessFor } from '../harness/registry'
 import type { SendMessageInput } from '../harness/types'
 import { getPinnedSession, saveSelectedSession, resolveRenamedSession } from './selected'
@@ -62,6 +63,7 @@ export async function sendWorkspaceMessage(
         buildSessionId: sessionId
       })
     const collabReference = await getCollabReferencePath(ws.path, ws.harness)
+    const storeReference = await getStoreReferencePath(ws.path, ws.harness)
     const pinnedSessionId = await getPinnedSession(ws)
     await harnessFor(ws).sendMessage({
       ...message,
@@ -77,6 +79,7 @@ export async function sendWorkspaceMessage(
           pinned: pinnedSessionId === sessionId
         },
         ...(collabReference ? { collabReference } : {}),
+        ...(storeReference ? { storeReference } : {}),
         directives: [
           ...(input.context?.directives ?? []),
           ...(isBuildRequest ? viewBuildDirectives(pending.id, IDENTITY_ICON_IDS) : []),
