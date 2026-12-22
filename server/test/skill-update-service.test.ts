@@ -14,7 +14,7 @@ import {
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import type { HarnessType } from '@/lib/types'
+import type { HarnessType } from '@/lib/harnesses'
 
 import {
   BASE_DECLARATION_SOURCE_PATH,

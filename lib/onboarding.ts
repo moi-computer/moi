@@ -1,3 +1,4 @@
+import type { LoginHarnessType } from '@/lib/harnesses'
 import type { IdentityIconId } from './identity-icons'
 import type { WorkspaceTheme } from './themes'
 import { z } from 'zod'
@@ -7,9 +8,7 @@ export const discoveryProgressSchema = z
     message: z.string().trim().min(1).max(50)
   })
   .strict()
-export type DiscoveryProgress = z.infer<typeof discoveryProgressSchema>
 
-export type OnboardingHarness = 'claude-code' | 'codex'
 export type OnboardingAppletPlan = {
   name: string
   description: string
@@ -25,15 +24,15 @@ export type OnboardingIdea = {
   views: OnboardingViewPlan[]
   widgets: OnboardingAppletPlan[]
 }
-export type IdeaDiscovery = { harness: OnboardingHarness; runId: string }
+export type IdeaDiscovery = { harness: LoginHarnessType; runId: string }
 export type WorkspaceBuild = {
-  harness: OnboardingHarness
+  harness: LoginHarnessType
   operationId: string
   idea: OnboardingIdea
 }
 export type OnboardingJobResult = {
   status: 'running' | 'done' | 'failed'
-  progress?: DiscoveryProgress
+  progress?: z.infer<typeof discoveryProgressSchema>
   ideas?: OnboardingIdea[]
   workspaceId?: string
   sessionId?: string

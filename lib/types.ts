@@ -1,5 +1,6 @@
 import type { RemoteWorkspaceTarget } from './workspace-config'
 import type { PreviewBlock, StreamEvent } from './format'
+import type { AcpHarnessType, BuiltinHarnessType, HarnessType } from './harnesses'
 import type { IdentityIconId } from './identity-icons'
 import type { Profile } from './collab/types'
 import type { MoiContext } from './moi-context'
@@ -477,13 +478,6 @@ export type WorkspaceOpenRequestMessage = {
   workspaceId: string
 }
 
-export type BuiltinHarnessType = 'claude-code' | 'openclaw' | 'codex' | 'hermes'
-export type LoginHarnessType = 'claude-code' | 'codex'
-// A user-configured ACP harness (`harnesses` in settings.json, edited with
-// `moi harnesses`), by its id. Driven by the generic ACP adapter.
-export type AcpHarnessType = `acp:${string}`
-export type HarnessType = BuiltinHarnessType | AcpHarnessType
-
 // Optional display overrides. The client supplies default names and bundled icons.
 export type HarnessMetadata = {
   name?: string
@@ -803,7 +797,7 @@ export type WorkspaceHarness = {
   hasAuthOverrides?: boolean
   isFolderMissing?: boolean
   // The harness that produced this snapshot — matches the workspace's harness.
-  harness: HarnessType
+  harness?: HarnessType
   // Runtime presence and provider auth state, from the server-side cache.
   availability: HarnessAvailability
   models: Model[]

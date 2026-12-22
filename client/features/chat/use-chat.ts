@@ -48,7 +48,7 @@ const EMPTY: ViewState = emptyViewState()
 // Takes the workspace's tab address because every message carries it: the
 // envelope tells the agent which tab the user is on and what the active view
 // is rendering with. Call this BELOW `useWorkspaceNavigation`, which owns it.
-export function useChat(address: WorkspaceTabAddress) {
+export function useChat(address: WorkspaceTabAddress, enabled: boolean) {
   const workspaceId = useWorkspaceId()
   const qc = useQueryClient()
   const [selectedSession, selectSession] = useSelectedSession(address.activeTab)
@@ -70,7 +70,7 @@ export function useChat(address: WorkspaceTabAddress) {
     selectedSessionId ? (s.errors[`${workspaceId}:${selectedSessionId}`] ?? null) : null
   )
 
-  const viewQuery = useSessionView(workspaceId, selectedSessionId)
+  const viewQuery = useSessionView(workspaceId, selectedSessionId, enabled)
   const { refetch } = viewQuery
   // Tab, settings and fork history, from the workspace state.
   const defaults = useWorkspaceState(workspaceId).data?.chatDefaults

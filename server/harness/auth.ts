@@ -1,8 +1,8 @@
 import { pathHarnessAvailability } from './executable'
 // Login is global per harness. Workspace readiness is checked independently
 // using each workspace’s environment.
-import { isAcpHarness } from '@/lib/harness-types'
-import type { HarnessLoginState, HarnessAvailability, HarnessLogin, HarnessType } from '@/lib/types'
+import { isAcpHarness, type HarnessType } from '@/lib/harnesses'
+import type { HarnessLoginState, HarnessAvailability, HarnessLogin } from '@/lib/types'
 
 import { publishEvent } from '../events'
 import { harnessFor } from './registry'

@@ -1,4 +1,4 @@
-import { LOGIN_HARNESSES } from '@/lib/harness-types'
+import { LOGIN_HARNESSES, type LoginHarnessType } from '@/lib/harnesses'
 import { Dialog } from '@base-ui/react/dialog'
 import { IconDots } from '@tabler/icons-react'
 import { useState } from 'react'
@@ -20,9 +20,9 @@ import {
   FieldGroup,
   FieldTitle
 } from '@/ui-components/field'
-import type { HarnessStatus, LoginHarnessType } from '@/lib/types'
+import type { HarnessStatus } from '@/lib/types'
 import { useHarnessLogout, useHarnessStatuses } from '../harness/api'
-import { HarnessLoginPanel } from '../harness/harness-login-panel'
+import { HarnessSetup } from '../harness/harness-setup'
 import { SettingsSection } from './settings-section'
 
 export function HarnessSettings() {
@@ -44,7 +44,11 @@ export function HarnessSettings() {
               Set up {harnessPresentation(selectedHarness).label}
             </Dialog.Title>
             <ScreenShell>
-              <HarnessLoginPanel harness={selectedHarness} onConnected={close} autoStart />
+              <HarnessSetup
+                preselectedHarness={selectedHarness}
+                onComplete={close}
+                onSkip={close}
+              />
             </ScreenShell>
           </Dialog.Popup>
         </Dialog.Portal>

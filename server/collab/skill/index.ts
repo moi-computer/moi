@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import type { HarnessType } from '@/lib/types'
+import type { HarnessType } from '@/lib/harnesses'
 import { skillsDirFor } from '../../workspaces/init'
 
 export function collabSkillReferencePath(workspacePath: string, harness?: HarnessType): string {

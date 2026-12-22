@@ -1,7 +1,7 @@
-import { isLoginHarness } from '@/lib/harness-types'
+import { isLoginHarness, type HarnessType } from '@/lib/harnesses'
 import { Hono } from 'hono'
 
-import type { HarnessStatus, HarnessType } from '@/lib/types'
+import type { HarnessStatus } from '@/lib/types'
 
 import { loginShellPath } from '../harness/shell-path'
 import { installHarness } from '../harness/install'

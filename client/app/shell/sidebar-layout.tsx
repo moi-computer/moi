@@ -11,7 +11,7 @@ import {
   UpdateButton as UpdateButtonComponent,
   useUpdateControl
 } from '@/client/features/update/update-control'
-import { CreateWorkspaceDialog } from '@/client/features/workspace/add/create-workspace-dialog'
+import { CreateWorkspaceDialog } from '@/client/features/workspace/create-workspace-dialog'
 import { useAccount } from '@/client/features/account/account-provider'
 import { AccountMenu } from '@/client/features/account/account-menu'
 import { ReorderableList } from '@/client/components/shared/reorderable-list'

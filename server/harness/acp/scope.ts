@@ -2,7 +2,7 @@
 // harnesses can drive the same workspace over time (a switch, a reinstall),
 // so processes, sessions, model catalogs and stored chat data are kept per
 // harness, never shared by workspace path alone.
-import type { HarnessType } from '@/lib/types'
+import type { HarnessType } from '@/lib/harnesses'
 
 export type AcpScope = { harness: HarnessType; workspacePath: string }
 

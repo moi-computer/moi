@@ -6,6 +6,7 @@ import type { SpeedMode } from '@/lib/types'
 import type { MessageAttachment } from '@/lib/types'
 import type { ZodType } from 'zod'
 import type { MoiContext } from '@/lib/moi-context'
+import type { HarnessType } from '@/lib/harnesses'
 import type {
   HarnessAvailability,
   HarnessLogin,
@@ -16,8 +17,7 @@ import type {
   SessionConfig,
   SessionSummary,
   StreamEvent,
-  WorkspaceEntry,
-  HarnessType
+  WorkspaceEntry
 } from '@/lib/types'
 
 // The superset of what any backend needs to accept a user message; harnesses

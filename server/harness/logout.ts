@@ -1,5 +1,5 @@
 import { homedir } from 'node:os'
-import type { LoginHarnessType } from '@/lib/types'
+import type { LoginHarnessType } from '@/lib/harnesses'
 import { agentCommand } from '../agent-launcher'
 import { requireHarnessExecutable } from './executable'
 import { harnessStore } from './auth'

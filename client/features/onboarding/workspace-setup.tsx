@@ -4,26 +4,22 @@ import { IconSearch } from '@tabler/icons-react'
 import { Button } from '@/client/components/ui/button'
 import { Spinner } from '@/client/components/ui/spinner'
 import { requestJson } from '@/client/api/http'
+import type { LoginHarnessType } from '@/lib/harnesses'
 import type { WorkspaceEntry } from '@/lib/types'
-import type { IdeaDiscovery, OnboardingHarness, OnboardingIdea } from '@/lib/onboarding'
-import { useCreateWorkspace } from '@/client/features/workspace/add/api'
+import type { IdeaDiscovery, OnboardingIdea } from '@/lib/onboarding'
+import { useCreateWorkspace } from '@/client/features/workspace/api'
 import { usePreloadWorkspaceFonts } from '@/client/runtime/workspace-theme'
-import { OnboardingScreen } from './onboarding-screen'
+import { SetupScreen, SetupSkipButton } from '@/client/components/shared/setup-screen'
 import { OnboardingIdeaDisk } from './onboarding-idea-disk'
 import { cancelDiscovery, useOnboardingJob } from './api'
 
-type WorkspaceSetupStepProps = {
-  harness: OnboardingHarness
+type WorkspaceSetupProps = {
+  harness: LoginHarnessType
   onFinish: (workspaceId?: string) => void
   finishing: boolean
   finishError?: string
 }
-export function WorkspaceSetupStep({
-  harness,
-  onFinish,
-  finishing,
-  finishError
-}: WorkspaceSetupStepProps) {
+export function WorkspaceSetup({ harness, onFinish, finishing, finishError }: WorkspaceSetupProps) {
   const [discovery, setDiscovery] = useState<IdeaDiscovery>()
   const [selection, setSelection] = useState<{ ideaId: string; operationId: string }>()
   const [retry, setRetry] = useState(false)
@@ -57,7 +53,7 @@ export function WorkspaceSetupStep({
       }
       const workspaces = await requestJson<WorkspaceEntry[]>('/api/workspaces')
       if (workspaces.length > 0) return
-      const entry = await createWorkspace.mutateAsync({ harness: harness })
+      const entry = await createWorkspace.mutateAsync({ harness })
       return entry.id
     },
     onSuccess: id => onFinish(id)
@@ -103,10 +99,14 @@ export function WorkspaceSetupStep({
     </>
   )
   const footer = !selection && (
-    <Button size="lg" variant="ghost" disabled={busy} onClick={() => startFromScratch.mutate()}>
-      {startFromScratch.isPending && <Spinner stroke={1.5} />}
-      {startFromScratch.isPending ? 'Creating workspace…' : 'Skip onboarding'}
-    </Button>
+    <SetupSkipButton disabled={busy} onClick={() => startFromScratch.mutate()}>
+      {startFromScratch.isPending ? (
+        <>
+          <Spinner stroke={1.5} />
+          Creating workspace…
+        </>
+      ) : undefined}
+    </SetupSkipButton>
   )
   if (!selection && (!discovery || error || busy))
     return (
@@ -160,7 +160,7 @@ function DiscoveryIntro({
   footer
 }: DiscoveryIntroProps) {
   return (
-    <OnboardingScreen className="max-w-sm" footer={footer}>
+    <SetupScreen className="max-w-sm" footer={footer}>
       <div className="flex flex-col items-center gap-2 text-center">
         <h1 className="text-xl font-medium">Choose a starting point</h1>
         <p className="text-sm text-muted-foreground">
@@ -179,7 +179,7 @@ function DiscoveryIntro({
         )}
         {feedback}
       </div>
-    </OnboardingScreen>
+    </SetupScreen>
   )
 }
 
@@ -214,7 +214,7 @@ export function IdeaOptions({
 }: IdeaOptionsProps) {
   usePreloadWorkspaceFonts()
   return (
-    <OnboardingScreen className="max-w-6xl" footer={footer}>
+    <SetupScreen className="max-w-6xl" footer={footer}>
       <div className="flex flex-col items-center gap-2 text-center">
         <h1 className="text-xl font-medium">Choose a starting point</h1>
         <p className="text-sm text-muted-foreground">
@@ -234,6 +234,6 @@ export function IdeaOptions({
         ))}
       </div>
       {feedback}
-    </OnboardingScreen>
+    </SetupScreen>
   )
 }

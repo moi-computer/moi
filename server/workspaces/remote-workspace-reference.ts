@@ -3,7 +3,7 @@ import {
   sameRemoteWorkspace,
   type RemoteWorkspaceTarget
 } from '@/lib/workspace-config'
-import type { HarnessType } from '@/lib/types'
+import type { HarnessType } from '@/lib/harnesses'
 import { provisionWorkspace } from './init'
 import { getLayoutPath, initializeRemoteWorkspaceConfig, loadWorkspaceFileConfig } from './layout'
 import { registerRemoteWorkspace } from './registry'

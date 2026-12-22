@@ -1,8 +1,7 @@
 import { lstat, mkdir, mkdtemp, readlink, realpath, rename, rm, symlink } from 'node:fs/promises'
 import { dirname, join, relative, resolve } from 'node:path'
 
-import { isAcpHarness } from '@/lib/harness-types'
-import type { HarnessType } from '@/lib/types'
+import { isAcpHarness, type HarnessType } from '@/lib/harnesses'
 
 import { installBundledSkill, installBundledSkills, matchesBundledSkill } from './template'
 import { skillsDirFor } from '../workspaces/init'

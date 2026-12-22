@@ -1,40 +1,16 @@
-import { labelFromSlug } from '@/lib/slug'
-import { stageTextAttachment } from '@/client/features/chat/composer/attachments/draft-attachments'
-import { useFloatingChatOpen } from './workspace-preferences'
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
-
 import { AnimatePresence } from 'motion/react'
-
 import { IconBrowserPlus, IconLayout2, IconSketching } from '@tabler/icons-react'
 
-import { DrawingLayer } from '@/client/features/drawings/drawing-layer'
-import { DrawingToolbar } from '@/client/features/drawings/drawing-toolbar'
-import { useChatAnnotation } from '@/client/features/drawings/use-chat-annotation'
-import { ChatPanel } from '@/client/features/chat/chat-panel'
-import { ChatPopup } from '@/client/features/chat/chat-popup'
-import { ThemePanel } from '@/client/features/workspace/theme-panel'
-import { Overview } from '@/client/features/overview/overview'
-import { DemoBanner } from '@/client/features/demo/demo-banner'
 import { useAppConfig } from '@/client/api/app-config'
-import { WorkspaceSharingMenu } from '@/client/features/collab'
 import { PanelHeader } from '@/client/components/shared/panel-header'
 import { toast } from '@/client/components/ui/toast'
 import {
   useAppletChatMessage,
   useAppletChatAttachment
 } from '@/client/features/chat/applet-chat-intents'
-import { useChat } from '@/client/features/chat/use-chat'
-import { usePinnedSession } from '@/client/features/chat/sessions/use-selected-session'
-import {
-  PendingViewScreen,
-  type PendingViewHandle
-} from '@/client/features/views/pending-view-screen'
-import { ViewManager } from '@/client/features/views/view-manager'
-import { getViewIcon, getViewLabel } from '@/client/features/views/view-presentation'
-import { useViewActions } from '@/client/features/views/use-view-actions'
-import { useViewDrafts } from '@/client/features/views/use-view-drafts'
-import { useWorkspaceComposerState } from '@/client/features/chat/composer/use-workspace-composer-state'
-import { resolveWorkspaceTheme } from '@/lib/themes'
+import { ChatPanel } from '@/client/features/chat/chat-panel'
+import { ChatPopup } from '@/client/features/chat/chat-popup'
 import {
   attachmentKey,
   liveStore,
@@ -42,26 +18,47 @@ import {
   isSessionRunning,
   useLive
 } from '@/client/features/chat/chat-store'
-import { useWorkspaceLayoutCtx } from '@/client/features/workspace/workspace-layout-context'
-import { WorkspaceMenu } from '@/client/features/workspace/workspace-menu'
-import { effectiveOpenTabs, tabAvailable } from '@/client/features/workspace/tab-resolution'
-import { useWorkspaceNavigation } from '@/client/features/workspace/use-workspace-navigation'
-import { useWorkspaceEvent } from '@/client/runtime/use-client-events'
+import { stageTextAttachment } from '@/client/features/chat/composer/attachments/draft-attachments'
+import { useWorkspaceComposerState } from '@/client/features/chat/composer/use-workspace-composer-state'
+import { usePinnedSession } from '@/client/features/chat/sessions/use-selected-session'
+import { useChat } from '@/client/features/chat/use-chat'
+import { WorkspaceSharingMenu } from '@/client/features/collab'
+import { DemoBanner } from '@/client/features/demo/demo-banner'
+import { DrawingLayer } from '@/client/features/drawings/drawing-layer'
+import { DrawingToolbar } from '@/client/features/drawings/drawing-toolbar'
+import { useChatAnnotation } from '@/client/features/drawings/use-chat-annotation'
+import type { WidgetsQuery } from '@/client/features/overview/api'
+import { Overview } from '@/client/features/overview/overview'
+import { useGridReconcile } from '@/client/features/overview/use-grid-reconcile'
 import {
-  type CreateWorkspaceTabItem,
-  type WorkspaceTabItem,
-  WorkspaceTabs
-} from '@/client/features/workspace/workspace-tabs'
+  PendingViewScreen,
+  type PendingViewHandle
+} from '@/client/features/views/pending-view-screen'
+import { useViewActions } from '@/client/features/views/use-view-actions'
+import { useViewDrafts } from '@/client/features/views/use-view-drafts'
+import { ViewManager } from '@/client/features/views/view-manager'
+import { getViewIcon, getViewLabel } from '@/client/features/views/view-presentation'
+import { useWorkspaceEvent } from '@/client/runtime/use-client-events'
 import { isDefaultWidget } from '@/lib/default-widgets'
 import { draftSessionId } from '@/lib/session-drafts'
-import type { WidgetsQuery } from '@/client/features/overview/api'
-import { useGridReconcile } from '@/client/features/overview/use-grid-reconcile'
+import { labelFromSlug } from '@/lib/slug'
+import { resolveWorkspaceTheme } from '@/lib/themes'
 import type { CompiledView, PendingView, ViewInfo, WorkspaceTabId } from '@/lib/types'
 import { viewIdFromTab, viewTabId } from '@/lib/workspace-tabs'
 
-import { WorkspaceFrame, useWorkspaceFrame } from './workspace-frame'
-import { WorkspacePane } from './workspace-pane'
+import { ConnectHarnessButton, ConnectHarnessDialog } from './setup/connect-harness-dialog'
+import { useWorkspaceHarnessSetup } from './setup/use-workspace-harness-setup'
+import { WorkspaceHarnessSetup } from './setup/workspace-harness-setup'
+import { effectiveOpenTabs, tabAvailable } from './tab-resolution'
+import { ThemePanel } from './theme-panel'
 import { UnavailablePage } from './unavailable-page'
+import { useWorkspaceNavigation } from './use-workspace-navigation'
+import { WorkspaceFrame, useWorkspaceFrame } from './workspace-frame'
+import { useWorkspaceLayoutCtx } from './workspace-layout-context'
+import { WorkspaceMenu } from './workspace-menu'
+import { WorkspacePane } from './workspace-pane'
+import { useFloatingChatOpen } from './workspace-preferences'
+import { type CreateWorkspaceTabItem, type WorkspaceTabItem, WorkspaceTabs } from './workspace-tabs'
 
 const newWidgetAttachment = {
   source: 'overview:new-widget',
@@ -77,6 +74,7 @@ const Scratchpad = lazy(() =>
 )
 
 type WorkspaceContentProps = {
+  needsHarnessSetup: boolean
   widgets: WidgetsQuery
   views: ViewInfo[]
 }
@@ -124,13 +122,26 @@ function tabItemFor(
     : null
 }
 
-export function WorkspaceContent({ widgets, views: allViews }: WorkspaceContentProps) {
+export function WorkspaceContent({
+  needsHarnessSetup,
+  widgets,
+  views: allViews
+}: WorkspaceContentProps) {
   const { demo, environment } = useAppConfig()
   const { layout, setLayout, workspaceId, name } = useWorkspaceLayoutCtx()
   useGridReconcile(workspaceId, widgets.hasData ? widgets.data : undefined, layout, setLayout)
   const theme = resolveWorkspaceTheme(layout.theme)
   const viewActions = useViewActions()
-  const frame = useWorkspaceFrame()
+  const hasAppletWidgets = widgets.data.some(widget => !isDefaultWidget(widget.id))
+  const isEmpty = widgets.hasData && !hasAppletWidgets && allViews.length === 0
+  const { setupStep, requireHarness, openSetup, closeSetup } = useWorkspaceHarnessSetup({
+    workspaceId,
+    needsHarnessSetup,
+    isEmpty
+  })
+  const showingHarnessSetup = setupStep === 'setup'
+  const chatEnabled = !needsHarnessSetup
+  const frame = useWorkspaceFrame(needsHarnessSetup)
   const { mode, canUseSplit, setMode } = frame
   const [widgetMode, setWidgetMode] = useState<WidgetMode>('idle')
   const [floatingChatOpen, setFloatingChatOpen] = useFloatingChatOpen()
@@ -145,8 +156,6 @@ export function WorkspaceContent({ widgets, views: allViews }: WorkspaceContentP
     pendingViews,
     onSave: (viewId, requirements) => viewActions.save(viewId, requirements)
   })
-
-  const hasAppletWidgets = widgets.data.some(widget => !isDefaultWidget(widget.id))
 
   const revealChat = useCallback(() => {
     setFloatingChatOpen(true)
@@ -165,6 +174,7 @@ export function WorkspaceContent({ widgets, views: allViews }: WorkspaceContentP
     onNavigationClick
   } = useWorkspaceNavigation({
     views: allViews,
+    requireHarness,
     onOpenChat: revealChat
   })
 
@@ -186,7 +196,7 @@ export function WorkspaceContent({ widgets, views: allViews }: WorkspaceContentP
     stop,
     selectSession,
     dismissError
-  } = useChat({ activeTab, appletParams })
+  } = useChat({ activeTab, appletParams }, chatEnabled)
   const { pinnedSessionId } = usePinnedSession()
   const { composerBanner, viewDraftComposerBanner, agentAvailability } = useWorkspaceComposerState(
     workspaceId,
@@ -239,28 +249,27 @@ export function WorkspaceContent({ widgets, views: allViews }: WorkspaceContentP
     sessionId: composerSessionId,
     activeTab,
     mode,
-    available: canAnnotate,
+    available: chatEnabled && canAnnotate,
     closePopup: () => setFloatingChatOpen(false),
     openPopup: () => setFloatingChatOpen(true)
   })
 
   useEffect(() => {
-    if (!activeDraftViewId) return
+    if (!chatEnabled || !activeDraftViewId) return
     if (mode === 'fullscreen') setFloatingChatOpen(true)
     // oxlint-disable-next-line react/set-state-in-effect -- Opening a draft view moves focus to the chat.
     setChatFocusRequest(request => request + 1)
-  }, [activeDraftViewId, mode, setFloatingChatOpen])
-
-  const openTab = navigateToTab
+  }, [chatEnabled, activeDraftViewId, mode, setFloatingChatOpen])
 
   const createView = () => {
+    if (!requireHarness()) return
     // A pending view has no chat until its first submission.
-    void viewActions.create().then(pendingView => openTab(viewTabId(pendingView.id)))
+    void viewActions.create().then(pendingView => navigateToTab(viewTabId(pendingView.id)))
   }
 
   useWorkspaceEvent(workspaceId, event => {
     if (event.type === 'view:deleted' && activeTab === viewTabId(event.name)) {
-      openTab('overview')
+      navigateToTab('overview')
     }
   })
 
@@ -321,14 +330,10 @@ export function WorkspaceContent({ widgets, views: allViews }: WorkspaceContentP
   }
 
   const openChat = () => {
-    if (mode === 'fullscreen') {
-      setFloatingChatOpen(true)
-      if (floatingChatOpen) {
-        setChatFocusRequest(request => request + 1)
-      }
-      return
-    }
-    setChatFocusRequest(request => request + 1)
+    if (!requireHarness()) return false
+    if (mode === 'fullscreen' && !floatingChatOpen) setFloatingChatOpen(true)
+    else setChatFocusRequest(request => request + 1)
+    return true
   }
 
   // Chat messages fired from applet UI. `openChat` is the reveal: on a view tab
@@ -337,59 +342,50 @@ export function WorkspaceContent({ widgets, views: allViews }: WorkspaceContentP
   useAppletChatMessage({ sessionId, send, revealChat: openChat, agentAvailability })
   useAppletChatAttachment(composerSessionId, openChat)
 
-  const onCreateView = createView
   const onCreateWidget = () => {
+    if (!openChat()) return
     selectSession(null)
     const targetSession = pinnedSessionId ?? draftSessionId('overview')
     const attachments = liveStore.getState().attachments[attachmentKey(workspaceId, targetSession)]
     if (!attachments?.some(item => item.source === newWidgetAttachment.source)) {
       stageTextAttachment({ workspaceId, sessionId: targetSession }, newWidgetAttachment)
     }
-    openChat()
   }
 
   function editWidget(id: string) {
+    if (!openChat()) return
     const label = labelFromSlug(id)
     stageTextAttachment(
       { workspaceId, sessionId: composerSessionId },
       { label, source: `widget:${id}`, text: `Selected Overview widget: widgets/${id}` }
     )
-    openChat()
   }
 
-  const createItems: CreateWorkspaceTabItem[] = [
-    ...(!openSet.has('scratchpad')
-      ? ([
-          {
-            key: 'scratchpad',
-            Icon: IconSketching,
-            label: 'Scratchpad',
-            onClick: () => openTab('scratchpad')
-          }
-        ] satisfies CreateWorkspaceTabItem[])
-      : []),
-    ...allViews
-      .map(view => ({ view, tab: viewTabId(view.id) }))
-      .filter(({ tab }) => !openSet.has(tab))
-      .map(
-        ({ view, tab }): CreateWorkspaceTabItem => ({
-          key: tab,
-          Icon: getViewIcon(view),
-          label: getViewLabel(view),
-          onClick: () => openTab(tab)
-        })
-      ),
-    ...(onCreateView
-      ? [
-          {
-            key: 'create-view',
-            Icon: IconBrowserPlus,
-            label: 'New view',
-            onClick: onCreateView
-          }
-        ]
-      : [])
-  ]
+  const createItems: CreateWorkspaceTabItem[] = []
+  if (!openSet.has('scratchpad')) {
+    createItems.push({
+      key: 'scratchpad',
+      Icon: IconSketching,
+      label: 'Scratchpad',
+      onClick: () => navigateToTab('scratchpad')
+    })
+  }
+  for (const view of allViews) {
+    const tab = viewTabId(view.id)
+    if (openSet.has(tab)) continue
+    createItems.push({
+      key: tab,
+      Icon: getViewIcon(view),
+      label: getViewLabel(view),
+      onClick: () => navigateToTab(tab)
+    })
+  }
+  createItems.push({
+    key: 'create-view',
+    Icon: IconBrowserPlus,
+    label: 'New view',
+    onClick: createView
+  })
 
   const removeViewDrawing = useCallback(() => {
     if (activeDraftView) {
@@ -433,7 +429,7 @@ export function WorkspaceContent({ widgets, views: allViews }: WorkspaceContentP
     setMode('fullscreen')
   }
 
-  const dockedChat = (
+  const dockedChat = chatEnabled && (
     <ChatPanel
       {...chatPanelProps}
       active={mode === 'split'}
@@ -454,7 +450,7 @@ export function WorkspaceContent({ widgets, views: allViews }: WorkspaceContentP
           className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background transition-colors duration-100 ease-out motion-reduce:transition-none"
         >
           {isUnavailable ? (
-            <UnavailablePage onOpenOverview={() => openTab('overview')} />
+            <UnavailablePage onOpenOverview={() => navigateToTab('overview')} />
           ) : activeTab === 'overview' ? (
             <Overview
               customizing={widgetMode === 'customizing'}
@@ -465,8 +461,8 @@ export function WorkspaceContent({ widgets, views: allViews }: WorkspaceContentP
               }
               widgets={widgets}
               views={allViews}
-              onOpenView={viewId => openTab(viewTabId(viewId))}
-              onCreateView={onCreateView}
+              onOpenView={viewId => navigateToTab(viewTabId(viewId))}
+              onCreateView={createView}
               onEditWidget={editWidget}
               onCreateWidget={onCreateWidget}
             />
@@ -495,13 +491,12 @@ export function WorkspaceContent({ widgets, views: allViews }: WorkspaceContentP
                   : undefined
               }
               chatDocked={mode === 'split'}
-              chatOpen={mode === 'split' || floatingChatOpen}
+              chatOpen={chatEnabled && (mode === 'split' || floatingChatOpen)}
               workspaceId={workspaceId}
               onEditingStart={() => {
                 if (mode === 'fullscreen') setFloatingChatOpen(false)
               }}
-              onContinueInChat={openChat}
-              onOpenChat={() => openChat()}
+              onOpenChat={openChat}
               onDiscard={() => discardPendingView(pendingView)}
             />
           ))}
@@ -538,7 +533,7 @@ export function WorkspaceContent({ widgets, views: allViews }: WorkspaceContentP
             tabs={tabItems}
             active={activeTab}
             createItems={createItems}
-            onSelect={openTab}
+            onSelect={navigateToTab}
             onClose={closeTab}
             onReorder={reorderTabs}
           />
@@ -551,10 +546,11 @@ export function WorkspaceContent({ widgets, views: allViews }: WorkspaceContentP
               workspaceName={name?.trim() || undefined}
               workspaceId={workspaceId}
               describeTab={tab => tabItemFor(tab, allViews, false, () => false)}
-              onOpenTab={openTab}
+              onOpenTab={navigateToTab}
             />
           )
         )}
+        {needsHarnessSetup && <ConnectHarnessButton onClick={requireHarness} />}
       </PanelHeader>
     </WorkspacePane>
   )
@@ -563,10 +559,15 @@ export function WorkspaceContent({ widgets, views: allViews }: WorkspaceContentP
     <WorkspaceFrame
       frame={frame}
       workspace={workspacePanel}
+      inert={showingHarnessSetup}
       chat={dockedChat}
       onClick={onNavigationClick}
     >
-      {mode === 'fullscreen' && (
+      {showingHarnessSetup && <WorkspaceHarnessSetup onClose={closeSetup} />}
+      {setupStep === 'prompt' && (
+        <ConnectHarnessDialog onClose={closeSetup} onContinue={openSetup} />
+      )}
+      {chatEnabled && mode === 'fullscreen' && (
         <ChatPopup
           agent={theme.agent}
           loading={hasRunningSession}

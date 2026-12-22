@@ -3,7 +3,7 @@ import { useEffect } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useLocation, useSearch } from 'wouter'
 import { SidebarLayout } from '../shell/sidebar-layout'
-import { openRemoteWorkspace } from '@/client/features/workspace/add/api'
+import { openRemoteWorkspace } from '@/client/features/workspace/api'
 import { WorkspaceOpenError } from '@/client/features/workspace/workspace-error-states'
 import {
   WorkspaceLoadingState,

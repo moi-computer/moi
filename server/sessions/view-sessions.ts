@@ -30,7 +30,7 @@ type BuildSendOptions = Pick<
   SendMessageInput,
   'attachments' | 'optimisticId' | 'model' | 'effort' | 'speedMode' | 'stream'
 >
-export type SubmitViewInput = BuildSendOptions & { requirements: string; sessionId?: string }
+type SubmitViewInput = BuildSendOptions & { requirements: string; sessionId?: string }
 
 async function attachSession(
   ws: WorkspaceEntry,
@@ -128,6 +128,7 @@ export async function createViewFromSession(
     }
   }
   if (!fromSessionId) throw new Error('Session id cannot be empty')
+  if (!ws.harness) throw new Error('Source chat not found')
   fromSessionId = resolveRenamedSession(ws.id, fromSessionId)
   const harness = harnessFor(ws)
   if (

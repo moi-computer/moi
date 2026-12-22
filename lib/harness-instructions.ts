@@ -1,4 +1,4 @@
-import type { AcpHarnessType, BuiltinHarnessType } from './types'
+import type { AcpHarnessType, BuiltinHarnessType } from './harnesses'
 
 type HarnessInstruction = {
   reason: string

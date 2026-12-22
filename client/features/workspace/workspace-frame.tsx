@@ -6,13 +6,13 @@ import type { LayoutMode } from '@/lib/types'
 import { useFitsSplitLayout } from './use-fits-split-layout'
 import { WorkspaceSplitLayout } from './workspace-split-layout'
 
-export function useWorkspaceFrame(expanded = false) {
+export function useWorkspaceFrame(forceFullscreen = false) {
   const { ref, fits, constraints } = useFitsSplitLayout<HTMLDivElement>()
   const [layout, setLayout] = useWorkspaceUi()
   const chatWidth = layout.dockedChatWidth
   const setChatWidth = (dockedChatWidth: number) => setLayout({ dockedChatWidth })
   const mode: LayoutMode =
-    !expanded && fits && layout.layoutMode === 'split' ? 'split' : 'fullscreen'
+    !forceFullscreen && fits && layout.layoutMode === 'split' ? 'split' : 'fullscreen'
   const setMode = (layoutMode: LayoutMode) => setLayout({ layoutMode })
 
   return {
@@ -29,21 +29,27 @@ export function useWorkspaceFrame(expanded = false) {
 type WorkspaceFrameProps = {
   frame: ReturnType<typeof useWorkspaceFrame>
   workspace: ReactNode
+  inert?: boolean
   chat?: ReactNode
   children?: ReactNode
   onClick?: MouseEventHandler<HTMLDivElement>
 }
 
-// Ready content uses the saved pane geometry and chat width. Loading and setup
-// render separately so unresolved readiness never mounts the split layout.
-export function WorkspaceFrame({ frame, workspace, chat, children, onClick }: WorkspaceFrameProps) {
+export function WorkspaceFrame({
+  frame,
+  workspace,
+  inert,
+  chat,
+  children,
+  onClick
+}: WorkspaceFrameProps) {
   const { ref, canUseSplit, constraints, mode, setMode, chatWidth, setChatWidth } = frame
   return (
     <div
       onClick={onClick}
       className="relative flex h-full min-h-0 flex-1 flex-col font-sans text-foreground"
     >
-      <div ref={ref} className="flex min-h-0 flex-1">
+      <div ref={ref} inert={inert} className="flex min-h-0 flex-1">
         {canUseSplit && constraints ? (
           <WorkspaceSplitLayout
             {...constraints}

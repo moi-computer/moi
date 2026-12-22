@@ -1,4 +1,5 @@
-import type { SpeedMode, Model, HarnessType } from '@/lib/types'
+import type { HarnessType } from '@/lib/harnesses'
+import type { SpeedMode, Model } from '@/lib/types'
 
 export const DEFAULT_EFFORT = 'high'
 

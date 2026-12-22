@@ -16,6 +16,7 @@ export async function archiveWorkspaceSession(ws: WorkspaceEntry, sessionId: str
 
 export async function archiveViewSessions(ws: WorkspaceEntry, viewId: string) {
   const tabId = viewTabId(viewId)
+  if (!ws.harness) return dropSessionTab(ws, tabId)
   for (const [sessionId, session] of Object.entries(await getSessionEntries(ws))) {
     if (session.tabId === tabId) await archiveWorkspaceSession(ws, sessionId)
   }

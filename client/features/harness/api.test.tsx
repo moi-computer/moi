@@ -16,7 +16,7 @@ import {
 } from '@/client/features/chat/connection/chat-connection'
 import { useWorkspaceHarness } from '@/client/features/workspace/api'
 import { workspaceKeys } from '@/client/api/workspace-keys'
-import type { HarnessType } from '@/lib/types'
+import type { HarnessType } from '@/lib/harnesses'
 import { useHarnessIconUrl, useHarnessStatus, useRetryHarnessStatus } from './api'
 
 let cleanup = async () => {}

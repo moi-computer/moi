@@ -1,15 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAppConfig } from '@/client/api/app-config'
-import {
-  installHarness,
-  startHarnessLogin,
-  submitHarnessLoginCode,
-  useHarnessStatus,
-  type LoginHarnessType
-} from './api'
+import type { LoginHarnessType } from '@/lib/harnesses'
+import { installHarness, startHarnessLogin, submitHarnessLoginCode, useHarnessStatus } from './api'
 
-export function useHarnessLogin(harness: LoginHarnessType, autoStart = false) {
+export function useHarnessLogin(harness: LoginHarnessType) {
   const { environment, demo } = useAppConfig()
   const auth = useHarnessStatus(harness)
   const queryClient = useQueryClient()
@@ -45,10 +40,10 @@ export function useHarnessLogin(harness: LoginHarnessType, autoStart = false) {
     availability?.status === 'unavailable' &&
     availability.code === 'not-installed'
   const checkError = auth.isError || availability?.status === 'unavailable'
-  // Settings already loaded the status. Decide once so a resumed attempt
+  // The caller already loaded the status. Decide once so a resumed attempt
   // disappearing never triggers a new login or leaves a spinner behind.
   const [startOnOpen] = useState(
-    () => autoStart && availability?.status === 'login-required' && !starting && !pending
+    () => availability?.status === 'login-required' && !starting && !pending
   )
   const started = useRef(false)
   const { mutate } = action
@@ -58,10 +53,7 @@ export function useHarnessLogin(harness: LoginHarnessType, autoStart = false) {
     mutate('start')
   }, [startOnOpen, mutate])
   const opening =
-    autoStart &&
-    !checkError &&
-    !pending &&
-    (starting || (startOnOpen && (action.isIdle || action.isPending)))
+    !checkError && !pending && (starting || (startOnOpen && (action.isIdle || action.isPending)))
   // The shared status can still contain a failure from a previous login.
   const failure =
     action.error?.message ??

@@ -1,15 +1,13 @@
-import type { AcpHarnessType, BuiltinHarnessType, HarnessType, LoginHarnessType } from './types'
+export const LOGIN_HARNESSES = ['claude-code', 'codex'] as const
+export type LoginHarnessType = (typeof LOGIN_HARNESSES)[number]
 
-export const LOGIN_HARNESSES = [
-  'claude-code',
-  'codex'
-] as const satisfies readonly LoginHarnessType[]
+export const HARNESS_ORDER = [...LOGIN_HARNESSES, 'openclaw', 'hermes'] as const
+export type BuiltinHarnessType = (typeof HARNESS_ORDER)[number]
 
-export const HARNESS_ORDER = [
-  ...LOGIN_HARNESSES,
-  'openclaw',
-  'hermes'
-] as const satisfies readonly BuiltinHarnessType[]
+// A user-configured ACP harness (`harnesses` in settings.json, edited with
+// `moi harnesses`), by its id. Driven by the generic ACP adapter.
+export type AcpHarnessType = `acp:${string}`
+export type HarnessType = BuiltinHarnessType | AcpHarnessType
 
 export function isLoginHarness(harness: unknown): harness is LoginHarnessType {
   return LOGIN_HARNESSES.some(id => id === harness)
@@ -33,11 +31,6 @@ export function isSwitchableHarness(
   harness: unknown
 ): harness is LoginHarnessType | AcpHarnessType {
   return isLoginHarness(harness) || isAcpHarness(harness)
-}
-
-// Initial registration of a shared workspace supports only these two harnesses.
-export function canAddSharedWorkspaceWith(harness: unknown): harness is 'claude-code' | 'codex' {
-  return harness === 'claude-code' || harness === 'codex'
 }
 
 export function acpHarness(agentId: string): AcpHarnessType {

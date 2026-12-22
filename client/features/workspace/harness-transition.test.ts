@@ -68,15 +68,19 @@ test('detects a missed event after the layout has already refreshed on reconnect
   expect(client.getQueryData<WorkspaceState>(workspaceKeys.state('one'))?.selected).toEqual({})
 })
 
-test('an implicit Claude layout switches and clears its old transcript and selection', async () => {
+test('first assignment refreshes the agent and keeps the existing selection', async () => {
   client.setQueryData(workspaceKeys.layout('one'), createDefaultWorkspaceLayout())
-  client.setQueryData(workspaceKeys.events('one', 'old'), ['transcript'])
-  client.setQueryData(workspaceKeys.harness('one'), { harness: 'claude-code' })
-  await receiveWorkspaceHarness(client, 'one', 'codex')
-  expect(client.getQueryData(workspaceKeys.layout('one'))).toMatchObject({ harness: 'codex' })
-  expect(client.getQueryData(workspaceKeys.harness('one'))).toBeUndefined()
-  expect(client.getQueryData(workspaceKeys.events('one', 'old'))).toBeUndefined()
-  expect(client.getQueryData<WorkspaceState>(workspaceKeys.state('one'))?.selected).toEqual({})
+  client.setQueryData(workspaceKeys.harness('one'), { models: [] })
+  client.setQueryData(workspaceKeys.mcp('one'), [])
+  client.setQueryData(workspaceKeys.sessions('one'), [])
+  await receiveWorkspaceHarness(client, 'one', 'claude-code')
+  expect(client.getQueryData(workspaceKeys.layout('one'))).toMatchObject({ harness: 'claude-code' })
+  expect(client.getQueryState(workspaceKeys.harness('one'))?.isInvalidated).toBe(true)
+  expect(client.getQueryState(workspaceKeys.mcp('one'))?.isInvalidated).toBe(true)
+  expect(client.getQueryState(workspaceKeys.sessions('one'))?.isInvalidated).toBe(true)
+  expect(client.getQueryData<WorkspaceState>(workspaceKeys.state('one'))?.selected).toEqual({
+    overview: 'old'
+  })
 })
 
 test('an absent layout is not treated as an implicit Claude workspace', async () => {

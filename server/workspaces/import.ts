@@ -1,6 +1,6 @@
 import { resolve } from 'node:path'
 
-import type { HarnessType } from '@/lib/types'
+import type { HarnessType } from '@/lib/harnesses'
 
 import { discoverHermesProfiles } from '../harness/hermes/discovery'
 import type { HermesProfile } from '../harness/hermes/discovery'

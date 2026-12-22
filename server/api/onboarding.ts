@@ -1,4 +1,4 @@
-import { LOGIN_HARNESSES } from '@/lib/harness-types'
+import { LOGIN_HARNESSES } from '@/lib/harnesses'
 import { Hono } from 'hono'
 import { z } from 'zod'
 import { getAppConfig } from '../app-config'

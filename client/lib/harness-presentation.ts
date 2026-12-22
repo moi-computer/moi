@@ -3,8 +3,14 @@ import claudeIcon from '@/client/assets/claude.svg'
 import hermesIcon from '@/client/assets/hermes.png'
 import openaiIcon from '@/client/assets/openai.svg'
 import openclawIcon from '@/client/assets/openclaw.svg'
-import { BUILTIN_HARNESS_LABEL, acpHarnessId, isAcpHarness } from '@/lib/harness-types'
-import type { BuiltinHarnessType, HarnessMetadata, HarnessType } from '@/lib/types'
+import {
+  BUILTIN_HARNESS_LABEL,
+  acpHarnessId,
+  isAcpHarness,
+  type BuiltinHarnessType,
+  type HarnessType
+} from '@/lib/harnesses'
+import type { HarnessMetadata } from '@/lib/types'
 
 export type HarnessPresentation = {
   harness: HarnessType

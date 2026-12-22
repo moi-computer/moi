@@ -28,7 +28,8 @@ import {
 } from '../../sessions/attachment-message'
 import { type MoiContext, appendMoiContext, renderMoiContext } from '@/lib/moi-context'
 import { type Part, applyEvent, emptyViewState } from '@/lib/format'
-import type { Model, SessionActivity, StreamEvent, ViewState, HarnessType } from '@/lib/types'
+import type { HarnessType } from '@/lib/harnesses'
+import type { Model, SessionActivity, StreamEvent, ViewState } from '@/lib/types'
 
 import {
   type AcpProviderId,

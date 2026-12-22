@@ -114,7 +114,8 @@ test('a resumed startup that disappears offers a manual retry', async () => {
     Response.json({ codex: starting ? { ...signedOut, login: { state: 'starting' } } : signedOut })
   )
   await ui.click('Set up ChatGPT')
-  expect(ui.document.querySelector('[role="dialog"] button')).toBeNull()
+  const buttons = ui.document.querySelectorAll('[role="dialog"] button')
+  expect([...buttons].map(button => button.textContent)).toEqual(['Skip for now'])
   starting = false
   await act(async () => ui.qc.invalidateQueries({ queryKey: ['harness-status'] }))
   await ui.settle()

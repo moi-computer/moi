@@ -33,7 +33,7 @@ beforeEach(async () => {
   await mkdir(join(owner, '.moi/views'), { recursive: true })
   await mkdir(join(visitor, '.moi'), { recursive: true })
   setRegistryPath(join(root, 'registry.json'))
-  ownerId = (await registerWorkspace(owner)).id
+  ownerId = (await registerWorkspace(owner, { harness: 'claude-code' })).id
   visitorId = (await registerWorkspace(visitor)).id
   base = `/api/workspaces/${ownerId}`
   await saveLayout(
@@ -467,8 +467,7 @@ test('remote registration reuses the existing reference and validates its input'
     { remote: null },
     { remote: {} },
     { remote, path: owner },
-    { remote, harness: 'openclaw' },
-    { remote, harness: 'unknown' }
+    { remote, harness: 'codex' }
   ]) {
     expect((await register(body)).status).toBe(400)
   }

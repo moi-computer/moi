@@ -4,7 +4,7 @@ import type {
   HarnessLoginState,
   WorkspaceHarness
 } from '@/lib/types'
-import type { LoginHarnessType } from '@/client/features/harness/api'
+import type { LoginHarnessType } from '@/lib/harnesses'
 
 export const PREVIEW_WORKSPACE_ID = 'setup-preview'
 export const MOCK_CODE_SIGN_IN_URL = 'https://example.invalid/moi-code-sign-in'

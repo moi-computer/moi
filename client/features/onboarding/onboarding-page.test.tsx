@@ -186,14 +186,16 @@ async function mount(
   }
 }
 
-test('agent selection and connection are required; building opens the workspace automatically', async () => {
+test('skip completes onboarding without creating a workspace or starting agent login', async () => {
+  const page = await mount()
+  await page.click('Skip for now')
+  expect(page.location.history?.at(-1)).toBe('/')
+  expect(page.calls).toEqual([{ path: '/api/settings', body: { showOnboarding: false } }])
+})
+
+test('building with the selected agent opens the workspace automatically', async () => {
   const page = await mount()
   expect(page.document.body.textContent).toContain('Choose your agent')
-  expect(
-    [...page.document.querySelectorAll('button')].some(
-      button => button.textContent === 'Skip onboarding'
-    )
-  ).toBe(false)
   expect(
     [...page.document.querySelectorAll('button')].some(button => button.textContent === 'Log in')
   ).toBe(false)
@@ -230,7 +232,7 @@ for (const [agent, type] of [
   test(`skip the onboarding creates an empty ${type} workspace and opens Overview`, async () => {
     const page = await mount()
     await page.click(agent!)
-    await page.click('Skip onboarding')
+    await page.click('Skip for now')
     expect(page.location.history?.at(-1)).toBe('/workspace/empty-workspace/overview')
     expect(page.calls).toEqual([
       { path: '/api/workspaces/create', body: { harness: type } },
@@ -254,7 +256,7 @@ test('skipping with existing workspaces completes onboarding and returns home', 
   })
   await page.click('ChatGPTOpenAI')
   await page.click('Find ideas')
-  await page.click('Skip onboarding')
+  await page.click('Skip for now')
   expect(page.location.history?.at(-1)).toBe('/')
   expect(page.calls.some(call => call.path === '/api/onboarding/cancel')).toBe(true)
   expect(page.calls.some(call => call.path === '/api/workspaces/create')).toBe(false)
@@ -272,32 +274,26 @@ test('a failed workspace lookup keeps onboarding open and can be retried', async
         : Response.json([{ id: 'existing-workspace' }])
   })
   await page.click('ChatGPTOpenAI')
-  await page.click('Skip onboarding')
+  await page.click('Skip for now')
   expect(page.document.querySelector('[role="alert"]')?.textContent).toBe(
     'Could not load workspaces'
   )
   expect(page.location.history?.at(-1)).toBe('/onboarding')
   expect(page.calls).toHaveLength(0)
-  await page.click('Skip onboarding')
+  await page.click('Skip for now')
   expect(page.location.history?.at(-1)).toBe('/')
   expect(page.calls).toEqual([{ path: '/api/settings', body: { showOnboarding: false } }])
 })
-test('choosing a signed-out agent starts login immediately without Skip or Switch', async () => {
+test('choosing a signed-out agent starts login immediately and still allows skipping', async () => {
   const page = await mount(true, false, false)
   await page.click('ClaudeAnthropic')
   expect(page.calls.map(call => call.path)).toEqual(['/api/harnesses/claude-code/auth/login'])
-  expect(
-    [...page.document.querySelectorAll('button')].some(
-      button => button.textContent === 'Skip onboarding'
-    )
-  ).toBe(false)
   expect(page.document.body.textContent).toContain('Set up Claude')
-  expect(
-    [...page.document.querySelectorAll('button')].some(
-      button => button.textContent === 'Switch agent'
-    )
-  ).toBe(false)
+  await page.click('Skip for now')
+  expect(page.location.history?.at(-1)).toBe('/')
+  expect(page.calls.at(-1)).toEqual({ path: '/api/settings', body: { showOnboarding: false } })
 })
+
 test('completed visits redirect home and local installs show onboarding', async () => {
   const page = await mount(false)
   expect(page.location.history?.at(-1)).toBe('/')
@@ -384,7 +380,7 @@ test('discovery shows reported progress and can be cancelled to skip the onboard
       button => button.textContent === 'Find ideas'
     )
   ).toBe(false)
-  await page.click('Skip onboarding')
+  await page.click('Skip for now')
   expect(page.calls.some(call => call.path === '/api/onboarding/cancel')).toBe(true)
   expect(page.location.history?.at(-1)).toBe('/workspace/empty-workspace/overview')
 })
@@ -395,7 +391,7 @@ test('starting from scratch blocks other actions until creation finishes', async
     create: () => pending.promise
   })
   await page.click('ChatGPTOpenAI')
-  await page.click('Skip onboarding')
+  await page.click('Skip for now')
   expect([...page.document.querySelectorAll('button')].every(button => button.disabled)).toBe(true)
   await page.click('Creating workspace…')
   expect(page.calls.filter(call => call.path === '/api/workspaces/create')).toHaveLength(1)
@@ -417,12 +413,12 @@ test('empty workspace creation failure keeps onboarding open and can be retried'
         : Response.json({ id: 'empty-workspace' })
   })
   await page.click('ClaudeAnthropic')
-  await page.click('Skip onboarding')
+  await page.click('Skip for now')
   expect(page.document.querySelector('[role="alert"]')?.textContent).toBe(
     'Could not create workspace'
   )
   expect(page.calls.some(call => call.path === '/api/settings')).toBe(false)
-  await page.click('Skip onboarding')
+  await page.click('Skip for now')
   expect(page.location.history?.at(-1)).toBe('/workspace/empty-workspace/overview')
 })
 
@@ -435,9 +431,9 @@ test('retrying onboarding completion reuses the empty workspace', async () => {
         : Response.json({ showOnboarding: false })
   })
   await page.click('ClaudeAnthropic')
-  await page.click('Skip onboarding')
+  await page.click('Skip for now')
   expect(page.document.querySelector('[role="alert"]')?.textContent).toBe('Could not save settings')
-  await page.click('Skip onboarding')
+  await page.click('Skip for now')
   expect(page.calls.filter(call => call.path === '/api/workspaces/create')).toHaveLength(1)
   expect(page.location.history?.at(-1)).toBe('/workspace/empty-workspace/overview')
 })
