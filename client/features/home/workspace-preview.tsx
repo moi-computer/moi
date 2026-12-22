@@ -17,13 +17,13 @@ type WorkspacePreviewProps = {
 const FOLDER = {
   width: 320,
   height: 180,
-  radius: 32,
-  topLeftRadius: 18,
+  radius: 18,
+  topLeftRadius: 14,
   bodyTop: 24,
   tabEnd: 124,
   shoulder: {
     width: 48,
-    roundness: 20
+    roundness: 18
   }
 } as const
 
@@ -203,7 +203,7 @@ export function WorkspacePreview({ workspaceId, preview, theme }: WorkspacePrevi
 
       <div
         className={cn(
-          'absolute inset-x-2 top-[40%] bottom-2 rounded-3xl bg-[color-mix(in_oklch,var(--accent),var(--foreground)_5%)]',
+          'absolute inset-x-2 top-[40%] bottom-2 rounded-lg bg-[color-mix(in_oklch,var(--accent),var(--foreground)_5%)]',
           'mask-[linear-gradient(to_bottom,rgba(0,0,0,0.9)_0%,black_50%)] backdrop-blur-lg',
           'inset-shadow-[0_0_12px_color-mix(in_oklab,var(--background)_20%,transparent)]'
         )}
