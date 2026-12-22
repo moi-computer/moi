@@ -1,17 +1,18 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { useMutation } from '@tanstack/react-query'
 import { IconSearch } from '@tabler/icons-react'
 import { Button } from '@/client/components/ui/button'
 import { Spinner } from '@/client/components/ui/spinner'
-import { requestJson } from '@/client/api/http'
 import type { LoginHarnessType } from '@/lib/harnesses'
-import type { WorkspaceEntry } from '@/lib/types'
 import type { IdeaDiscovery, OnboardingIdea } from '@/lib/onboarding'
-import { useCreateWorkspace } from '@/client/features/workspace/api'
 import { usePreloadWorkspaceFonts } from '@/client/runtime/workspace-theme'
-import { SetupScreen, SetupSkipButton } from '@/client/components/shared/setup-screen'
+import {
+  SetupError,
+  SetupHeader,
+  SetupScreen,
+  SetupSkipButton
+} from '@/client/components/shared/setup-screen'
 import { OnboardingIdeaDisk } from './onboarding-idea-disk'
-import { cancelDiscovery, useOnboardingJob } from './api'
+import { cancelDiscovery, useOnboardingJob, useStartFromScratch } from './api'
 
 type WorkspaceSetupProps = {
   harness: LoginHarnessType
@@ -42,30 +43,11 @@ export function WorkspaceSetup({ harness, onFinish, finishing, finishError }: Wo
     openedWorkspace.current = workspaceId
     onFinish(workspaceId)
   }, [workspaceId, onFinish])
-  const createWorkspace = useCreateWorkspace()
-  const emptyWorkspaceId = createWorkspace.data?.id
-  const startFromScratch = useMutation({
-    mutationFn: async () => {
-      if (emptyWorkspaceId) return emptyWorkspaceId
-      if (discovery) {
-        await cancelDiscovery(discovery.runId)
-        setDiscovery(undefined)
-      }
-      const workspaces = await requestJson<WorkspaceEntry[]>('/api/workspaces')
-      if (workspaces.length > 0) return
-      const entry = await createWorkspace.mutateAsync({ harness })
-      return entry.id
-    },
-    onSuccess: id => onFinish(id)
+  const startFromScratch = useStartFromScratch(onFinish, async () => {
+    if (!discovery) return
+    await cancelDiscovery(discovery.runId)
+    setDiscovery(undefined)
   })
-  const discoveryError = ideas.error?.message ?? ideas.data?.error
-  const error =
-    startFromScratch.error?.message ??
-    build.error?.message ??
-    build.data?.error ??
-    (discoveryError
-      ? 'We couldn’t find ideas this time. Try again, or start on your own.'
-      : undefined)
   function findIdeas() {
     startFromScratch.reset()
     setDiscovery({ harness, runId: crypto.randomUUID() })
@@ -73,33 +55,14 @@ export function WorkspaceSetup({ harness, onFinish, finishing, finishError }: Wo
   function select(ideaId: string) {
     setSelection(current => current ?? { ideaId, operationId: crypto.randomUUID() })
   }
+  function retryCreation() {
+    if (workspaceId) onFinish(workspaceId)
+    else if (retry) void build.refetch()
+    else setRetry(true)
+  }
   const busy = finishing || startFromScratch.isPending
-  const feedback = (
-    <>
-      {(error || finishError) && (
-        <p role="alert" className="text-center text-sm text-destructive">
-          {error || finishError}
-        </p>
-      )}
-      {selection && (error || finishError) && (
-        <Button
-          size="lg"
-          className="self-center"
-          variant="secondary"
-          disabled={busy || build.isFetching}
-          onClick={() => {
-            if (workspaceId) onFinish(workspaceId)
-            else if (retry) void build.refetch()
-            else setRetry(true)
-          }}
-        >
-          Try again
-        </Button>
-      )}
-    </>
-  )
   const footer = !selection && (
-    <SetupSkipButton disabled={busy} onClick={() => startFromScratch.mutate()}>
+    <SetupSkipButton disabled={busy} onClick={() => startFromScratch.mutate(harness)}>
       {startFromScratch.isPending ? (
         <>
           <Spinner stroke={1.5} />
@@ -108,76 +71,50 @@ export function WorkspaceSetup({ harness, onFinish, finishing, finishError }: Wo
       ) : undefined}
     </SetupSkipButton>
   )
-  if (!selection && (!discovery || error || busy))
-    return (
-      <DiscoveryIntro
-        disabled={busy || !!emptyWorkspaceId}
-        failed={!!discoveryError}
-        onFindIdeas={findIdeas}
-        feedback={feedback}
-        footer={footer}
-      />
-    )
-  if (ideas.data?.status === 'done')
+  const discovering = discovery && !busy && !startFromScratch.isError
+  if (ideas.data?.status === 'done' && (selection || discovering)) {
+    const error = build.error?.message ?? build.data?.error ?? finishError
     return (
       <IdeaOptions
         ideas={ideas.data.ideas ?? []}
         selectedIdeaId={selection?.ideaId}
         onSelect={select}
-        feedback={feedback}
+        feedback={
+          error && (
+            <SetupError onRetry={retryCreation} retrying={busy || build.isFetching}>
+              {error}
+            </SetupError>
+          )
+        }
         footer={footer}
       />
     )
-  return (
-    <DiscoveryIntro
-      loading
-      progressMessage={ideas.data?.progress?.message}
-      disabled={busy}
-      failed={false}
-      onFindIdeas={findIdeas}
-      feedback={feedback}
-      footer={footer}
-    />
-  )
-}
+  }
 
-type DiscoveryIntroProps = {
-  loading?: boolean
-  progressMessage?: string
-  disabled: boolean
-  failed: boolean
-  onFindIdeas: () => void
-  feedback: ReactNode
-  footer: ReactNode
-}
-function DiscoveryIntro({
-  loading = false,
-  progressMessage,
-  disabled,
-  failed,
-  onFindIdeas,
-  feedback,
-  footer
-}: DiscoveryIntroProps) {
+  const error = startFromScratch.error?.message ?? finishError
+  const discoveryFailed = discovering && (ideas.error || ideas.data?.error)
   return (
     <SetupScreen className="max-w-sm" footer={footer}>
-      <div className="flex flex-col items-center gap-2 text-center">
-        <h1 className="text-xl font-medium">Choose a starting point</h1>
+      <SetupHeader title="Choose a starting point">
         <p className="text-sm text-muted-foreground">
           Moi can look through your recent conversations, emails, and connected apps to suggest
           ideas for you to build
         </p>
-      </div>
+      </SetupHeader>
       <div className="flex flex-col items-center gap-3">
-        {loading ? (
-          <DiscoveryProgress message={progressMessage} />
+        {discoveryFailed ? (
+          <SetupError onRetry={findIdeas} retrying={busy}>
+            We couldn’t find ideas this time. Try again, or start on your own.
+          </SetupError>
+        ) : discovering ? (
+          <DiscoveryProgress message={ideas.data?.progress?.message} />
         ) : (
-          <Button size="lg" disabled={disabled} onClick={onFindIdeas}>
+          <Button size="lg" disabled={busy || !!startFromScratch.data} onClick={findIdeas}>
             <IconSearch stroke={1.5} aria-hidden="true" />
-            {failed ? 'Try again' : 'Find ideas'}
+            Find ideas
           </Button>
         )}
-        {feedback}
+        {error && <SetupError>{error}</SetupError>}
       </div>
     </SetupScreen>
   )
@@ -215,12 +152,11 @@ export function IdeaOptions({
   usePreloadWorkspaceFonts()
   return (
     <SetupScreen className="max-w-6xl" footer={footer}>
-      <div className="flex flex-col items-center gap-2 text-center">
-        <h1 className="text-xl font-medium">Choose a starting point</h1>
+      <SetupHeader title="Choose a starting point">
         <p className="text-sm text-muted-foreground">
           Pick an idea to build, you can change and add things as you go
         </p>
-      </div>
+      </SetupHeader>
       <div className="grid justify-items-stretch gap-10 px-3 pt-4 pb-8 lg:grid-cols-3 lg:gap-8">
         {ideas.map(idea => (
           <OnboardingIdeaDisk

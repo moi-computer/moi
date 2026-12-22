@@ -69,15 +69,15 @@ test('concurrent opens provision once and later opens leave the reference and sk
   expect(await listWorkspaces()).toHaveLength(2)
 })
 test('a remote workspace keeps the visitor’s ready agent in the local registry', async () => {
-  const choose = spyOn(harness, 'chooseWorkspaceHarness').mockResolvedValue('codex')
+  const choose = spyOn(harness, 'chooseWorkspaceHarness').mockResolvedValue('acp:demo')
   const entry = await syncRemoteWorkspaces(target)
-  expect(entry?.harness).toBe('codex')
+  expect(entry?.harness).toBe('acp:demo')
   expect(await Bun.file(join(entry!.path, '.moi/.workspace.json')).json()).toEqual({
     version: 2,
     remote: target
   })
   choose.mockResolvedValue('claude-code')
-  expect((await syncRemoteWorkspaces(target))?.harness).toBe('codex')
+  expect((await syncRemoteWorkspaces(target))?.harness).toBe('acp:demo')
 })
 
 test('manual references are reused and malformed addresses create nothing', async () => {

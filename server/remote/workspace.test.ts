@@ -1,12 +1,18 @@
-import { test, expect, spyOn } from 'bun:test'
+import { afterEach, beforeEach, test, expect, mock, spyOn } from 'bun:test'
 import { mkdtemp, rm, mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import * as config from '../app-config'
+import * as harness from '../workspaces/harness'
 import { DEFAULT_WORKSPACE_STATE_ROOT, setWorkspaceStateRoot } from '../workspace-state'
 import * as client from './client'
 import { initializeRemoteWorkspace, currentRemoteWorkspace } from './workspace'
 import { setRegistryPath, DEFAULT_REGISTRY_PATH, listWorkspaces } from '../workspaces/registry'
+
+beforeEach(() => {
+  spyOn(harness, 'chooseWorkspaceHarness').mockResolvedValue('codex')
+})
+afterEach(() => mock.restore())
 
 test('remote initialization is repeatable and preserves workspace files', async () => {
   const root = await mkdtemp(join(tmpdir(), 'moi-link-')),
@@ -40,7 +46,7 @@ test('remote initialization is repeatable and preserves workspace files', async 
     })
     expect(await Bun.file(join(folder, 'notes.txt')).text()).toBe('keep me')
     await initializeRemoteWorkspace(folder, { user_id: 'owner', workspace_id: 'board' })
-    expect((await listWorkspaces()).map(workspace => workspace.path)).toEqual([folder])
+    expect(await listWorkspaces()).toMatchObject([{ path: folder, harness: 'codex' }])
     await expect(
       initializeRemoteWorkspace(join(root, 'other'), { user_id: 'stranger', workspace_id: 'board' })
     ).rejects.toThrow('not shared')

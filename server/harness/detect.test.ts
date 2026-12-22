@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 
-import { type DetectionSources, agentBindingFor, detectHarness } from './detect'
+import { type DetectionSources, agentBindingFor, detectWorkspaceOwner } from './detect'
 
 const WS = '/tmp/ws'
 
@@ -9,9 +9,6 @@ function sources(over: Partial<DetectionSources> = {}): Partial<DetectionSources
   return {
     hermesProfiles: async () => [],
     openclawAgents: async () => [],
-    codexWorkspaces: async () => [],
-    claudeCodeWorkspaces: async () => [],
-    hasClaudeConfigDir: () => false,
     ...over
   }
 }
@@ -25,85 +22,56 @@ const profile = (path: string) => ({
 
 const agent = (path: string) => ({ path, agentId: 'ada', name: 'Ada', isDefault: false })
 
-describe('detectHarness', () => {
+describe('detectWorkspaceOwner', () => {
   test('returns null when nothing matches', async () => {
-    expect(await detectHarness(WS, sources())).toBeNull()
+    expect(await detectWorkspaceOwner(WS, sources())).toBeNull()
   })
 
   test('Hermes profile wins over every other signal', async () => {
-    const found = await detectHarness(
+    const found = await detectWorkspaceOwner(
       WS,
       sources({
         hermesProfiles: async () => [profile(WS)],
-        openclawAgents: async () => [agent(WS)],
-        codexWorkspaces: async () => [WS],
-        claudeCodeWorkspaces: async () => [WS]
+        openclawAgents: async () => [agent(WS)]
       })
     )
     expect(found?.harness).toBe('hermes')
     expect(found?.agent).toEqual({ agentId: 'default', isDefault: true })
   })
 
-  test('OpenClaw agent wins over history-based signals', async () => {
-    const found = await detectHarness(
+  test('detects the owning OpenClaw agent', async () => {
+    const found = await detectWorkspaceOwner(
       WS,
       sources({
-        openclawAgents: async () => [agent(WS)],
-        codexWorkspaces: async () => [WS],
-        claudeCodeWorkspaces: async () => [WS]
+        openclawAgents: async () => [agent(WS)]
       })
     )
     expect(found?.harness).toBe('openclaw')
     expect(found?.agent).toEqual({ agentId: 'ada', name: 'Ada', isDefault: false })
   })
 
-  test('Codex history wins over Claude Code history', async () => {
-    const found = await detectHarness(
-      WS,
-      sources({ codexWorkspaces: async () => [WS], claudeCodeWorkspaces: async () => [WS] })
-    )
-    expect(found?.harness).toBe('codex')
-    expect(found?.agent).toBeUndefined()
-  })
-
-  test('falls back to Claude Code history, then a .claude/ directory', async () => {
-    const byHistory = await detectHarness(WS, sources({ claudeCodeWorkspaces: async () => [WS] }))
-    expect(byHistory?.harness).toBe('claude-code')
-
-    const byConfigDir = await detectHarness(WS, sources({ hasClaudeConfigDir: () => true }))
-    expect(byConfigDir?.harness).toBe('claude-code')
-  })
-
   test('a different path is not a match', async () => {
-    const found = await detectHarness(
+    const found = await detectWorkspaceOwner(
       WS,
       sources({
         hermesProfiles: async () => [profile('/tmp/other')],
-        openclawAgents: async () => [agent('/tmp/other')],
-        codexWorkspaces: async () => ['/tmp/other']
+        openclawAgents: async () => [agent('/tmp/other')]
       })
     )
     expect(found).toBeNull()
   })
 
-  test('relative and unnormalized paths resolve before matching', async () => {
-    const found = await detectHarness('/tmp/ws/.', sources({ codexWorkspaces: async () => [WS] }))
-    expect(found?.harness).toBe('codex')
-  })
-
-  // The OpenClaw gateway being down (or the SDK throwing) must not abort
-  // detection — it is a miss, and the next candidate still gets a turn.
-  test('a throwing source falls through instead of failing', async () => {
-    const found = await detectHarness(
-      WS,
+  test('a failed profile lookup still checks OpenClaw at the normalized path', async () => {
+    const found = await detectWorkspaceOwner(
+      '/tmp/ws/.',
       sources({
-        openclawAgents: async () => {
-          throw new Error('gateway unreachable')
+        hermesProfiles: async () => {
+          throw new Error('unreachable')
         },
-        codexWorkspaces: async () => [WS]
+        openclawAgents: async () => [agent(WS)]
       })
     )
-    expect(found?.harness).toBe('codex')
+    expect(found?.harness).toBe('openclaw')
   })
 })
 

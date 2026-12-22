@@ -1,9 +1,45 @@
-import { expect } from '@uiverify/bun'
+import { expect, takeSnapshot } from '@uiverify/bun'
 import type { StartupResponse, HarnessStatuses } from '@/lib/types'
 import type { Identity } from '@/client/features/identity/types'
 import { suite } from './fixtures'
 
 const { test } = suite(import.meta.path)
+
+test('setup preview switches from cloud to a mock local installation', async page => {
+  await page.goto('/#workspace-setup')
+  await page.getByRole('tab', { name: 'Cloud' }).click()
+  await expect(page.getByRole('button', { name: /Gemini CLI/ })).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'Choose your agent' })).toBeVisible()
+  await page.getByRole('button', { name: 'Install', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Install Claude' })).toBeVisible()
+  await page.getByRole('tab', { name: 'ChatGPT' }).click()
+  const install = page.getByRole('button', { name: 'Install ChatGPT' })
+  await expect(install).toBeVisible()
+  await takeSnapshot('local install')
+  await install.click()
+  await expect(page.getByRole('button', { name: 'Installing…' })).toBeDisabled()
+  await expect(page.getByRole('link', { name: 'Open ChatGPT' })).toBeVisible()
+})
+
+test('setup preview shows the unavailable agent message', async page => {
+  await page.goto('/?scenario=unavailable#workspace-setup')
+  await expect(page.getByRole('heading', { name: 'Your agent is unavailable' })).toBeVisible()
+  await expect(page.getByText('Couldn’t reach the agent on this device')).toBeVisible()
+})
+
+test('setup preview shows the missing folder recovery action', async page => {
+  await page.goto('/?scenario=missing-folder#workspace-setup')
+  await expect(page.getByRole('heading', { name: 'The workspace folder is missing' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Delete workspace' })).toBeVisible()
+})
+
+test('setup preview lets you retry a login failure', async page => {
+  await page.goto('/?scenario=login-error#workspace-setup')
+  await expect(page.getByText('Sign-in failed or expired')).toBeVisible()
+  await takeSnapshot('login error')
+  await page.getByRole('button', { name: 'Try again' }).click()
+  await expect(page.getByRole('link', { name: 'Open Claude' })).toBeVisible()
+})
 
 for (const type of ['claude-code', 'codex'] as const) {
   const name = type === 'claude-code' ? 'Claude' : 'ChatGPT'

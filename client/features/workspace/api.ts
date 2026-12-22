@@ -72,7 +72,6 @@ export function useImportWorkspace() {
 
 type ImportWorkspaceInput = {
   path: string
-  detectedHarness?: HarnessType
   harness?: HarnessType
 }
 

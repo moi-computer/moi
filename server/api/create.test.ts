@@ -8,6 +8,8 @@ import { DEFAULT_REGISTRY_PATH, setRegistryPath } from '../workspaces/registry'
 import { afterEach, beforeEach, expect, spyOn, test } from 'bun:test'
 
 import { api } from './index'
+import { DATA_DIR } from '../data-dir'
+import { setAppSettingsDir, setDefaultHarness } from '../app-settings'
 import { harnessStore } from '../harness/auth'
 import { claudeCodeHarness } from '../harness/claude-code'
 import { codexHarness } from '../harness/codex'
@@ -86,12 +88,12 @@ test('creation checks installation without requiring login', async () => {
 
 test('creation uses a unique slug for the ID and folder while preserving the display name', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'moi-empty-workspace-'))
+  setAppSettingsDir(directory)
   setRegistryPath(join(directory, 'registry.json'))
   const root = spyOn(appConfig, 'createdWorkspacesRoot').mockReturnValue(directory)
-  const readiness = spyOn(harnessStore, 'getAvailability').mockResolvedValue({
-    status: 'login-required',
-    reason: 'Signed out'
-  })
+  const signedOut = { status: 'login-required', reason: 'Signed out' } as const
+  const claude = spyOn(claudeCodeHarness, 'authStatus').mockResolvedValue(signedOut)
+  const codex = spyOn(codexHarness, 'authStatus').mockResolvedValue(signedOut)
   const provision = spyOn(init, 'provisionWorkspace').mockImplementation(async path => {
     await mkdir(path, { recursive: true })
     return { skillsDir: path, scaffold: 'exists' }
@@ -119,8 +121,16 @@ test('creation uses a unique slug for the ID and folder while preserving the dis
       expect(workspace.harness).toBe(harness)
       expect(provision).toHaveBeenCalledWith(join(directory, name!), harness)
     }
+    setDefaultHarness('codex')
+    codex.mockResolvedValue({ status: 'available' })
+    const created = await createWorkspace(undefined)
+    expect((await created.json()).harness).toBe('codex')
   } finally {
-    readiness.mockRestore()
+    setAppSettingsDir(DATA_DIR)
+    claude.mockRestore()
+    codex.mockRestore()
+    harnessStore.invalidate('claude-code')
+    harnessStore.invalidate('codex')
     provision.mockRestore()
     root.mockRestore()
     setRegistryPath(DEFAULT_REGISTRY_PATH)

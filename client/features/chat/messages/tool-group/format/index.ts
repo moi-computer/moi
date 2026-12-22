@@ -21,10 +21,8 @@ const FORMATTERS: Record<NonNullable<ToolCall['provider']>, ToolFormatter> = {
   acp: acpFormatter
 }
 
-// Calls persisted before the provider field existed carry none — they came
-// from Claude Code, which is also the default vocabulary.
 function formatterFor(call: ToolCall): ToolFormatter {
-  return FORMATTERS[call.provider ?? 'claude-code']
+  return call.provider ? FORMATTERS[call.provider] : acpFormatter
 }
 
 export function getToolDisplayName(call: ToolCall): string {

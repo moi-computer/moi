@@ -205,7 +205,7 @@ export function HarnessDebugPage() {
   const localSeq = useRef(0)
   const sessionRef = useLatestRef(sessionId)
 
-  // Every workspace is drivable — the panes adapt to its harness type.
+  // The panes adapt to the selected workspace’s harness.
   useEffect(() => {
     fetch('/api/workspaces')
       .then(r => r.json())
@@ -231,7 +231,7 @@ export function HarnessDebugPage() {
     [setSearchParams]
   )
 
-  const harness = workspaces.find(w => w.id === workspaceId)?.harness ?? 'claude-code'
+  const harness = workspaces.find(w => w.id === workspaceId)?.harness
 
   // Model list for the selected workspace.
   useEffect(() => {
@@ -390,7 +390,7 @@ export function HarnessDebugPage() {
           {workspaces.length === 0 && <option value="">no workspaces</option>}
           {workspaces.map(w => (
             <option key={w.id} value={w.id}>
-              {`${w.name ?? w.displayPath ?? w.path} · ${w.harness ?? 'claude-code'}`}
+              {`${w.name ?? w.displayPath ?? w.path} · ${w.harness ?? 'No agent'}`}
             </option>
           ))}
         </select>
@@ -480,7 +480,9 @@ export function HarnessDebugPage() {
                 ? 'raw JSON-RPC, both directions'
                 : harness === 'openclaw'
                   ? 'no wire tap for OpenClaw yet'
-                  : 'raw Agent SDK messages + enqueued inputs'
+                  : harness === 'claude-code'
+                    ? 'raw Agent SDK messages + enqueued inputs'
+                    : 'Agent messages'
             }
             controls={
               <input

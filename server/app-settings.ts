@@ -1,15 +1,16 @@
 import Conf from 'conf'
 import { join } from 'node:path'
 
+import type { HarnessType } from '@/lib/harnesses'
 import type { AppSettings } from '@/lib/types'
+import { publishEvent } from './events'
 
 import { DATA_DIR } from './data-dir'
 
 // App-wide user settings, stored as `settings.json` in Moi's data dir next to
 // the workspace registry. Backed by `conf`: atomic writes, per-key JSON-schema
 // validation, and migrations when the settings shape evolves. Adding a key
-// means extending `AppSettings` (lib/types.ts) and the schema here — with a
-// default, so GET /api/settings always returns a complete object. Include
+// means extending `AppSettings` (lib/types.ts) and the schema here. Include
 // public fields in `getAppSettings` and editable ones in `API_UPDATABLE`.
 
 export type AppSettingsPatch = Partial<AppSettings>
@@ -18,6 +19,7 @@ export type AppSettingsPatch = Partial<AppSettings>
 // here — `saveAppSettings` validates the merged store against the conf schema
 // before anything is written, so a bad value throws with nothing persisted.
 const API_UPDATABLE = [
+  'defaultHarness',
   'autoUpdateSkills',
   'showOnboarding'
 ] as const satisfies readonly (keyof AppSettings)[]
@@ -53,6 +55,7 @@ function store(): Conf<StoredSettings> {
     cwd: _dir,
     configName: 'settings',
     schema: {
+      defaultHarness: { type: 'string' },
       autoUpdateSkills: { type: 'boolean', default: false },
       showOnboarding: { type: 'boolean', default: true },
       // Entries are checked one by one when read, so a bad entry does not
@@ -65,8 +68,8 @@ function store(): Conf<StoredSettings> {
 
 export function getAppSettings(): AppSettings {
   // Expose only app settings, even if other private keys are added to the file.
-  const { autoUpdateSkills, showOnboarding } = store().store
-  return { autoUpdateSkills, showOnboarding }
+  const { autoUpdateSkills, showOnboarding, defaultHarness } = store().store
+  return { autoUpdateSkills, showOnboarding, defaultHarness }
 }
 
 // Conf's own path, without opening the store: opening reads the file, which
@@ -94,5 +97,19 @@ export function updateAcpHarnessList(update: (harnesses: unknown[]) => unknown[]
 export function saveAppSettings(patch: AppSettingsPatch): AppSettings {
   const settings = store()
   if (Object.keys(patch).length > 0) settings.set(patch)
-  return getAppSettings()
+  return publishAppSettings()
+}
+
+export function setDefaultHarness(harness: HarnessType | undefined) {
+  const settings = store()
+  if (settings.get('defaultHarness') === harness) return
+  if (harness) settings.set('defaultHarness', harness)
+  else settings.delete('defaultHarness')
+  publishAppSettings()
+}
+
+function publishAppSettings() {
+  const settings = getAppSettings()
+  publishEvent({ type: 'app-settings:changed', settings })
+  return settings
 }

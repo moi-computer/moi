@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider, notifyManager } from '@tanstack/react
 import { Router } from 'wouter'
 import { memoryLocation } from 'wouter/memory-location'
 import * as config from '@/client/api/app-config'
+import type { HarnessAvailability } from '@/lib/types'
 import { OnboardingPage } from './onboarding-page'
 
 let cleanup = async () => {}
@@ -83,7 +84,12 @@ async function mount(
                   : { status: connected ? 'available' : 'login-required' }
             })
           const status = await response.json()
-          return Response.json({ 'claude-code': status, codex: status })
+          return Response.json({
+            'claude-code': status,
+            codex: status,
+            'acp:demo': { name: 'Demo', availability: { status: 'available' } },
+            'acp:missing': { name: 'Missing', availability: { status: 'unavailable' } }
+          })
         }
         if (path === '/api/onboarding/discover' && discoveryResponse) return discoveryResponse()
         if (path === '/api/onboarding/discover')
@@ -193,9 +199,30 @@ test('skip completes onboarding without creating a workspace or starting agent l
   expect(page.calls).toEqual([{ path: '/api/settings', body: { showOnboarding: false } }])
 })
 
+test('a ready local ACP agent starts the first workspace without login or idea discovery', async () => {
+  const page = await mount(true, true)
+  expect(page.document.body.textContent).not.toContain('Missing')
+  await page.click('DemoACP agent')
+  expect(page.calls).toEqual([
+    { path: '/api/workspaces/create', body: { harness: 'acp:demo' } },
+    { path: '/api/settings', body: { showOnboarding: false } }
+  ])
+  expect(page.location.history?.at(-1)).toBe('/workspace/empty-workspace/overview')
+})
+
+test('choosing a local ACP agent opens Home when workspaces already exist', async () => {
+  const page = await mount(true, true, true, false, undefined, undefined, {
+    workspaces: () => Response.json([{ id: 'existing' }])
+  })
+  await page.click('DemoACP agent')
+  expect(page.calls).toEqual([{ path: '/api/settings', body: { showOnboarding: false } }])
+  expect(page.location.history?.at(-1)).toBe('/')
+})
+
 test('building with the selected agent opens the workspace automatically', async () => {
   const page = await mount()
   expect(page.document.body.textContent).toContain('Choose your agent')
+  expect(page.document.body.textContent).not.toContain('Demo')
   expect(
     [...page.document.querySelectorAll('button')].some(button => button.textContent === 'Log in')
   ).toBe(false)
@@ -480,6 +507,29 @@ test('a missing local agent installs and starts login with one click', async () 
   expect(page.document.body.textContent).toContain('Open ChatGPT')
   expect(page.calls.filter(call => call.path.endsWith('/auth/login'))).toHaveLength(1)
   expect(page.calls.filter(call => call.path.endsWith('/auth/install'))).toHaveLength(1)
+})
+
+test('after installation, login waits for a successful status check', async () => {
+  let availability: HarnessAvailability = {
+    status: 'unavailable',
+    code: 'not-installed',
+    reason: 'Missing'
+  }
+  const page = await mount(true, true, false, false, undefined, undefined, {
+    install: async () => {
+      availability = { status: 'unavailable', reason: 'Offline' }
+      return Response.json({ ok: true })
+    },
+    auth: () => Response.json({ availability })
+  })
+  await page.click('ChatGPTOpenAI')
+  await page.click('Install ChatGPT')
+  expect(page.document.body.textContent).toContain('Couldn’t check whether you’re logged in')
+  expect(page.calls.some(call => call.path.endsWith('/auth/login'))).toBe(false)
+
+  availability = { status: 'login-required', reason: 'Signed out' }
+  await page.click('Try again')
+  expect(page.calls.filter(call => call.path.endsWith('/auth/login'))).toHaveLength(1)
 })
 
 test('a failed status check after installation does not start login', async () => {

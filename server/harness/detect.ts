@@ -1,15 +1,5 @@
-// Which harness owns a directory — the auto-detection behind `moi init`.
-//
-// Precedence is deliberate. Hermes profiles and OpenClaw agents are STRUCTURAL
-// workspaces: the provider owns the path and hands us an agent id, so a match
-// there is definitive. Codex and Claude Code only leave history behind, which
-// says "this CLI ran here once", not "this directory belongs to it" — so they
-// come last. Nothing matching means moi genuinely cannot tell, and `moi init`
-// asks for `--harness` rather than guessing: each backend reads skills from a
-// different directory, so a wrong guess installs them where the agent never
-// looks.
-import { existsSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+// Only Hermes profiles and OpenClaw agents own their directories.
+import { resolve } from 'node:path'
 
 import {
   BUILTIN_HARNESS_LABEL,
@@ -19,7 +9,6 @@ import {
 } from '@/lib/harnesses'
 
 import { findAcpHarness } from './acp/harnesses'
-import { listCodexWorkspaceSuggestions } from './codex/workspace-suggestions'
 import { type HermesProfile, discoverHermesProfiles } from './hermes/discovery'
 import { type OpenClawAgent, discoverOpenClawAgents } from './openclaw/discovery'
 
@@ -39,36 +28,22 @@ export type DetectedAgent = {
   lastRunAt?: string
 }
 
-export type HarnessDetection = {
-  harness: HarnessType
-  agent?: DetectedAgent
+type WorkspaceOwner = {
+  harness: 'hermes' | 'openclaw'
+  agent: DetectedAgent
   // What gave it away, as a noun phrase for the CLI's "Detected …" line.
   reason: string
 }
 
-// Injection seam: the real sources talk to a gateway, the filesystem and the
-// agent SDK, so tests supply fakes instead of a provisioned machine.
+// Tests supply fakes for the gateway and filesystem.
 export type DetectionSources = {
   hermesProfiles: () => Promise<HermesProfile[]>
   openclawAgents: () => Promise<OpenClawAgent[]>
-  // Directories each CLI has run in, from its own session history.
-  codexWorkspaces: () => Promise<string[]>
-  claudeCodeWorkspaces: () => Promise<string[]>
-  hasClaudeConfigDir: (path: string) => boolean
 }
 
 const defaultSources: DetectionSources = {
   hermesProfiles: discoverHermesProfiles,
-  openclawAgents: discoverOpenClawAgents,
-  codexWorkspaces: async () => (await listCodexWorkspaceSuggestions(new Set())).map(c => c.path),
-  // Lazy: the Claude Code harness pulls in the agent SDK, and this module is
-  // imported by the CLI, whose startup pays for every static import.
-  claudeCodeWorkspaces: async () => {
-    const { claudeCodeHarness } = await import('./claude-code')
-    const found = (await claudeCodeHarness.listWorkspaceSuggestions?.(new Set())) ?? []
-    return found.map(c => c.path)
-  },
-  hasClaudeConfigDir: path => existsSync(join(path, '.claude'))
+  openclawAgents: discoverOpenClawAgents
 }
 
 // A provider being unreachable (gateway down, SDK throwing) is a miss, not a
@@ -81,7 +56,7 @@ async function safely<T>(fn: () => Promise<T>, fallback: T): Promise<T> {
   }
 }
 
-function detectionForProfile(profile: HermesProfile): HarnessDetection {
+function detectionForProfile(profile: HermesProfile): WorkspaceOwner {
   return {
     harness: 'hermes',
     agent: {
@@ -93,7 +68,7 @@ function detectionForProfile(profile: HermesProfile): HarnessDetection {
   }
 }
 
-function detectionForAgent(agent: OpenClawAgent): HarnessDetection {
+function detectionForAgent(agent: OpenClawAgent): WorkspaceOwner {
   return {
     harness: 'openclaw',
     agent: {
@@ -106,10 +81,10 @@ function detectionForAgent(agent: OpenClawAgent): HarnessDetection {
   }
 }
 
-export async function detectHarness(
+export async function detectWorkspaceOwner(
   workspacePath: string,
   sources: Partial<DetectionSources> = {}
-): Promise<HarnessDetection | null> {
+): Promise<WorkspaceOwner | null> {
   const src = { ...defaultSources, ...sources }
   const path = resolve(workspacePath)
 
@@ -117,24 +92,7 @@ export async function detectHarness(
   if (profile) return detectionForProfile(profile)
 
   const agent = (await safely(src.openclawAgents, [])).find(a => a.path === path)
-  if (agent) return detectionForAgent(agent)
-
-  if ((await safely(src.codexWorkspaces, [])).includes(path)) {
-    return { harness: 'codex', reason: 'Codex session history here' }
-  }
-
-  // Session history first, then the config directory: history means the CLI
-  // actually ran here, while `.claude/` can be committed by someone else. Note
-  // the history scan drops linked git worktrees, so a worktree is recognized
-  // by its `.claude/` directory or not at all.
-  if ((await safely(src.claudeCodeWorkspaces, [])).includes(path)) {
-    return { harness: 'claude-code', reason: 'Claude Code session history here' }
-  }
-  if (src.hasClaudeConfigDir(path)) {
-    return { harness: 'claude-code', reason: 'a .claude/ directory here' }
-  }
-
-  return null
+  return agent ? detectionForAgent(agent) : null
 }
 
 // The agent/profile bound to a path for an explicitly chosen harness, so an
@@ -151,11 +109,11 @@ export async function agentBindingFor(
 
   if (harness === 'hermes') {
     const profile = (await safely(src.hermesProfiles, [])).find(p => p.path === path)
-    return profile ? (detectionForProfile(profile).agent ?? null) : null
+    return profile ? detectionForProfile(profile).agent : null
   }
   if (harness === 'openclaw') {
     const agent = (await safely(src.openclawAgents, [])).find(a => a.path === path)
-    return agent ? (detectionForAgent(agent).agent ?? null) : null
+    return agent ? detectionForAgent(agent).agent : null
   }
   return null
 }

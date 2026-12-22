@@ -3,11 +3,11 @@ import { SetupScreen, SetupSkipButton, SetupStatus } from '@/client/components/s
 import { HarnessSelector } from './harness-selector'
 import { HarnessLoginPanel } from './harness-login-panel'
 import { useHarnessStatuses, useRetryHarnessStatus } from './api'
-import type { LoginHarnessType } from '@/lib/harnesses'
+import { isLoginHarness, type HarnessType, type LoginHarnessType } from '@/lib/harnesses'
 
 type HarnessSetupProps = {
   preselectedHarness?: LoginHarnessType
-  onComplete: (harness: LoginHarnessType) => void
+  onComplete: (harness: HarnessType) => void
   onSkip: () => void
   pending?: boolean
   error?: Error
@@ -29,18 +29,23 @@ export function HarnessSetup({
     if (harness) onComplete(harness)
   }, [harness, onComplete])
 
+  function select(next: HarnessType) {
+    if (isLoginHarness(next)) setHarness(next)
+    else onComplete(next)
+  }
+
   function renderStep() {
     if (pending) return <SetupStatus />
-    if (error && onRetry) return <SetupStatus error={error} onRetry={onRetry} />
+    if (error) return <SetupStatus error={error} onRetry={onRetry} />
     if (!statuses.data)
       return <SetupStatus error={statuses.error ?? undefined} onRetry={() => retry.mutate()} />
-    if (!harness) return <HarnessSelector statuses={statuses.data} onSelect={setHarness} />
+    if (!harness) return <HarnessSelector statuses={statuses.data} onSelect={select} />
     return <HarnessLoginPanel harness={harness} onConnected={onConnected} />
   }
 
   const footer = <SetupSkipButton disabled={pending} onClick={onSkip} />
   return (
-    <SetupScreen className="max-w-sm" footer={footer}>
+    <SetupScreen className={harness ? 'max-w-sm' : 'max-w-4xl'} footer={footer}>
       {renderStep()}
     </SetupScreen>
   )

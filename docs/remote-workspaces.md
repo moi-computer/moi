@@ -21,9 +21,12 @@ for the full storage map.
 
 ## Chat and agent
 
-Each member uses their own agent. When a member joins, Moi picks Claude if it’s ready,
-then ChatGPT. If neither is ready, the member can use the workspace without chat and
-select **Add agent** later. Empty workspaces offer setup on open with **Skip for now**.
+Each member uses their own default agent from **Settings → Agents**, including configured
+ACP agents. If the default is unavailable when they join, they can use the workspace
+without chat. **Add agent** connects the default when it’s ready or offers setup.
+Setup opens automatically when an empty workspace has no ready agent or when the
+workspace’s assigned agent is signed out or not installed. Choose **Skip for now** to continue
+without chat.
 
 Moi saves the member’s choice as `harness` in `DATA_DIR/workspaces.json`. Members can
 change it in workspace settings.

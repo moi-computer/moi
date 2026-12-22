@@ -60,16 +60,16 @@ function forgetRemoved(harness: AcpHarnessType): void {
   retiring.add(harness)
 }
 
-// An untyped registry entry is a Claude Code workspace (pre-typing legacy).
-export function harnessFor(ws: Pick<WorkspaceEntry, 'harness'> | HarnessType | undefined): Harness {
-  const harness = typeof ws === 'string' ? ws : ws?.harness
+export function harnessFor(ws: Pick<WorkspaceEntry, 'harness'> | HarnessType): Harness {
+  const harness = typeof ws === 'string' ? ws : ws.harness
   if (isAcpHarness(harness)) {
     const config = findAcpHarness(acpHarnessId(harness))
     if (config) return harnessForConfig(config)
     forgetRemoved(harness)
     return removedAcpHarness(harness)
   }
-  return harness && Object.hasOwn(builtins, harness) ? builtins[harness] : claudeCodeHarness
+  if (!harness || !Object.hasOwn(builtins, harness)) throw new Error('No agent configured')
+  return builtins[harness]
 }
 
 export function allHarnesses(): Harness[] {

@@ -40,7 +40,7 @@ export async function syncRemoteWorkspaces(remote?: RemoteWorkspaceTarget) {
     await purgeRevokedReferences(revoked)
 
     let opened: WorkspaceEntry | undefined
-    const harness = missing.size ? await chooseWorkspaceHarness({ remote: true }) : undefined
+    const harness = missing.size ? await chooseWorkspaceHarness() : undefined
     for (const target of missing.values()) {
       const opening = requested && sameRemoteWorkspace(target, requested)
       try {

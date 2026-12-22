@@ -359,7 +359,7 @@ test('the agent is told about the author guide only when the skill has it', asyn
     expect(await getStoreReferencePath(root)).toBeUndefined()
 
     // A skill from before the remote store: the guide is not added here.
-    const skill = join(root, '.claude', 'skills', 'moi-workspace')
+    const skill = join(root, '.agents', 'skills', 'moi-workspace')
     await Bun.write(join(skill, 'SKILL.md'), 'skill')
     const path = join(skill, 'references', 'STORE.md')
     expect(await getStoreReferencePath(root)).toBeUndefined()

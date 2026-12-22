@@ -13,6 +13,9 @@ import { workspaceKeys } from '@/client/api/workspace-keys'
 import * as events from '@/client/runtime/use-client-events'
 import type { AppEnvironment, HarnessAvailability, WorkspaceHarness } from '@/lib/types'
 import { reduceChatFrame } from '@/client/features/chat/connection/chat-frames'
+import { ConnectHarnessButton } from './connect-harness-button'
+import { useWorkspaceHarnessSetup } from './use-workspace-harness-setup'
+import { WorkspaceHarnessSetup } from './workspace-harness-setup'
 import { WorkspaceScreen } from '../workspace-screen'
 import * as workspaceContent from '../workspace-content'
 import { WorkspaceLayoutContext } from '../workspace-layout-context'
@@ -22,10 +25,15 @@ import { holdTimers } from '@/lib/testing/held-timers'
 
 type ScreenFixtureProps = {
   workspaceId?: string
+  unassigned?: boolean
   contentPending?: boolean
 }
 
-function ScreenFixture({ workspaceId = 'test', contentPending = false }: ScreenFixtureProps) {
+function ScreenFixture({
+  workspaceId = 'test',
+  contentPending = false,
+  unassigned
+}: ScreenFixtureProps) {
   return (
     <WorkspaceLayoutContext
       value={{
@@ -34,7 +42,7 @@ function ScreenFixture({ workspaceId = 'test', contentPending = false }: ScreenF
         setLayout: () => {},
         name: 'Test workspace',
         cwd: null,
-        harness: 'codex',
+        harness: unassigned ? undefined : 'codex',
         apiBase: '/api/workspaces/test',
         isRemote: false,
         isLoading: false
@@ -57,6 +65,7 @@ afterEach(async () => {
 })
 
 type MountOptions = {
+  unassignedDefault?: string
   demo?: boolean
   globalConnected?: boolean
   contentPending?: boolean
@@ -66,7 +75,14 @@ type MountOptions = {
 
 async function mount(
   status: HarnessAvailability = { status: 'login-required', reason: 'Sign in' },
-  { demo = false, globalConnected, contentPending, check, environment = 'cloud' }: MountOptions = {}
+  {
+    demo = false,
+    unassignedDefault,
+    globalConnected,
+    contentPending,
+    check,
+    environment = 'cloud'
+  }: MountOptions = {}
 ) {
   const { window, document } = parseHTML('<html><body><div id="root"></div></body></html>')
   const globals = {
@@ -98,7 +114,7 @@ async function mount(
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const key = workspaceKeys.harness('test')
   const data: WorkspaceHarness = {
-    harness: 'codex',
+    harness: unassignedDefault ? undefined : 'codex',
     availability: status,
     models: [],
     supportsStreaming: true,
@@ -110,7 +126,11 @@ async function mount(
     availability: globalConnected ? { status: 'available' as const } : status,
     iconUrl: '/workspace-agent.svg'
   }
-  if (!check) client.setQueryData(['harness-status'], { codex: globalAuth })
+  if (unassignedDefault)
+    client.setQueryData(['app-settings'], { defaultHarness: unassignedDefault })
+  const agent = unassignedDefault ?? 'codex'
+  if (!check) client.setQueryData(['harness-status'], { [agent]: globalAuth })
+  const patches: unknown[] = []
   const requests: string[] = []
   const fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(
     Object.assign(
@@ -121,12 +141,16 @@ async function mount(
           return new Response(null, { status: 204 })
         }
         if (path.startsWith('/api/workspaces/test/harness')) {
+          if (init?.method === 'PATCH') {
+            patches.push(JSON.parse(String(init.body)))
+            return new Response('Could not connect', { status: 409 })
+          }
           if (fail) throw new Error('Offline')
           return Response.json(data)
         }
         if (path.startsWith('/api/harnesses/status')) {
           if (fail) throw new Error('Offline')
-          return Response.json({ codex: check ? { availability: await check } : globalAuth })
+          return Response.json({ [agent]: check ? { availability: await check } : globalAuth })
         }
         throw new Error(`Unexpected request: ${path}`)
       },
@@ -134,7 +158,12 @@ async function mount(
     )
   )
   const contentSpy = spyOn(workspaceContent, 'WorkspaceContent').mockImplementation(
-    ({ needsHarnessSetup }) => <div data-content data-needs-setup={needsHarnessSetup} />
+    ({ harnessState }) =>
+      unassignedDefault ? (
+        <UnassignedWorkspace />
+      ) : (
+        <div data-content data-harness-state={harnessState} />
+      )
   )
   const root = createRoot(document.getElementById('root')!)
   cleanup = async () => {
@@ -157,7 +186,7 @@ async function mount(
   const render = () => {
     root.render(
       <QueryClientProvider client={client}>
-        <ScreenFixture contentPending={contentPending} />
+        <ScreenFixture contentPending={contentPending} unassigned={!!unassignedDefault} />
       </QueryClientProvider>
     )
   }
@@ -200,6 +229,7 @@ async function mount(
     update,
     click,
     requests,
+    patches,
     setCheck: (value: Promise<HarnessAvailability>) => {
       check = value
     },
@@ -211,14 +241,42 @@ async function mount(
   }
 }
 
+function UnassignedWorkspace() {
+  const { setup, requireHarness } = useWorkspaceHarnessSetup({
+    harnessState: 'unassigned',
+    isEmpty: true
+  })
+  return setup ? (
+    <WorkspaceHarnessSetup {...setup} />
+  ) : (
+    <ConnectHarnessButton onClick={requireHarness} />
+  )
+}
+
+test.each(['codex', 'acp:demo'])(
+  'connecting %s waits for an explicit retry after failure',
+  async defaultHarness => {
+    const { patches, click, document } = await mount(undefined, {
+      unassignedDefault: defaultHarness,
+      globalConnected: true
+    })
+    expect(patches).toHaveLength(0)
+    await click('Add agent')
+    expect(document.body.textContent).toContain('Could not connect')
+    expect(patches).toEqual([{ harness: defaultHarness, expected: {} }])
+    await click('Try again')
+    expect(patches).toHaveLength(2)
+  }
+)
+
 test('signed-out workspace opens without chat', async () => {
   const { document } = await mount()
-  expect(document.querySelector('[data-needs-setup="true"]')).not.toBeNull()
+  expect(document.querySelector('[data-harness-state="setup-required"]')).not.toBeNull()
 })
 
 test('fresh readiness from home opens the workspace without another request', async () => {
   const { document, requests } = await mount({ status: 'available' })
-  expect(document.querySelector('[data-needs-setup="false"]')).not.toBeNull()
+  expect(document.querySelector('[data-harness-state="ready"]')).not.toBeNull()
   expect(document.querySelector('[role="status"]')).toBeNull()
   expect(requests).toEqual([])
 })
@@ -233,7 +291,7 @@ test('one loading state waits for workspace content after readiness succeeds', a
   expect(document.querySelector('[data-content]')).toBeNull()
   await setContentPending(false)
   expect(document.querySelector('[aria-label="Loading"]')).toBeNull()
-  expect(document.querySelector('[data-needs-setup="false"]')).not.toBeNull()
+  expect(document.querySelector('[data-harness-state="ready"]')).not.toBeNull()
 })
 
 test('a cold entry shows only a loading spinner until readiness is known', async () => {
@@ -286,12 +344,12 @@ test('the app sidebar renders known workspaces while the workspace area waits fo
 
 test('expiry and login toggle chat without remounting workspace content', async () => {
   const { document, update } = await mount({ status: 'available' })
-  const content = document.querySelector('[data-needs-setup="false"]')
+  const content = document.querySelector('[data-harness-state="ready"]')
   expect(content).not.toBeNull()
   await update({ status: 'login-required', reason: 'Expired' })
-  expect(document.querySelector('[data-needs-setup="true"]')).toBe(content)
+  expect(document.querySelector('[data-harness-state="setup-required"]')).toBe(content)
   await update({ status: 'available' })
-  expect(document.querySelector('[data-needs-setup="false"]')).toBe(content)
+  expect(document.querySelector('[data-harness-state="ready"]')).toBe(content)
 })
 
 test('unavailable and failed status checks show recovery and retry a fresh check', async () => {
@@ -312,7 +370,7 @@ test('unavailable and failed status checks show recovery and retry a fresh check
 
 test('global login success unlocks workspaces without another workspace auth check', async () => {
   const { document, requests } = await mount(undefined, { globalConnected: true })
-  expect(document.querySelector('[data-needs-setup="false"]')).not.toBeNull()
+  expect(document.querySelector('[data-harness-state="ready"]')).not.toBeNull()
   expect(requests).toEqual([])
 })
 
@@ -327,7 +385,7 @@ test('a signed-out demo lets visitors retry without asking them to log in', asyn
 
 test('a ready demo opens the workspace normally', async () => {
   const { document } = await mount({ status: 'available' }, { demo: true })
-  expect(document.querySelector('[data-needs-setup="false"]')).not.toBeNull()
+  expect(document.querySelector('[data-harness-state="ready"]')).not.toBeNull()
 })
 
 test('deleting a workspace with a missing folder returns home', async () => {
@@ -362,12 +420,12 @@ test('cached sign-out waits for verification before opening chat', async () => {
     await client.getQueryCache().find({ queryKey: ['harness-status'] })!.promise
     await new Promise<void>(resolve => notifyManager.schedule(resolve))
   })
-  expect(document.querySelector('[data-needs-setup="false"]')).not.toBeNull()
+  expect(document.querySelector('[data-harness-state="ready"]')).not.toBeNull()
 })
 
 test('background checks and network failures preserve a ready workspace', async () => {
   const { document, client, key, setCheck, setFail } = await mount({ status: 'available' })
-  const previousContent = document.querySelector('[data-needs-setup="false"]')
+  const previousContent = document.querySelector('[data-harness-state="ready"]')
   expect(previousContent).not.toBeNull()
   const check = Promise.withResolvers<HarnessAvailability>()
   setCheck(check.promise)
@@ -375,7 +433,7 @@ test('background checks and network failures preserve a ready workspace', async 
     void client.refetchQueries({ queryKey: ['harness-status'] })
     await Bun.sleep(20)
   })
-  expect(document.querySelector('[data-needs-setup="false"]')).toBe(previousContent)
+  expect(document.querySelector('[data-harness-state="ready"]')).toBe(previousContent)
   await act(async () => {
     check.resolve({ status: 'available' })
     await Bun.sleep(20)
@@ -385,7 +443,7 @@ test('background checks and network failures preserve a ready workspace', async 
     await client.refetchQueries({ queryKey: key })
     await Bun.sleep(20)
   })
-  expect(document.querySelector('[data-needs-setup="false"]')).toBe(previousContent)
+  expect(document.querySelector('[data-harness-state="ready"]')).toBe(previousContent)
 })
 
 test('a stale sign-out response cannot hide chat after login', async () => {
@@ -395,12 +453,12 @@ test('a stale sign-out response cannot hide chat after login', async () => {
   void client.refetchQueries({ queryKey: ['harness-status'] })
   expect(requests).toContain('/api/harnesses/status')
   await update({ status: 'available' })
-  expect(document.querySelector('[data-needs-setup="false"]')).not.toBeNull()
+  expect(document.querySelector('[data-harness-state="ready"]')).not.toBeNull()
   await act(async () => {
     check.resolve({ status: 'login-required', reason: 'Old snapshot' })
     await new Promise<void>(resolve => notifyManager.schedule(resolve))
   })
-  expect(document.querySelector('[data-needs-setup="false"]')).not.toBeNull()
+  expect(document.querySelector('[data-harness-state="ready"]')).not.toBeNull()
 })
 
 // The welcome runs on timers of 500 ms and more. Hold them and advance the
@@ -432,7 +490,7 @@ test('creation shows welcome for three seconds before revealing a ready workspac
   expect(document.querySelector('[aria-label="Workspace welcome"] svg')).toBeNull()
   await advanceWelcome(1000)
   expect(document.querySelector('[aria-label="Workspace welcome"]')).toBeNull()
-  expect(document.querySelector('[data-needs-setup="false"]')).not.toBeNull()
+  expect(document.querySelector('[data-harness-state="ready"]')).not.toBeNull()
 })
 
 test('welcome opens the workspace with chat hidden until login is verified', async () => {
@@ -441,9 +499,9 @@ test('welcome opens the workspace with chat hidden until login is verified', asy
   expect(document.querySelector('[aria-label="Workspace welcome"]')).not.toBeNull()
   expect(requests).toEqual([])
   await finishWelcome()
-  expect(document.querySelector('[data-needs-setup="true"]')).not.toBeNull()
+  expect(document.querySelector('[data-harness-state="setup-required"]')).not.toBeNull()
   await update({ status: 'available' })
-  expect(document.querySelector('[data-needs-setup="false"]')).not.toBeNull()
+  expect(document.querySelector('[data-harness-state="ready"]')).not.toBeNull()
 })
 
 test('slow content keeps workspace content unmounted until ready', async () => {
@@ -457,7 +515,7 @@ test('slow content keeps workspace content unmounted until ready', async () => {
   expect(document.querySelector('[role="status"]')).not.toBeNull()
   expect(document.querySelector('[data-content]')).toBeNull()
   await setContentPending(false)
-  expect(document.querySelector('[data-needs-setup="false"]')).not.toBeNull()
+  expect(document.querySelector('[data-harness-state="ready"]')).not.toBeNull()
   await setContentPending(true)
   expect(document.querySelector('[data-content]')).toBeNull()
 })
@@ -469,9 +527,9 @@ test('leaving during welcome consumes the handoff and cancels its timer', async 
   await cleanup()
   const second = await mount({ status: 'available' })
   expect(second.document.querySelector('[aria-label="Workspace welcome"]')).toBeNull()
-  expect(second.document.querySelector('[data-needs-setup="false"]')).not.toBeNull()
+  expect(second.document.querySelector('[data-harness-state="ready"]')).not.toBeNull()
   await finishWelcome()
-  expect(second.document.querySelector('[data-needs-setup="false"]')).not.toBeNull()
+  expect(second.document.querySelector('[data-harness-state="ready"]')).not.toBeNull()
 })
 
 test('welcome finishes while readiness is pending without opening chat', async () => {
@@ -485,7 +543,7 @@ test('welcome finishes while readiness is pending without opening chat', async (
     check.resolve({ status: 'available' })
     await Bun.sleep(30)
   })
-  expect(document.querySelector('[data-needs-setup="false"]')).not.toBeNull()
+  expect(document.querySelector('[data-harness-state="ready"]')).not.toBeNull()
 })
 
 test('unavailable agent replaces welcome and keeps chat hidden', async () => {
@@ -503,6 +561,6 @@ for (const environment of ['local', 'cloud'] as const) {
       { status: 'unavailable', code: 'not-installed', reason: 'Missing' },
       { environment }
     )
-    expect(document.querySelector('[data-needs-setup="true"]')).not.toBeNull()
+    expect(document.querySelector('[data-harness-state="setup-required"]')).not.toBeNull()
   })
 }

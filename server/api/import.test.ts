@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from 'bun:test'
 import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -6,8 +6,9 @@ import { join } from 'node:path'
 import type { WorkspaceHarness } from '@/lib/types'
 
 import { api } from './index'
-import { setAppSettingsDir } from '../app-settings'
+import { getAppSettings, saveAppSettings, setAppSettingsDir } from '../app-settings'
 import { DATA_DIR } from '../data-dir'
+import { chooseWorkspaceHarness } from '../workspaces/harness'
 import { harnessStore } from '../harness/auth'
 import { claudeCodeHarness } from '../harness/claude-code'
 import { codexHarness } from '../harness/codex'
@@ -60,11 +61,18 @@ afterEach(async () => {
 describe('workspace import harness', () => {
   test.each([
     ['selects the only ready agent', true, false, undefined, 'claude-code'],
-    ['prefers Claude when both are ready', true, true, undefined, 'claude-code'],
-    ['respects a ready detected agent', true, true, 'codex', 'codex'],
-    ['falls back when the detected agent is signed out', false, true, 'claude-code', 'codex'],
+    ['initializes from the first available agent', true, true, undefined, 'claude-code'],
+    ['uses the saved default when both agents are ready', true, true, 'codex', 'codex'],
+    [
+      'preserves an expired default without assigning a different agent',
+      false,
+      true,
+      'claude-code',
+      undefined
+    ],
     ['imports without an agent when both are signed out', false, false, undefined, undefined]
-  ] as const)('%s', async (_, claude, codex, detectedHarness, expected) => {
+  ] as const)('%s', async (_, claude, codex, defaultHarness, expected) => {
+    if (defaultHarness) saveAppSettings({ defaultHarness })
     const signedOut = { status: 'login-required', reason: 'Signed out' } as const
     claudeCodeHarness.authStatus = async () => (claude ? { status: 'available' } : signedOut)
     codexHarness.authStatus = async () => (codex ? { status: 'available' } : signedOut)
@@ -74,11 +82,12 @@ describe('workspace import harness', () => {
     const response = await api.request('/api/workspaces', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ path, detectedHarness })
+      body: JSON.stringify({ path })
     })
     expect(response.status).toBe(201)
     const entry = await response.json()
     expect(entry.harness).toBe(expected)
+    expect(getAppSettings().defaultHarness).toBe(defaultHarness ?? expected)
     if (expected === 'claude-code') {
       const skill = join(path, '.claude', 'skills', 'moi-workspace', 'SKILL.md')
       expect(await Bun.file(skill).exists()).toBe(true)
@@ -86,6 +95,21 @@ describe('workspace import harness', () => {
     const snapshot = await (await api.request(`/api/workspaces/${entry.id}/harness`)).json()
     expect(snapshot.harness).toBe(expected)
     if (!expected) expect(snapshot.availability.status).toBe('login-required')
+  })
+
+  test('replacing a removed default checks each candidate once, even with cached readiness', async () => {
+    saveAppSettings({ defaultHarness: 'acp:removed' })
+    await harnessStore.getAvailability('claude-code')
+    claudeCodeHarness.authStatus = mock(async () => ({
+      status: 'login-required' as const,
+      reason: 'Signed out externally'
+    }))
+    codexHarness.authStatus = mock(async () => ({ status: 'available' as const }))
+
+    expect(await chooseWorkspaceHarness()).toBe('codex')
+    expect(getAppSettings().defaultHarness).toBe('codex')
+    expect(claudeCodeHarness.authStatus).toHaveBeenCalledTimes(1)
+    expect(codexHarness.authStatus).toHaveBeenCalledTimes(1)
   })
 
   test('connecting rechecks a cached shared login before assigning the agent', async () => {

@@ -50,7 +50,7 @@ export function useRetryHarnessStatus() {
 
 type HarnessStatusOptions = Pick<
   typeof harnessStatusOptions,
-  'retry' | 'refetchOnMount' | 'refetchOnWindowFocus' | 'refetchOnReconnect'
+  'enabled' | 'retry' | 'refetchOnMount' | 'refetchOnWindowFocus' | 'refetchOnReconnect'
 >
 
 export function useHarnessStatuses(options?: HarnessStatusOptions) {
