@@ -15,7 +15,7 @@ export function AgentSetupStep({ onComplete }: AgentSetupStepProps) {
     if (harness) onComplete(harness)
   }, [harness, onComplete])
   if (!harness) return <ChooseAgent onSelect={setHarness} />
-  return <HarnessLoginPanel harness={harness} onConnected={onConnected} />
+  return <HarnessLoginPanel harness={harness} onConnected={onConnected} autoStart />
 }
 
 type ChooseAgentProps = { onSelect: (harness: OnboardingHarness) => void }
