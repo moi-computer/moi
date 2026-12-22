@@ -10,6 +10,11 @@ describe('Settings', () => {
     await expect(page.getByText('Moi 0.12.0')).toBeVisible()
     await expect(page.getByText('Updated')).toHaveCount(0)
     await expect(page.getByText('Ready', { exact: true })).toHaveCount(2)
+    await takeSnapshot('ready agents')
+
+    await page.getByRole('button', { name: 'More options for Claude' }).click()
+    await expect(page.getByRole('menuitem', { name: 'Log out' })).toBeVisible()
+    await takeSnapshot('agent actions')
   })
 
   test('agents loading', async page => {
@@ -26,7 +31,7 @@ describe('Settings', () => {
     } finally {
       statuses.resolve()
     }
-    await expect(agents.getByRole('button')).toHaveCount(2)
+    await expect(agents.getByRole('button', { name: /^More options for/ })).toHaveCount(2)
   })
 
   test(
@@ -46,21 +51,22 @@ describe('Settings', () => {
         }
         route.fulfill({ json: { ...HARNESSES, codex } })
       })
-      const login = page.getByRole('button', { name: 'Log in ChatGPT' })
-      const dialog = page.getByRole('dialog', { name: 'Log in to ChatGPT' })
+      const setup = page.getByRole('button', { name: 'Set up ChatGPT' })
+      const dialog = page.getByRole('dialog', { name: 'Set up ChatGPT' })
       const link = dialog.getByRole('link', { name: 'Open ChatGPT' })
       await page.goto('/#/settings')
-      await expect(login).toBeVisible()
+      await expect(setup).toBeVisible()
+      await expect(page.getByText('Ready', { exact: true })).toBeVisible()
       await takeSnapshot('harnesses with one provider logged out')
-      await login.click()
+      await setup.click()
       await expect(link).toBeVisible()
       await takeSnapshot('ChatGPT login from settings')
 
       // A fresh document closes the dialog but keeps the provider's pending login.
       await page.goto('/?reload#/settings')
-      await expect(page.getByText('Login required', { exact: true })).toBeVisible()
+      await expect(page.getByText('Needs setup', { exact: true })).toBeVisible()
       await expect(dialog).toHaveCount(0)
-      await login.click()
+      await setup.click()
       await expect(link).toBeVisible()
       expect(starts).toBe(1)
     },
@@ -74,7 +80,8 @@ describe('Settings', () => {
     page.route('**/api/harnesses/status', route => route.fulfill({ json: { ...HARNESSES, codex } }))
     page.route('**/api/harnesses/claude-code/auth/logout', route => route.fulfill({ status: 409 }))
     await page.goto('/#/settings')
-    await page.getByRole('button', { name: 'Log out Claude' }).click()
+    await page.getByRole('button', { name: 'More options for Claude' }).click()
+    await page.getByRole('menuitem', { name: 'Log out' }).click()
     await expect(page.getByText('Couldn’t log out. Try again')).toBeVisible()
     await expect(page.getByText('ChatGPT', { exact: true })).toHaveCount(0)
   })
@@ -85,7 +92,7 @@ describe('Settings', () => {
       await page.goto('/#/settings')
       await expect(page.getByText('Moi 0.12.0')).toBeVisible()
       await expect(page.getByText('Updated on Mar 12, 2025')).toBeVisible()
-      await expect(page.getByRole('button', { name: 'Log out ChatGPT' })).toBeVisible()
+      await expect(page.getByRole('button', { name: 'More options for ChatGPT' })).toBeVisible()
       await expect(page.getByRole('button', { name: 'Change your avatar' })).toBeVisible()
       await expect(page.getByRole('textbox', { name: 'Email', exact: true })).toHaveValue(
         'alex@example.com'

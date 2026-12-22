@@ -1,8 +1,15 @@
 import { Dialog } from '@base-ui/react/dialog'
+import { IconDots } from '@tabler/icons-react'
 import { useState } from 'react'
 import { useAppConfig } from '@/client/api/app-config'
 import { ScreenShell } from '@/client/components/shared/screen-shell'
 import { Button } from '@/client/components/ui/button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger
+} from '@/client/components/ui/dropdown-menu'
 import { Skeleton } from '@/client/components/ui/skeleton'
 import { harnessPresentation } from '@/client/lib/harness-presentation'
 import {
@@ -12,7 +19,7 @@ import {
   FieldGroup,
   FieldTitle
 } from '@/ui-components/field'
-import type { HarnessAvailability, LoginHarnessType } from '@/lib/types'
+import type { HarnessStatus, LoginHarnessType } from '@/lib/types'
 import { useHarnessLogout, useHarnessStatuses } from '../harness/api'
 import { HarnessLoginPanel } from '../harness/harness-login-panel'
 import { SettingsSection } from './settings-section'
@@ -35,7 +42,7 @@ export function HarnessSettings() {
         <Dialog.Portal>
           <Dialog.Popup className="fixed inset-0 flex flex-col outline-none">
             <Dialog.Title className="sr-only">
-              Log in to {harnessPresentation(selectedHarness).label}
+              Set up {harnessPresentation(selectedHarness).label}
             </Dialog.Title>
             <ScreenShell>
               <HarnessLoginPanel harness={selectedHarness} onConnected={close} autoStart />
@@ -67,8 +74,8 @@ export function HarnessSettings() {
             <HarnessRow
               key={id}
               harness={id}
-              availability={statuses.data[id].availability}
-              onLogin={setSelectedHarness}
+              status={statuses.data[id]}
+              onSetup={setSelectedHarness}
             />
           )
         )}
@@ -96,45 +103,59 @@ function HarnessRowSkeleton() {
 
 type HarnessRowProps = {
   harness: LoginHarnessType
-  availability: HarnessAvailability
-  onLogin: (harness: LoginHarnessType) => void
+  status: HarnessStatus
+  onSetup: (harness: LoginHarnessType) => void
 }
 
-function HarnessRow({ harness, availability, onLogin }: HarnessRowProps) {
-  const { label, iconUrl } = harnessPresentation(harness)
-  const logout = useHarnessLogout(harness)
-
-  function rowAction() {
-    const open = () => onLogin(harness)
-    if (availability.status === 'login-required')
-      return { title: 'Log in', description: 'Login required', run: open }
-    if (availability.status === 'available')
-      return { title: 'Log out', description: 'Ready', run: () => logout.mutate() }
-    return { title: 'Install', description: 'Not installed', run: open }
-  }
-  const action = rowAction()
+function HarnessRow({ harness, status, onSetup }: HarnessRowProps) {
+  const { label, iconUrl } = harnessPresentation(harness, status)
+  const logout = useHarnessLogout()
+  const ready = status.availability.status === 'available'
+  const description = ready ? 'Ready' : 'Needs setup'
 
   return (
     <Field orientation="horizontal" className="gap-3" aria-label={label}>
       <img src={iconUrl} alt="" className="size-6 shrink-0 self-center" />
-      <FieldContent>
-        <FieldTitle>{label}</FieldTitle>
-        <FieldDescription role="status">{action.description}</FieldDescription>
-        {logout.isError && availability.status === 'available' && (
+      <FieldContent className="min-w-0">
+        <FieldTitle className="block max-w-full truncate">{label}</FieldTitle>
+        <FieldDescription role="status">
+          {logout.isPending ? 'Logging out…' : description}
+        </FieldDescription>
+        {logout.isError && ready && (
           <p role="alert" className="text-sm text-destructive">
             Couldn’t log out. Try again
           </p>
         )}
       </FieldContent>
-      <Button
-        className="min-w-20 self-center"
-        variant="secondary"
-        aria-label={`${action.title} ${label}`}
-        disabled={logout.isPending}
-        onClick={action.run}
-      >
-        {logout.isPending ? 'Logging out…' : action.title}
-      </Button>
+      {!ready ? (
+        <Button
+          className="self-center"
+          variant="secondary"
+          aria-label={`Set up ${label}`}
+          onClick={() => onSetup(harness)}
+        >
+          Set up
+        </Button>
+      ) : (
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            render={
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                className="self-center text-muted-foreground"
+              />
+            }
+            aria-label={`More options for ${label}`}
+            disabled={logout.isPending}
+          >
+            <IconDots stroke={1.75} />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-max">
+            <DropdownMenuItem onClick={() => logout.mutate(harness)}>Log out</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
     </Field>
   )
 }

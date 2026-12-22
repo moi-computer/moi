@@ -96,14 +96,14 @@ test('one click starts ChatGPT login and returns to Settings when ready', async 
     }
     return Response.json({ codex })
   })
-  await ui.click('Log in ChatGPT')
+  await ui.click('Set up ChatGPT')
   expect(ui.document.querySelector('[role="dialog"]')?.textContent).toContain(login.userCode)
 
   codex = ready
   await act(async () => ui.qc.invalidateQueries({ queryKey: ['harness-status'] }))
   await ui.settle()
   expect(ui.document.querySelector('[role="dialog"]')).toBeNull()
-  expect(ui.document.querySelector('[aria-label="Log out ChatGPT"]')).not.toBeNull()
+  expect(ui.document.querySelector('[aria-label="More options for ChatGPT"]')).not.toBeNull()
   expect(ui.calls.some(call => call.path.includes('/onboarding'))).toBe(false)
   expect(ui.navigations).toEqual([])
 })
@@ -113,7 +113,7 @@ test('a resumed startup that disappears offers a manual retry', async () => {
   const ui = await mountAgents(() =>
     Response.json({ codex: starting ? { ...signedOut, login: { state: 'starting' } } : signedOut })
   )
-  await ui.click('Log in ChatGPT')
+  await ui.click('Set up ChatGPT')
   expect(ui.document.querySelector('[role="dialog"] button')).toBeNull()
   starting = false
   await act(async () => ui.qc.invalidateQueries({ queryKey: ['harness-status'] }))
@@ -133,10 +133,12 @@ test('failed logout keeps the account ready and allows an immediate retry', asyn
     }
     return Response.json({ codex: attempts < 2 ? ready : signedOut })
   })
-  await ui.click('Log out ChatGPT')
+  await ui.click('More options for ChatGPT')
+  await ui.click('Log out')
   expect(ui.document.querySelector('[role="alert"]')).not.toBeNull()
-  await ui.click('Log out ChatGPT')
-  expect(ui.document.querySelector('[aria-label="Log in ChatGPT"]')).not.toBeNull()
+  await ui.click('More options for ChatGPT')
+  await ui.click('Log out')
+  expect(ui.document.querySelector('[aria-label="Set up ChatGPT"]')).not.toBeNull()
 })
 
 test('a failed Claude login start waits for an explicit retry', async () => {
@@ -148,7 +150,7 @@ test('a failed Claude login start waits for an explicit retry', async () => {
     }
     return Response.json({ 'claude-code': signedOut })
   })
-  await ui.click('Log in Claude')
+  await ui.click('Set up Claude')
   expect(ui.document.querySelector('[role="alert"]')?.textContent).toBe('Unable to start login')
   expect(attempts).toBe(1)
   await ui.click('Log in')
@@ -158,7 +160,10 @@ test('a failed Claude login start waits for an explicit retry', async () => {
 test('opening local installation instructions does not start login', async () => {
   const codex = { availability: { status: 'unavailable', code: 'not-installed' } }
   const ui = await mountAgents(() => Response.json({ codex }), 'local')
-  await ui.click('Install ChatGPT')
+  expect(ui.document.querySelector('[aria-label="ChatGPT"] [role="status"]')?.textContent).toBe(
+    'Needs setup'
+  )
+  await ui.click('Set up ChatGPT')
   expect(ui.document.querySelector('[role="dialog"]')?.textContent).toContain('Install ChatGPT')
   expect(ui.calls.some(call => call.path.includes('/auth/'))).toBe(false)
 })
