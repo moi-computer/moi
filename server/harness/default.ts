@@ -1,27 +1,31 @@
-import { isSwitchableHarness, switchableHarnesses, type HarnessType } from '@/lib/harnesses'
+import { switchableHarnesses, type HarnessType } from '@/lib/harnesses'
 import { getAppSettings, setDefaultHarness } from '../app-settings'
 import { harnessStore } from './auth'
-import { isRegisteredHarness, registeredHarnessIds } from './registry'
+import { registeredHarnessIds } from './registry'
 
-export function savedDefaultHarness() {
-  const { defaultHarness } = getAppSettings()
-  if (isSwitchableHarness(defaultHarness) && isRegisteredHarness(defaultHarness))
-    return defaultHarness
+type DefaultHarnessOptions = {
+  checkedIds?: string[]
+  loggedOut?: HarnessType
 }
 
-// Only explicit logout can replace a saved agent that is still registered.
-export function selectDefaultHarness(ids: string[], loggedOut?: HarnessType) {
-  const saved = savedDefaultHarness()
-  if (saved && saved !== loggedOut) return saved
-  const next = switchableHarnesses(ids).find(id => harnessStore.current(id)?.status === 'available')
-  setDefaultHarness(next)
-  return next
-}
-
-export async function findAvailableDefault(loggedOut?: HarnessType) {
-  const candidates = registeredHarnessIds().filter(
-    id => isSwitchableHarness(id) && id !== loggedOut
+export async function ensureDefaultHarness({ checkedIds, loggedOut }: DefaultHarnessOptions = {}) {
+  const candidates = switchableHarnesses(checkedIds ?? registeredHarnessIds()).filter(
+    id => id !== loggedOut
   )
-  await Promise.all(candidates.map(id => harnessStore.getAvailability(id, true)))
-  return selectDefaultHarness(candidates, loggedOut)
+  // Expiry keeps the saved choice. Only removal or explicit logout replaces it.
+  function savedChoice() {
+    const { defaultHarness } = getAppSettings()
+    return candidates.find(id => id === defaultHarness)
+  }
+
+  let saved = savedChoice()
+  if (!checkedIds && !saved) {
+    await Promise.all(candidates.map(id => harnessStore.getAvailability(id, true)))
+    // A manual selection during the checks wins.
+    saved = savedChoice()
+  }
+  if (saved) return { harness: saved, newlySelected: false }
+  const harness = candidates.find(id => harnessStore.current(id)?.status === 'available')
+  setDefaultHarness(harness)
+  return { harness, newlySelected: true }
 }

@@ -1,10 +1,12 @@
-import { useCallback, useLayoutEffect, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useState } from 'react'
 
 import { isLoginHarness } from '@/lib/harnesses'
+import type { WorkspaceEntry } from '@/lib/types'
+import { appletRuntime } from '@/client/features/applets/applet-runtime'
 import { useAppSettings } from '@/client/features/app-settings/api'
 import { useHarnessStatuses } from '@/client/features/harness/api'
+import { useChangeWorkspaceHarness } from '../api'
 import { useWorkspaceLayoutCtx } from '../workspace-layout-context'
-import { appletRuntime } from '@/client/features/applets/applet-runtime'
 import type { WorkspaceHarnessState } from './use-workspace-readiness'
 
 type WorkspaceHarnessSetupOptions = {
@@ -12,34 +14,38 @@ type WorkspaceHarnessSetupOptions = {
   isEmpty: boolean
 }
 
+// Open setup remembers the original assignment so login can't overwrite a change in another tab.
+type SetupState = 'auto' | 'requested' | Pick<WorkspaceEntry, 'harness'>
+
 export function useWorkspaceHarnessSetup({ harnessState, isEmpty }: WorkspaceHarnessSetupOptions) {
   const { workspaceId, harness } = useWorkspaceLayoutCtx()
   const settings = useAppSettings()
   const unassigned = harnessState === 'unassigned'
-  const statuses = useHarnessStatuses({ enabled: unassigned })
+  const statuses = useHarnessStatuses({ enabled: unassigned, refetchOnMount: 'always' })
   const defaultHarness = unassigned ? settings.data?.defaultHarness : undefined
   const defaultStatus = defaultHarness && statuses.data?.[defaultHarness]?.availability.status
   const availableDefault = defaultStatus === 'available' ? defaultHarness : undefined
-  const checkingDefault = unassigned && (settings.isPending || statuses.isPending)
-  const [setupState, setSetupState] = useState<'auto' | 'requested' | 'open' | undefined>(
-    harnessState === 'ready' ? undefined : 'auto'
-  )
+  const checkingDefault =
+    unassigned && (settings.isPending || statuses.isPending || statuses.isFetching)
+  const [state, setState] = useState<SetupState | undefined>('auto')
+  const open = typeof state === 'object'
+  const change = useChangeWorkspaceHarness(workspaceId, open ? state : {})
+  const { mutate, reset, isIdle } = change
 
-  // Opening a workspace can offer setup. Only an explicit action assigns a ready default.
-  if (harnessState === 'ready' && setupState) setSetupState(undefined)
-  else if (setupState === 'auto' && !checkingDefault) {
+  if (harnessState === 'ready' && state) setState(undefined)
+  else if (state === 'auto' && !checkingDefault) {
     const needsSetup =
       harnessState === 'setup-required' ||
       defaultStatus === 'login-required' ||
       (isEmpty && !availableDefault)
-    setSetupState(needsSetup ? 'open' : undefined)
-  } else if (setupState === 'requested' && !checkingDefault && !availableDefault) {
-    setSetupState('open')
+    setState(needsSetup ? { harness } : undefined)
+  } else if (state === 'requested' && !checkingDefault && (!availableDefault || change.isError)) {
+    setState({ harness })
   }
 
   const requireHarness = useCallback(() => {
     if (harnessState === 'ready') return true
-    setSetupState(current => (current === 'open' ? current : 'requested'))
+    setState(current => (typeof current === 'object' ? current : 'requested'))
     return false
   }, [harnessState])
 
@@ -48,18 +54,20 @@ export function useWorkspaceHarnessSetup({ harnessState, isEmpty }: WorkspaceHar
     [workspaceId, requireHarness]
   )
 
-  const onClose = useCallback(() => setSetupState(undefined), [])
-  const onError = useCallback(() => setSetupState('open'), [])
+  const onClose = useCallback(() => {
+    reset()
+    setState(undefined)
+  }, [reset])
+
+  // Only an explicit action assigns an available default.
+  useEffect(() => {
+    if (state === 'requested' && !checkingDefault && availableDefault && isIdle)
+      mutate(availableDefault, { onSuccess: onClose })
+  }, [state, checkingDefault, availableDefault, isIdle, mutate, onClose])
+
   const selected = harness ?? defaultHarness
-  const readyDefault = setupState === 'requested' && !checkingDefault ? availableDefault : undefined
-  const setup =
-    setupState === 'open' || readyDefault
-      ? {
-          preselectedHarness: isLoginHarness(selected) ? selected : undefined,
-          readyDefault,
-          onClose,
-          onError
-        }
-      : undefined
+  const setup = open
+    ? { preselectedHarness: isLoginHarness(selected) ? selected : undefined, change, onClose }
+    : undefined
   return { setup, requireHarness }
 }

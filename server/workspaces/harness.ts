@@ -1,5 +1,5 @@
 import { isLoginHarness, type HarnessType } from '@/lib/harnesses'
-import { findAvailableDefault, savedDefaultHarness } from '../harness/default'
+import { ensureDefaultHarness } from '../harness/default'
 import type { HarnessAvailability, WorkspaceEntry } from '@/lib/types'
 import { harnessStore } from '../harness/auth'
 import { hasWorkspaceAuthOverrides } from '../harness/workspace-auth'
@@ -22,12 +22,11 @@ export async function workspaceHarnessAvailability(
 }
 
 export async function chooseWorkspaceHarness(path?: string) {
-  const saved = savedDefaultHarness()
-  const harness = saved ?? (await findAvailableDefault())
+  const { harness, newlySelected } = await ensureDefaultHarness()
   if (!harness) return
-  const target =
-    path && (await workspaceOverridesAuth(harness, path)) ? { id: path, path, harness } : harness
-  if (!saved && target === harness) return harness
+  const overrides = path && (await workspaceOverridesAuth(harness, path))
+  if (newlySelected && !overrides) return harness
+  const target = overrides ? { id: path, path, harness } : harness
   const availability = await harnessStore.getAvailability(target, true)
   if (availability.status === 'available') return harness
 }

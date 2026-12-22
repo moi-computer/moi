@@ -7,7 +7,7 @@ import { loginShellPath } from '../harness/shell-path'
 import { installHarness } from '../harness/install'
 import { logoutHarness } from '../harness/logout'
 import { getAppConfig } from '../app-config'
-import { selectDefaultHarness } from '../harness/default'
+import { ensureDefaultHarness } from '../harness/default'
 import { harnessStore } from '../harness/auth'
 import { allHarnesses, harnessFor, isRegisteredHarness } from '../harness/registry'
 
@@ -28,7 +28,7 @@ harnesses.get('/status', async c => {
     const availability = harnessStore.current(id) ?? checked[i]!
     statuses[id] = { name, iconUrl, availability, login: harnessStore.getLogin(id) }
   }
-  selectDefaultHarness(Object.keys(statuses))
+  await ensureDefaultHarness({ checkedIds: Object.keys(statuses) })
   return c.json(statuses)
 })
 

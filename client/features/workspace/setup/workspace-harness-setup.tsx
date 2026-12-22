@@ -1,47 +1,33 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback } from 'react'
 
 import { ScreenShell } from '@/client/components/shared/screen-shell'
 import { HarnessSetup } from '@/client/features/harness/harness-setup'
 import { isAcpHarness, type HarnessType, type LoginHarnessType } from '@/lib/harnesses'
-import { useChangeWorkspaceHarness, useWorkspaceHarness } from '../api'
+import { type useChangeWorkspaceHarness, useWorkspaceHarness } from '../api'
 import { useWorkspaceLayoutCtx } from '../workspace-layout-context'
 
 type WorkspaceHarnessSetupProps = {
   preselectedHarness?: LoginHarnessType
-  readyDefault?: HarnessType
-  onError: () => void
+  change: ReturnType<typeof useChangeWorkspaceHarness>
   onClose: () => void
 }
 
 export function WorkspaceHarnessSetup({
   preselectedHarness,
-  readyDefault,
-  onError,
+  change,
   onClose
 }: WorkspaceHarnessSetupProps) {
-  const { workspaceId, harness } = useWorkspaceLayoutCtx()
+  const { workspaceId } = useWorkspaceLayoutCtx()
   const workspace = useWorkspaceHarness(workspaceId)
   const credentialsError =
     workspace.data?.hasAuthOverrides && workspace.data.availability.status === 'login-required'
       ? new Error('Check your agent credentials under Environment in workspace settings')
       : undefined
-  const [initialHarness] = useState(harness)
-  const { mutate, error, reset, isPending, variables } = useChangeWorkspaceHarness(workspaceId, {
-    harness: initialHarness
-  })
+  const { mutate, error, reset, isPending, variables } = change
   const connect = useCallback(
-    (next: HarnessType) => mutate(next, { onSuccess: onClose, onError }),
-    [mutate, onClose, onError]
+    (next: HarnessType) => mutate(next, { onSuccess: onClose }),
+    [mutate, onClose]
   )
-
-  // Connect a ready default in the background. Only show setup if that fails.
-  const initialDefault = useRef(readyDefault)
-  useEffect(() => {
-    if (!initialDefault.current) return
-    connect(initialDefault.current)
-    initialDefault.current = undefined
-  }, [connect])
-  if (readyDefault) return null
 
   function retry() {
     if (credentialsError) return workspace.refetch()

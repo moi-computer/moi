@@ -83,6 +83,19 @@ test('first assignment refreshes the agent and keeps the existing selection', as
   })
 })
 
+test('a late layout response cannot undo the first agent assignment', async () => {
+  const queryKey = workspaceKeys.layout('one')
+  const layout = createDefaultWorkspaceLayout()
+  client.setQueryData(queryKey, layout)
+  const response = Promise.withResolvers<typeof layout>()
+  const read = client.prefetchQuery({ queryKey, queryFn: () => response.promise })
+
+  await receiveWorkspaceHarness(client, 'one', 'codex')
+  response.resolve(layout)
+  await read
+  expect(client.getQueryData(queryKey)).toMatchObject({ harness: 'codex' })
+})
+
 test('an absent layout is not treated as an implicit Claude workspace', async () => {
   client.removeQueries({ queryKey: workspaceKeys.layout('one') })
   await receiveWorkspaceHarness(client, 'one', 'codex')

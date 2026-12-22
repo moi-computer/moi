@@ -555,7 +555,7 @@ export function WorkspaceContent({
     <WorkspaceFrame
       frame={frame}
       workspace={workspacePanel}
-      inert={!!setup && !setup.readyDefault}
+      inert={!!setup}
       chat={dockedChat}
       onClick={onNavigationClick}
     >

@@ -129,7 +129,7 @@ async function mount(
   if (unassignedDefault)
     client.setQueryData(['app-settings'], { defaultHarness: unassignedDefault })
   const agent = unassignedDefault ?? 'codex'
-  if (!check) client.setQueryData(['harness-status'], { [agent]: globalAuth })
+  if (!check || unassignedDefault) client.setQueryData(['harness-status'], { [agent]: globalAuth })
   const patches: unknown[] = []
   const requests: string[] = []
   const fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(
@@ -151,6 +151,9 @@ async function mount(
         if (path.startsWith('/api/harnesses/status')) {
           if (fail) throw new Error('Offline')
           return Response.json({ [agent]: check ? { availability: await check } : globalAuth })
+        }
+        if (path === '/api/harnesses/codex/auth/login') {
+          return Response.json({ id: 'login', url: 'https://example.invalid/login' })
         }
         throw new Error(`Unexpected request: ${path}`)
       },
@@ -252,6 +255,16 @@ function UnassignedWorkspace() {
     <ConnectHarnessButton onClick={requireHarness} />
   )
 }
+
+test('an expired default opens login even when the last visit cached it as ready', async () => {
+  const { requests, patches } = await mount(undefined, {
+    unassignedDefault: 'codex',
+    globalConnected: true,
+    check: Promise.resolve({ status: 'login-required', reason: 'Expired' })
+  })
+  expect(requests).toContain('/api/harnesses/codex/auth/login')
+  expect(patches).toHaveLength(0)
+})
 
 test.each(['codex', 'acp:demo'])(
   'connecting %s waits for an explicit retry after failure',

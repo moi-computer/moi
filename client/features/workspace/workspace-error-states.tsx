@@ -14,9 +14,7 @@ type RetryProps = {
   onRetry: () => void
 }
 
-type HarnessCheckFailedStateProps = RetryProps
-
-export function HarnessCheckFailedState(props: HarnessCheckFailedStateProps) {
+export function HarnessCheckFailedState(props: RetryProps) {
   return (
     <WorkspaceErrorMessage title="Could not check your agent" {...props}>
       Could not check this workspace’s agent. Try again.

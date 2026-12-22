@@ -23,7 +23,9 @@ export async function receiveWorkspaceHarness(
   }
   if (cached && !cached.harness) {
     // First assignment keeps the existing drafts, selections and pinned chat.
-    queryClient.setQueryData(workspaceKeys.layout(id), { ...cached, harness })
+    const queryKey = workspaceKeys.layout(id)
+    void queryClient.cancelQueries({ queryKey, exact: true })
+    queryClient.setQueryData(queryKey, { ...cached, harness })
     await Promise.all(
       [
         workspaceKeys.harness(id),
