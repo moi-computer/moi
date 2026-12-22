@@ -7,7 +7,7 @@ import { loadWorkspaceFileConfig } from './layout'
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 
-import type { HarnessType } from '@/lib/types'
+import type { HarnessType } from '@/lib/harnesses'
 
 import { harnessFor } from '../harness/registry'
 import { createDependencyInstallLogPath, scaffoldMoiDir } from './scaffold'

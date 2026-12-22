@@ -5,8 +5,16 @@
 //
 // Built-in harnesses are fixed. User-configured ACP harnesses (`acp:<id>`)
 // come from the harness list (./acp/harnesses.ts) and are built on first use.
-import { HARNESS_ORDER, acpHarnessId, acpHarness, isAcpHarness } from '@/lib/harness-types'
-import type { AcpHarnessType, BuiltinHarnessType, HarnessType, WorkspaceEntry } from '@/lib/types'
+import {
+  HARNESS_ORDER,
+  acpHarnessId,
+  acpHarness,
+  isAcpHarness,
+  type AcpHarnessType,
+  type BuiltinHarnessType,
+  type HarnessType
+} from '@/lib/harnesses'
+import type { WorkspaceEntry } from '@/lib/types'
 
 import { type AcpHarnessConfig, findAcpHarness, listAcpHarnesses } from './acp/harnesses'
 import { configuredAcpHarness, removedAcpHarness, retireAcpHarness } from './acp/harness'

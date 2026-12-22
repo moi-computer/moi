@@ -1,3 +1,4 @@
+import { LOGIN_HARNESSES, type LoginHarnessType } from '@/lib/harnesses'
 import { useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -21,15 +22,12 @@ import {
 } from '@/client/features/workspace/workspace-fallback-screen'
 import { WorkspaceLayoutContext } from '@/client/features/workspace/workspace-layout-context'
 import { createDefaultWorkspaceLayout } from '@/lib/workspace-layout'
-import { useWorkspaceSetup } from '@/client/features/workspace/setup/workspace-setup'
+import { HarnessSetup } from '@/client/features/harness/harness-setup'
+import { useWorkspaceReadiness } from '@/client/features/workspace/setup/use-workspace-readiness'
 import { WorkspaceWelcomeState } from '@/client/features/workspace/setup/workspace-welcome-state'
 import type { AppEnvironment } from '@/lib/types'
 import { harnessLabel } from '@/client/lib/harness-presentation'
-import {
-  useHarnessIconUrl,
-  useHarnessStatus,
-  type LoginHarnessType
-} from '@/client/features/harness/api'
+import { useHarnessIconUrl, useHarnessStatus } from '@/client/features/harness/api'
 import {
   createSetupMocks,
   MOCK_SIGN_IN_URL,
@@ -69,6 +67,9 @@ function SetupPreview({ mocks, client, environment, harness, scenario }: SetupPr
     const params = new URLSearchParams({ environment, harness, scenario, ...next })
     window.location.assign(`?${params.toString()}`)
   }
+  function showWelcome() {
+    restart({ scenario: 'welcome' })
+  }
   function update(action: () => void) {
     action()
     void client.invalidateQueries()
@@ -104,7 +105,7 @@ function SetupPreview({ mocks, client, environment, harness, scenario }: SetupPr
           ))}
         </div>
         <div className="flex flex-wrap gap-2" role="group" aria-label="Agent">
-          {(['claude-code', 'codex'] as const).map(value => (
+          {LOGIN_HARNESSES.map(value => (
             <Button
               key={value}
               size="sm"
@@ -151,8 +152,16 @@ function SetupPreview({ mocks, client, environment, harness, scenario }: SetupPr
             <WorkspaceFallbackScreen>
               <WorkspaceLoadingState />
             </WorkspaceFallbackScreen>
+          ) : scenario === 'missing-folder' ? (
+            <MissingFolderPreview />
           ) : (
-            <SetupScreen />
+            <WorkspaceFallbackScreen showPanel>
+              <HarnessSetup
+                preselectedHarness={harness}
+                onComplete={showWelcome}
+                onSkip={showWelcome}
+              />
+            </WorkspaceFallbackScreen>
           )}
         </main>
       </WorkspaceLayoutContext>
@@ -200,10 +209,9 @@ function SetupPreview({ mocks, client, environment, harness, scenario }: SetupPr
   )
 }
 
-function SetupScreen() {
+function MissingFolderPreview() {
   const [path] = useLocation()
-  const { content, ready, showPanel } = useWorkspaceSetup()
-  if (ready) return null
+  const { content, showPanel } = useWorkspaceReadiness()
   return path === '/' ? (
     <div
       role="status"

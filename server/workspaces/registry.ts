@@ -10,8 +10,8 @@ import { lock } from 'proper-lockfile'
 import { workspaceIdFromName } from '@/lib/workspace-name'
 import { sameRemoteWorkspace, type RemoteWorkspaceTarget } from '@/lib/workspace-config'
 import { newWorkspaceId, validateWorkspaceId, workspaceIdWithSuffix } from '@/lib/ids'
-import type { WorkspaceSuggestion, WorkspaceEntry, HarnessType } from '@/lib/types'
-import { orderHarnesses } from '@/lib/harness-types'
+import type { WorkspaceSuggestion, WorkspaceEntry } from '@/lib/types'
+import { orderHarnesses, type HarnessType } from '@/lib/harnesses'
 
 import { DATA_DIR } from '../data-dir'
 import { allHarnesses } from '../harness/registry'
@@ -119,7 +119,7 @@ async function previousWorkspaceId(
   return id
 }
 
-export type RegisterOptions = {
+type RegisterOptions = {
   // Register under this id instead of a generated one. Only accepted while the
   // workspace is unregistered — see `workspaceIdError`.
   id?: string

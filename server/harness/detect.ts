@@ -11,8 +11,12 @@
 import { existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
-import { BUILTIN_HARNESS_LABEL, acpHarnessId, isAcpHarness } from '@/lib/harness-types'
-import type { HarnessType } from '@/lib/types'
+import {
+  BUILTIN_HARNESS_LABEL,
+  acpHarnessId,
+  isAcpHarness,
+  type HarnessType
+} from '@/lib/harnesses'
 
 import { findAcpHarness } from './acp/harnesses'
 import { listCodexWorkspaceSuggestions } from './codex/workspace-suggestions'

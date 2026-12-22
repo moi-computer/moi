@@ -9,7 +9,7 @@
 // Provider-agnostic: `AcpSpawnSpec` says what to spawn, everything else here
 // is protocol. See ./wire.ts for the message shapes.
 import type { InitializeResponse, RequestPermissionRequest } from './wire'
-import type { HarnessType } from '@/lib/types'
+import type { HarnessType } from '@/lib/harnesses'
 
 import { agentCommand } from '../../agent-launcher'
 import { debug } from '../../debug'

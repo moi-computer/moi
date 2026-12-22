@@ -98,13 +98,25 @@ describe('Chat', () => {
   })
 
   test(
-    'agent signed out',
+    'agent signed out in a workspace with a widget',
     async page => {
+      let transcriptRequests = 0
+      await page.route(`**/api/workspaces/${WORKSPACE}/sessions/*/events`, route => {
+        transcriptRequests++
+        return route.fallback()
+      })
       await page.goto(WORKSPACE_PAGE)
-      await expect(page.getByText('Set up Claude')).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Add agent' })).toBeVisible()
+      await expect(page.getByRole('region', { name: 'Workspace setup' })).toHaveCount(0)
+      await expect(page.getByPlaceholder('Do anything')).toHaveCount(0)
+      await expect(page.getByRole('separator', { name: 'Resize chat' })).toHaveCount(0)
+      expect(transcriptRequests).toBe(0)
     },
     {
       api: {
+        [`/api/workspaces/${WORKSPACE}/widgets`]: {
+          widgets: [{ id: 'launch-brief', config: { colSpan: 2, rowSpan: 1 } }]
+        },
         '/api/harnesses/status': {
           ...HARNESSES,
           'claude-code': {

@@ -338,7 +338,7 @@ export const ModelPicker = memo(function ModelPicker({ sessionId }: ModelPickerP
   // (currently …)"). Drop it and name the concrete model it resolves to.
   const allModels = data?.models ?? []
   const defaultEntry = allModels.find(model => model.value === 'default')
-  const models = data
+  const models = data?.harness
     ? sortModelsByHarnessOrder(
         allModels.filter(model => model.value !== 'default'),
         data.harness

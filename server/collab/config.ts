@@ -1,4 +1,4 @@
-import type { HarnessType } from '@/lib/types'
+import type { HarnessType } from '@/lib/harnesses'
 
 import { getAppConfig } from '../app-config'
 import { collabSkillReferencePath } from './skill'

@@ -5,7 +5,6 @@ import {
   stageDrawingDraft
 } from '@/client/features/chat/composer/attachments/draft-attachments'
 import { attachmentKey, liveStore } from '@/client/features/chat/chat-store'
-import { useLatestRef } from '@/client/lib/use-latest-ref'
 import type { WorkspaceTabId } from '@/lib/types'
 
 import { useDrawingLayer } from './use-drawing-layer'
@@ -17,7 +16,6 @@ type UseViewSketchOptions = {
   source: WorkspaceTabId
   workspaceId: string
   onEditingStart: () => void
-  onContinueInChat: () => void
 }
 
 export type ViewSketchController = ReturnType<typeof useViewSketch>
@@ -28,17 +26,14 @@ export function useViewSketch({
   sessionId,
   source,
   workspaceId,
-  onEditingStart,
-  onContinueInChat
+  onEditingStart
 }: UseViewSketchOptions) {
   const attachmentIdRef = useRef(`sketch:${viewId}`)
   const uploadRevisionRef = useRef(0)
   const uploadedBlobRef = useRef<Blob | null>(null)
   const pendingStageRef = useRef<Promise<void> | null>(null)
   const acceptExportsRef = useRef(true)
-  const [continuing, setContinuing] = useState(false)
-  const onEditingStartRef = useLatestRef(onEditingStart)
-  const onContinueInChatRef = useLatestRef(onContinueInChat)
+  const [finishing, setFinishing] = useState(false)
 
   // While drawing, every commit only refreshes the chip's local preview. The
   // single upload happens when the sketching session ends: prepareForSend
@@ -104,7 +99,7 @@ export function useViewSketch({
   const drawing = useDrawingLayer({
     mode: 'sketch',
     onChange: change,
-    onEditingStart: () => onEditingStartRef.current()
+    onEditingStart
   })
   const { controls } = drawing
 
@@ -116,16 +111,15 @@ export function useViewSketch({
     await uploadIfNeeded(await controls.deactivate())
   }, [controls, uploadIfNeeded])
 
-  const continueInChat = useCallback(async () => {
-    if (continuing) return
-    setContinuing(true)
+  const finish = useCallback(async () => {
+    if (finishing) return
+    setFinishing(true)
     try {
       await deactivate()
-      onContinueInChatRef.current()
     } finally {
-      setContinuing(false)
+      setFinishing(false)
     }
-  }, [continuing, deactivate, onContinueInChatRef])
+  }, [finishing, deactivate])
 
   const resetDocument = useCallback(async () => {
     acceptExportsRef.current = false
@@ -146,8 +140,8 @@ export function useViewSketch({
 
   return {
     ...drawing,
-    continuing,
-    continueInChat,
+    finishing,
+    finish,
     prepareForSend,
     resetDocument
   }

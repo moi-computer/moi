@@ -64,6 +64,7 @@ function readNavigation(
   function Probe() {
     const { activeTab, appletParams, isUnavailable } = useWorkspaceNavigation({
       views,
+      requireHarness: () => true,
       onOpenChat
     })
     return (
@@ -88,7 +89,6 @@ function readNavigation(
                 setLayout: () => {},
                 name: null,
                 cwd: null,
-                harness: null,
                 workspaceId: 'abc',
                 apiBase: '/api/workspaces/abc',
                 isRemote: false,

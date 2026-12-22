@@ -31,8 +31,7 @@ function renderPendingView(
       chatOpen,
       workspaceId: 'workspace-1',
       onEditingStart: () => undefined,
-      onContinueInChat: () => undefined,
-      onOpenChat: () => undefined,
+      onOpenChat: () => true,
       onDiscard: () => undefined
     })
   )

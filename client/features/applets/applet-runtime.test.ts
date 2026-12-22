@@ -2,7 +2,7 @@ import { seedWorkspaceInfo } from '@/client/features/workspace/workspace-test-ut
 import { beforeEach, afterEach } from 'bun:test'
 import { queryClient } from '@/client/api/query-client'
 import * as appletLog from './applet-log'
-import { describe, expect, test, spyOn } from 'bun:test'
+import { describe, expect, mock, test, spyOn } from 'bun:test'
 import { toast } from '@/client/components/ui/toast'
 import type { AppletBridge } from '@/lib/types'
 
@@ -46,6 +46,26 @@ function subscribeChat(workspaceId: string) {
 }
 
 describe('bridge validation', () => {
+  test('blocked agent actions emit nothing and can be retried immediately after setup', () => {
+    const runtime = appletRuntime(crypto.randomUUID())
+    const { bridge } = runtime.connect(VIEW)
+    const send = mock(() => {})
+    const attach = mock(() => {})
+    runtime.on('sendChatMessage', send)
+    runtime.on('addChatAttachment', attach)
+    const requireHarness = mock(() => false)
+    const release = runtime.guardHarnessActions(requireHarness)
+    const file = { type: 'file', file: new File(['test'], 'notes.txt') }
+    bridge.addChatAttachment(file)
+    bridge.sendChatMessage({ message: 'Review', attachments: [file] })
+    expect(requireHarness).toHaveBeenCalledTimes(2)
+    expect(attach).not.toHaveBeenCalled()
+    expect(send).not.toHaveBeenCalled()
+    release()
+    bridge.sendChatMessage({ message: 'Review', attachments: [file] })
+    expect(send).toHaveBeenCalledTimes(1)
+  })
+
   test('emits URL navigation and rejects malformed addresses', () => {
     const ws = `ws-${crypto.randomUUID()}`
     seedWorkspaceInfo(ws)

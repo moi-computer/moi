@@ -334,8 +334,8 @@ test('visitor can accept, open and leave the mock workspace', async () => {
   const { api } = await import('../server/api')
   const { listWorkspaces, setRegistryPath, DEFAULT_REGISTRY_PATH } =
     await import('../server/workspaces/registry')
-  const { codexHarness } = await import('../server/harness/codex')
-  const available = spyOn(codexHarness, 'availability').mockResolvedValue({ status: 'available' })
+  const harness = await import('../server/workspaces/harness')
+  const choose = spyOn(harness, 'chooseWorkspaceHarness').mockResolvedValue('codex')
   const { origin, request, forwarded, referencePath } = await setup(async req => {
     if (req.method === 'POST' || new URL(req.url).pathname !== '/api/workspaces')
       return api.fetch(req)
@@ -344,10 +344,10 @@ test('visitor can accept, open and leave the mock workspace', async () => {
   setRegistryPath(referencePath + '.registry.json')
   cleanups.push(() => {
     setRegistryPath(DEFAULT_REGISTRY_PATH)
-    available.mockRestore()
+    choose.mockRestore()
   })
   const remote = { user_id: 'alice', workspace_id: 'owner-board' }
-  const open = { method: 'POST', body: JSON.stringify({ remote, harness: 'codex' }) }
+  const open = { method: 'POST', body: JSON.stringify({ remote }) }
   expect((await fetch(origin + '/api/workspaces', open)).status).toBe(401)
   expect((await request('/api/workspaces', open)).status).toBe(404)
   expect((await fetch(origin + '/cloud/api/workspaces/invitations')).status).toBe(401)

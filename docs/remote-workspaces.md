@@ -21,9 +21,12 @@ for the full storage map.
 
 ## Chat and agent
 
-Each member chats with their own agent on their own machine. The reference's entry in
-`DATA_DIR/workspaces.json` stores it as `harness`, as for a local workspace, and workspace settings
-change it. Registration accepts an optional `harness` (`claude-code` or `codex`).
+Each member uses their own agent. When a member joins, Moi picks Claude if it’s ready,
+then ChatGPT. If neither is ready, the member can use the workspace without chat and
+select **Add agent** later. Empty workspaces offer setup on open with **Skip for now**.
+
+Moi saves the member’s choice as `harness` in `DATA_DIR/workspaces.json`. Members can
+change it in workspace settings.
 
 The member’s agent runs in the linked folder and reaches the owner’s
 files through the CLI ([Remote operations](remote-cli.md#remote-operations)).
@@ -36,14 +39,14 @@ Owner build events do not reach visitors; `moi refresh` re-reads the owner's wid
 
 ## Routing
 
-Accepting an invitation in Moi opens the workspace with the chosen agent. An external link uses
+Accepting an invitation in Moi opens the workspace. An external link uses
 `/workspace/{ownerId}:{workspaceId}`. Moi checks access, opens or creates the local reference with
-`POST /api/workspaces`, and redirects to `/workspace/{localId}`, preserving the path and query.
-On first open, a member who hasn’t picked an agent yet chooses one. A 404 shows the access-denied screen. Temporary failures offer **Try again**.
+`POST /api/workspaces` using only the `remote` field, and redirects to `/workspace/{localId}`,
+preserving the path and query. A 404 shows the access-denied screen. Temporary failures offer **Try again**.
 
 For a new join, Moi takes the owner’s workspace ID as the local ID. If `team-board` is taken, Moi tries `team-board-2`, then `team-board-3`. Local creation and remote joins use the same availability check. A folder in Moi’s workspace directory reserves its name even before registration. The CLI keeps the directory passed to `moi init` and uses the first available ID. Existing registrations keep their local IDs and paths.
 
-Registered workspaces use their local ID. Their info response provides `apiBase`, `isRemote`, and the visitor's `harness`; the loader fetches owner content when needed and exposes the prefix through context:
+Registered workspaces use their local ID. Their info response provides `apiBase`, `isRemote`, and the visitor’s `harness` when assigned. The loader fetches owner content when needed and exposes the prefix through context.
 
 - local: `/api/workspaces/{localId}`
 - remote: `/api/workspaces/{user_id}:{workspace_id}`

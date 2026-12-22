@@ -6,6 +6,7 @@ import { join } from 'node:path'
 
 import { installWorkspaceSkills } from '../skills/workspace'
 import * as remoteClient from '../remote/client'
+import * as harness from './harness'
 import { createRemoteWorkspaceReference } from './remote-workspace-reference'
 import { syncRemoteWorkspaces } from './remote'
 import * as appConfig from '../app-config'
@@ -174,6 +175,7 @@ test('workspace cleanup unlinks the skill and preserves its target and linked pa
 })
 
 test('sync removes references missing from the remote workspace list', async () => {
+  spyOn(harness, 'chooseWorkspaceHarness').mockResolvedValue(undefined)
   const gone = await createRemoteWorkspaceReference({ user_id: 'alice', workspace_id: 'board' })
   await updateWorkspaceState(gone, state => void (state.pinnedSessionId = 'alice-chat'))
   const retained = await reference(join(root, 'remote-notes-def'), 'notes')

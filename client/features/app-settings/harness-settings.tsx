@@ -1,3 +1,4 @@
+import { LOGIN_HARNESSES, type LoginHarnessType } from '@/lib/harnesses'
 import { Dialog } from '@base-ui/react/dialog'
 import { useState } from 'react'
 import { useAppConfig } from '@/client/api/app-config'
@@ -12,12 +13,10 @@ import {
   FieldGroup,
   FieldTitle
 } from '@/ui-components/field'
-import type { HarnessAvailability, LoginHarnessType } from '@/lib/types'
+import type { HarnessAvailability } from '@/lib/types'
 import { useHarnessLogout, useHarnessStatuses } from '../harness/api'
-import { HarnessLoginPanel } from '../harness/harness-login-panel'
+import { HarnessSetup } from '../harness/harness-setup'
 import { SettingsSection } from './settings-section'
-
-const loginHarnesses = ['claude-code', 'codex'] as const
 
 export function HarnessSettings() {
   const [selectedHarness, setSelectedHarness] = useState<LoginHarnessType>()
@@ -38,7 +37,11 @@ export function HarnessSettings() {
               Log in to {harnessPresentation(selectedHarness).label}
             </Dialog.Title>
             <ScreenShell>
-              <HarnessLoginPanel harness={selectedHarness} onConnected={close} autoStart />
+              <HarnessSetup
+                preselectedHarness={selectedHarness}
+                onComplete={close}
+                onSkip={close}
+              />
             </ScreenShell>
           </Dialog.Popup>
         </Dialog.Portal>
@@ -47,7 +50,7 @@ export function HarnessSettings() {
   }
   if (statuses.isError) return null
 
-  const visible = loginHarnesses.filter(id => {
+  const visible = LOGIN_HARNESSES.filter(id => {
     if (statuses.isPending) return true
     const availability = statuses.data[id]?.availability
     if (!availability) return false

@@ -40,17 +40,22 @@ const rememberedAddresses = new Map<string, Map<WorkspaceTabId, string>>()
 
 type UseWorkspaceNavigationOptions = {
   views: ViewInfo[]
+  requireHarness: () => boolean
   onOpenChat: () => void
 }
 
-export function useWorkspaceNavigation({ views, onOpenChat }: UseWorkspaceNavigationOptions) {
+export function useWorkspaceNavigation({
+  views,
+  onOpenChat,
+  requireHarness
+}: UseWorkspaceNavigationOptions) {
   const queryClient = useQueryClient()
   const { workspaceId, apiBase } = useWorkspaceLayoutCtx()
   const [tabsState, saveTabs, saveActiveTab] = useWorkspaceTabs(views)
-  const latest = useRef({ views, tabsState, onOpenChat })
+  const latest = useRef({ views, tabsState, onOpenChat, requireHarness })
   useLayoutEffect(() => {
-    latest.current = { views, tabsState, onOpenChat }
-  }, [views, tabsState, onOpenChat])
+    latest.current = { views, tabsState, onOpenChat, requireHarness }
+  }, [views, tabsState, onOpenChat, requireHarness])
   const selectLinkedChat = useSelectLinkedChat()
   const navigationRequest = useRef<{ controller: AbortController; address: string } | null>(null)
   const [, setLocation] = useLocation()
@@ -120,6 +125,10 @@ export function useWorkspaceNavigation({ views, onOpenChat }: UseWorkspaceNaviga
         const targetPath = target.slice(prefix.length).split('?', 1)[0]
         if (targetPath === 'chat' || targetPath.startsWith('chats/')) {
           const { tab, href } = currentPage()
+          if (!latest.current.requireHarness()) {
+            commit(resolveUrl(href, { workspaceId, base, apiBase }))
+            return
+          }
           const destination =
             targetPath === 'chat'
               ? tab

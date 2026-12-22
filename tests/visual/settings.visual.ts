@@ -61,6 +61,9 @@ describe('Settings', () => {
       await login.click()
       await expect(link).toBeVisible()
       expect(starts).toBe(1)
+      await dialog.getByRole('button', { name: 'Skip for now' }).click()
+      await expect(login).toBeVisible()
+      await expect(dialog).toHaveCount(0)
     },
     {
       viewports: { desktop: { width: 1280, height: 800 }, mobile: { width: 390, height: 844 } }

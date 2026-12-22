@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { setAppSettingsDir } from '../app-settings'
 import { DATA_DIR } from '../data-dir'
 import * as executable from '../harness/executable'
+import { harnessStore } from '../harness/auth'
 import { claudeCodeHarness } from '../harness/claude-code'
 import { changeWorkspaceHarness } from './change-harness'
 import { reserveWorkspaceOperation, withHarnessTransition } from './harness-transition'
@@ -37,6 +38,17 @@ afterEach(async () => {
   setWorkspaceStateRoot(DEFAULT_WORKSPACE_STATE_ROOT)
   await rm(root, { recursive: true, force: true })
 })
+test('first assignment preserves the selected chat of a workspace without a harness', async () => {
+  const ws = await registerWorkspace(root)
+  expect((await getWorkspace(ws.id))?.harness).toBeUndefined()
+  await updateWorkspaceState(ws, state => {
+    state.selected.overview = 'existing'
+  })
+  await changeWorkspaceHarness(ws, 'codex')
+  expect((await getWorkspace(ws.id))?.harness).toBe('codex')
+  expect((await readWorkspaceState(ws)).selected.overview).toBe('existing')
+})
+
 test('switches in place and preserves metadata while resetting selections and pending builds', async () => {
   const ws = await registerWorkspace(root, { harness: 'claude-code', name: 'My workspace' })
   await updateWorkspaceState(ws, state => {
@@ -58,7 +70,6 @@ test('switches in place and preserves metadata while resetting selections and pe
   expect(state.pinnedSessionId).toBeUndefined()
   expect(state.sessions.old?.config?.model).toBe('old-model')
   expect(state.pendingViews.view).toEqual({ requirements: 'A dashboard', status: 'draft' })
-  // A later choice wins even when its caller still holds the original registration.
   await changeWorkspaceHarness(ws, 'claude-code')
   expect((await getWorkspace(ws.id))?.harness).toBe('claude-code')
   expect((await listWorkspaces()).map(entry => entry.id)).toEqual([ws.id])
@@ -175,7 +186,7 @@ test('prepares missing skills once, shares concurrent preparation, and retries f
 for (const harness of ['claude-code', 'codex'] as const) {
   test(`preparing ${harness} installs the shared skill and Claude link`, async () => {
     const { prepareWorkspaceHarness } = await import('./change-harness')
-    const ws = await registerWorkspace(root, { harness: harness })
+    const ws = await registerWorkspace(root, { harness })
     await prepareWorkspaceHarness(ws)
     expect(
       await Bun.file(join(root, '.agents', 'skills', 'moi-workspace', 'SKILL.md')).exists()
@@ -185,6 +196,42 @@ for (const harness of ['claude-code', 'codex'] as const) {
     )
   })
 }
+
+test('a late login cannot replace a newer agent or reset its selected chat', async () => {
+  const ws = await registerWorkspace(root)
+  const probe = spyOn(harnessStore, 'getAvailability').mockImplementation(async () => {
+    await changeWorkspaceHarness(ws, 'codex')
+    await updateWorkspaceState(ws, state => {
+      state.selected.overview = 'new'
+    })
+    return { status: 'available' }
+  })
+  restore.push(() => probe.mockRestore())
+  await expect(changeWorkspaceHarness(ws, 'claude-code', {})).rejects.toThrow(
+    'The workspace agent changed'
+  )
+  expect((await getWorkspace(ws.id))?.harness).toBe('codex')
+  expect((await readWorkspaceState(ws)).selected.overview).toBe('new')
+})
+
+test('connecting checks workspace credentials before switching agents', async () => {
+  const ws = await registerWorkspace(root, { harness: 'codex' })
+  await Bun.write(join(root, '.env'), 'CLAUDE_CONFIG_DIR=/workspace/credentials')
+  const probe = spyOn(claudeCodeHarness, 'availability').mockResolvedValue({
+    status: 'login-required',
+    reason: 'Workspace credentials required'
+  })
+  restore.push(() => probe.mockRestore())
+  const response = await api.request(`/api/workspaces/${ws.id}/harness`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ harness: 'claude-code', expected: { harness: 'codex' } })
+  })
+  expect(response.status).toBe(409)
+  expect(await response.text()).toBe('Workspace credentials required')
+  expect(probe.mock.calls[0][0]?.path).toBe(root)
+  expect((await getWorkspace(ws.id))?.harness).toBe('codex')
+})
 
 test('the harness route uses its own lock and still refuses an active operation', async () => {
   const ws = await registerWorkspace(root, { harness: 'claude-code' })
@@ -209,7 +256,7 @@ test('a view named harness cannot bypass the operation lock', async () => {
   await updateWorkspaceState(ws, state => {
     state.pendingViews.harness = { status: 'draft', requirements: '' }
   })
-  await withHarnessTransition(ws, async () => {
+  await withHarnessTransition(ws.id, async () => {
     const response = await api.request(`/api/workspaces/${ws.id}/views/harness`, {
       method: 'PATCH',
       headers: { 'content-type': 'application/json' },

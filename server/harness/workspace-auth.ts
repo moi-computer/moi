@@ -1,4 +1,4 @@
-import type { HarnessType } from '@/lib/types'
+import { isLoginHarness, type HarnessType } from '@/lib/harnesses'
 
 // Model and other runtime settings alone don't change the account.
 const credentialKeys = {
@@ -16,7 +16,7 @@ const credentialKeys = {
 }
 
 export function hasWorkspaceAuthOverrides(harness: HarnessType, env: Record<string, string>) {
-  if (harness !== 'codex' && harness !== 'claude-code') return false
+  if (!isLoginHarness(harness)) return false
   const keys = ['HOME', 'USERPROFILE', 'XDG_CONFIG_HOME', ...credentialKeys[harness]]
   if (keys.some(key => env[key] !== undefined && env[key] !== (process.env[key] ?? ''))) return true
   if (harness !== 'claude-code') return false

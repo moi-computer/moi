@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { ScreenShell } from '@/client/components/shared/screen-shell'
-import { Button } from '@/client/components/ui/button'
-import { IdeaOptions } from '@/client/features/onboarding/workspace-setup-step'
+import { SetupSkipButton } from '@/client/components/shared/setup-screen'
+import { IdeaOptions } from '@/client/features/onboarding/workspace-setup'
 import type { OnboardingIdea, OnboardingViewPlan } from '@/lib/onboarding'
 
 // Fixed preview data. These actions never call discovery or create a workspace.
@@ -65,9 +65,9 @@ export function OnboardingPreviewPage() {
           onSelect={setSelectedIdeaId}
           feedback={null}
           footer={
-            <Button size="lg" variant="ghost" onClick={() => setSelectedIdeaId(undefined)}>
-              {selectedIdeaId ? 'Reset preview' : 'Skip onboarding'}
-            </Button>
+            <SetupSkipButton onClick={() => setSelectedIdeaId(undefined)}>
+              {selectedIdeaId ? 'Reset preview' : undefined}
+            </SetupSkipButton>
           }
         />
       </ScreenShell>

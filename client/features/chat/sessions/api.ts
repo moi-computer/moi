@@ -147,10 +147,10 @@ export function useArchiveWorkspaceSession(workspaceId: string) {
   })
 }
 
-export function useSessionView(workspaceId: string, sessionId: string | null) {
+export function useSessionView(workspaceId: string, sessionId: string | null, enabled: boolean) {
   return useQuery({
     ...sessionViewOptions(workspaceId, sessionId ?? ''),
-    enabled: Boolean(sessionId)
+    enabled: enabled && Boolean(sessionId)
   })
 }
 

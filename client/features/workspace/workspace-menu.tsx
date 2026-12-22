@@ -31,7 +31,7 @@ export function WorkspaceMenu({ onOpenTheme }: WorkspaceMenuProps) {
     <WorkspaceSettingsDialog>
       <DropdownMenu onOpenChange={setMenuOpen}>
         <DropdownMenuTrigger
-          className="flex min-w-0 cursor-pointer items-center gap-2 rounded-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+          className="flex max-w-max min-w-5 flex-1 cursor-pointer items-center gap-2 rounded-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
           aria-label={`${name ?? 'Workspace'} menu`}
           onPointerEnter={() => setIconHovered(true)}
           onPointerLeave={() => setIconHovered(false)}

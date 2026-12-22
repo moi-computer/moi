@@ -1,5 +1,4 @@
-import { useHarnessStatus } from '@/client/features/harness/api'
-import { useWorkspaceHarness } from '@/client/features/workspace/api'
+import { useWorkspaceHarnessAvailability } from '@/client/features/workspace/api'
 import { resolveAgentAvailability, type AgentAvailability } from '@/client/lib/agent-availability'
 
 import { ErrorBanner } from './banners/error-banner'
@@ -24,24 +23,14 @@ export function useWorkspaceComposerState(
   workspaceId: string,
   { chatError, onDismissChatError, chatLoadError, onRetryChatLoad }: WorkspaceComposerStateOptions
 ): WorkspaceComposerState {
-  const workspace = useWorkspaceHarness(workspaceId)
-  const harness = workspace.data
-  const status = useHarnessStatus(
-    harness?.hasAuthOverrides || harness?.isFolderMissing ? undefined : harness?.harness
-  )
-  const readiness = status.isEnabled ? status : workspace
-  const error = readiness.error ?? workspace.error
-  const refetch = workspace.isError ? workspace.refetch : readiness.refetch
-  const availability = readiness.data?.availability
+  const { availability, isError, refetch } = useWorkspaceHarnessAvailability(workspaceId)
   const { bannerProps: skillUpdateBanner } = useWorkspaceSkillUpdates(workspaceId)
-  const agentAvailability = resolveAgentAvailability(availability, Boolean(error))
+  const agentAvailability = resolveAgentAvailability(availability, isError)
   // Recovery hides chat. Only checks that leave the workspace visible need a banner.
-  const statusBanner: ComposerBanner | undefined = error
+  const statusBanner: ComposerBanner | undefined = isError
     ? {
         tone: 'error',
-        content: (
-          <ErrorBanner error="Could not check agent availability" onRetry={() => void refetch()} />
-        )
+        content: <ErrorBanner error="Could not check agent availability" onRetry={refetch} />
       }
     : undefined
   let chatErrorBanner: ComposerBanner | undefined

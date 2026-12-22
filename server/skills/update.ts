@@ -1,6 +1,7 @@
 import { basename } from 'node:path'
 
-import type { WorkspaceSkillsStatus, WorkspaceSkillStatus, HarnessType } from '@/lib/types'
+import type { HarnessType } from '@/lib/harnesses'
+import type { WorkspaceSkillsStatus, WorkspaceSkillStatus } from '@/lib/types'
 
 import type { AppletDeclarationFile } from '../applets/declarations'
 import { syncAppletDeclarations } from '../applets/declarations'

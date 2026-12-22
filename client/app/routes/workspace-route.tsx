@@ -10,14 +10,12 @@ import { useWorkspaceHarnessChanges } from '@/client/features/workspace/harness-
 import { useWorkspaceTheme } from '@/client/runtime/workspace-theme'
 import { CollabProvider } from '@/client/features/collab'
 import { useQueryClient } from '@tanstack/react-query'
-import { useLocation } from 'wouter'
-import { AddWorkspaceDialog } from '@/client/features/workspace/add/add-workspace-dialog'
-import { useChangeWorkspaceHarness, useWorkspaceLayout } from '@/client/features/workspace/api'
+import { useWorkspaceLayout } from '@/client/features/workspace/api'
 import { useWorkspaceSocket } from '@/client/features/workspace/use-workspace-socket'
 import { useStoreSocket } from '@/client/features/store/use-store-socket'
 
 import { workspaceKeys } from '@/client/api/workspace-keys'
-import { homePath, useAppConfig } from '@/client/api/app-config'
+import { useAppConfig } from '@/client/api/app-config'
 import { SidebarLayout } from '@/client/app/shell/sidebar-layout'
 import { useWorkspaces } from '@/client/features/home/api'
 import { useAppletCacheInvalidation } from '@/client/features/applets/use-applet'
@@ -58,9 +56,7 @@ export function WorkspaceRoute({ id }: WorkspaceRouteProps) {
 
 function WorkspaceStartup({ id }: WorkspaceRouteProps) {
   const { environment } = useAppConfig()
-  const [, navigate] = useLocation()
   const queryClient = useQueryClient()
-  const change = useChangeWorkspaceHarness(id)
   const layout = useWorkspaceLayout(id)
   const personal = useWorkspaceState(id)
   const { data: workspaces } = useWorkspaces()
@@ -78,13 +74,11 @@ function WorkspaceStartup({ id }: WorkspaceRouteProps) {
   const widgets = useWidgets(id, missing ? undefined : confirmed?.apiBase)
   const workspacePending = layout.isPending || personal.isPending
   const openError = (!confirmed && layout.error) || (!personal.data && personal.error)
-  const needsAgent = confirmed?.isRemote && !confirmed.harness
-  const canOpen = Boolean(confirmed && !workspacePending && !openError && !missing)
-  const live = canOpen && !needsAgent
+  const live = Boolean(confirmed && !workspacePending && !openError && !missing)
   // Use the authoritative address for live updates, including the initial catch-up.
   const socket = useWorkspaceSocket(id, live)
   useStoreSocket(id, socket, live)
-  useWorkspaceHarnessChanges(id, live ? (confirmed?.harness ?? 'claude-code') : null)
+  useWorkspaceHarnessChanges(id, live ? confirmed?.harness : undefined)
   useWorkspaceTheme(live ? confirmed?.theme : undefined)
   useAppletCacheInvalidation()
 
@@ -104,26 +98,6 @@ function WorkspaceStartup({ id }: WorkspaceRouteProps) {
       queryClient.invalidateQueries({ queryKey: workspaceKeys.views(id) })
     }
   })
-
-  if (canOpen && needsAgent) {
-    return (
-      <WorkspaceLayoutProvider id={id} data={confirmed}>
-        <WorkspaceTabMetadata />
-        <AddWorkspaceDialog
-          workspaceName={confirmed.name || id}
-          isPending={change.isPending}
-          errorMessage={change.error?.message}
-          onClose={() => navigate(homePath())}
-          onSubmit={agent =>
-            change.mutate(agent, {
-              onSuccess: () =>
-                void queryClient.invalidateQueries({ queryKey: workspaceKeys.layout(id) })
-            })
-          }
-        />
-      </WorkspaceLayoutProvider>
-    )
-  }
 
   let problem: ReactNode
   if (missing) {

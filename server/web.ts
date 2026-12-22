@@ -301,7 +301,8 @@ export const app = Bun.serve<WsData>({
         }
         if (data.type === 'stop') {
           const workspace = await getWorkspace(data.workspaceId)
-          void harnessFor(workspace ?? undefined)
+          if (!workspace?.harness) return
+          void harnessFor(workspace)
             .interrupt(data.workspaceId, data.sessionId)
             .catch(() => {})
         }

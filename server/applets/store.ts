@@ -8,7 +8,7 @@ import {
   type StoreSnapshot
 } from '@/lib/store'
 
-import type { HarnessType } from '@/lib/types'
+import type { HarnessType } from '@/lib/harnesses'
 import { join } from 'node:path'
 
 import { publishStoreMessage, storeTopic } from '../events'

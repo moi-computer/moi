@@ -6,7 +6,7 @@
 // keep the picker fresh for free, and a provider fingerprint (Hermes: config
 // file mtimes) invalidates it when the default changes outside moi.
 import type { AcpModelState } from './wire'
-import type { HarnessType } from '@/lib/types'
+import type { HarnessType } from '@/lib/harnesses'
 
 import { type AcpScope, scopeKey } from './scope'
 

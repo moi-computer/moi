@@ -1,5 +1,6 @@
 import { sendWorkspaceMessage } from './send-message'
-import { afterEach, beforeEach, expect, test } from 'bun:test'
+import { harnessStore } from '../harness/auth'
+import { afterEach, beforeEach, expect, spyOn, test } from 'bun:test'
 import {
   DEFAULT_WORKSPACE_STATE_ROOT,
   readWorkspaceState,
@@ -56,7 +57,9 @@ let archived: string[]
 let stopped: string[]
 const selectedIn = async (tabId: WorkspaceTabId = 'overview') =>
   (await readWorkspaceState(ws)).selected[tabId]
+let readiness: ReturnType<typeof spyOn<typeof harnessStore, 'getAvailability'>>
 beforeEach(async () => {
+  readiness = spyOn(harnessStore, 'getAvailability').mockResolvedValue({ status: 'available' })
   dir = await mkdtemp(join(tmpdir(), 'moi-view-sessions-'))
   ws = { id: 'test', path: dir, harness: 'codex', addedAt: '' }
   setWorkspaceStateRoot(join(dir, 'state'))
@@ -97,11 +100,27 @@ beforeEach(async () => {
   }
 })
 afterEach(async () => {
+  readiness.mockRestore()
   Object.assign(harness, original)
   setWorkspaceStateRoot(DEFAULT_WORKSPACE_STATE_ROOT)
   setEventServer({ publish: () => {} })
   await rm(dir, { recursive: true, force: true })
 })
+test('a disconnected workspace rejects a chat before changing the selection or dispatching', async () => {
+  readiness.mockResolvedValue({ status: 'login-required', reason: 'Signed out' })
+  await expect(
+    sendWorkspaceMessage(ws, {
+      workspaceId: ws.id,
+      workspacePath: ws.path,
+      sessionId: 'new',
+      isNew: true,
+      content: 'Review'
+    })
+  ).rejects.toThrow('Signed out')
+  expect(await selectedIn()).toBeUndefined()
+  expect(sent).toHaveLength(0)
+})
+
 test('manual creation has no session until submission, then attaches once', async () => {
   const view = await createPendingView(ws)
   expect(view.buildSessionId).toBeUndefined()

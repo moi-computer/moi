@@ -8,6 +8,7 @@ import { DEFAULT_REGISTRY_PATH, setRegistryPath } from '../workspaces/registry'
 import { afterEach, beforeEach, expect, spyOn, test } from 'bun:test'
 
 import { api } from './index'
+import { harnessStore } from '../harness/auth'
 import { claudeCodeHarness } from '../harness/claude-code'
 import { codexHarness } from '../harness/codex'
 
@@ -32,7 +33,7 @@ function createWorkspace(type: unknown) {
   })
 }
 
-test('creating a workspace defaults a missing harness to Claude Code', async () => {
+test('creating a workspace validates its name without requiring a harness', async () => {
   const response = await api.request('/api/workspaces/create', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -87,6 +88,10 @@ test('creation uses a unique slug for the ID and folder while preserving the dis
   const directory = await mkdtemp(join(tmpdir(), 'moi-empty-workspace-'))
   setRegistryPath(join(directory, 'registry.json'))
   const root = spyOn(appConfig, 'createdWorkspacesRoot').mockReturnValue(directory)
+  const readiness = spyOn(harnessStore, 'getAvailability').mockResolvedValue({
+    status: 'login-required',
+    reason: 'Signed out'
+  })
   const provision = spyOn(init, 'provisionWorkspace').mockImplementation(async path => {
     await mkdir(path, { recursive: true })
     return { skillsDir: path, scaffold: 'exists' }
@@ -97,7 +102,8 @@ test('creation uses a unique slug for the ID and folder while preserving the dis
       ['claude-code', 'my-workspace-2', undefined],
       ['codex', 'cafe-research', 'Café / Research'],
       ['codex', 'cafe-research-2', 'Café / Research'],
-      ['codex', 'create-2', 'Create']
+      ['codex', 'create-2', 'Create'],
+      [undefined, 'no-agent', 'No agent']
     ] as const) {
       const response = await api.request('/api/workspaces/create', {
         method: 'POST',
@@ -114,6 +120,7 @@ test('creation uses a unique slug for the ID and folder while preserving the dis
       expect(provision).toHaveBeenCalledWith(join(directory, name!), harness)
     }
   } finally {
+    readiness.mockRestore()
     provision.mockRestore()
     root.mockRestore()
     setRegistryPath(DEFAULT_REGISTRY_PATH)

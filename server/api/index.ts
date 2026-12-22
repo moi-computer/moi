@@ -4,6 +4,7 @@ import { executeScratchOp } from '../scratchpad/executor'
 import type { ScratchOp, WorkspaceInfoResponse } from '@/lib/types'
 import { workspaceApiBase, parseRemoteWorkspaceTarget } from '@/lib/workspace-config'
 import { resolveWorkspaceEnv } from '../workspaces/env'
+import { chooseWorkspaceHarness, workspaceHarnessAvailability } from '../workspaces/harness'
 import { changeWorkspaceHarness } from '../workspaces/change-harness'
 import { HarnessTransitionError, reserveWorkspaceOperation } from '../workspaces/harness-transition'
 import { onboarding } from './onboarding'
@@ -29,8 +30,7 @@ import type {
   StartupResponse,
   UploadInfo,
   WorkspaceHarness,
-  WorkspaceEntry,
-  HarnessType
+  WorkspaceEntry
 } from '@/lib/types'
 import { isWorkspaceTabId } from '@/lib/workspace-tabs'
 
@@ -61,7 +61,7 @@ import {
 } from '../applets/thumbnails'
 import { getClientFrameLog, getWireLog } from '../harness/debug'
 import { loginShellPath } from '../harness/shell-path'
-import { canAddSharedWorkspaceWith, isSwitchableHarness } from '@/lib/harness-types'
+import { isSwitchableHarness, type HarnessType } from '@/lib/harnesses'
 import { allActiveSessions, harnessFor, isRegisteredHarness } from '../harness/registry'
 import {
   createWorkspaceDirectory,
@@ -213,8 +213,14 @@ one.patch('/harness', workspaceAccess('personal', { reserveOperation: false }), 
   if (getAppConfig().demo) return c.text('Changing agents is unavailable in the demo', 403)
   const body = await c.req.json().catch(() => null)
   if (!isSwitchableHarness(body?.harness)) return c.text('Invalid agent selection', 400)
+  const { expected } = body
+  if (
+    expected !== undefined &&
+    (!expected || typeof expected !== 'object' || Array.isArray(expected))
+  )
+    return c.text('Invalid expected agent selection', 400)
   try {
-    return c.json(await changeWorkspaceHarness(c.get('ws'), body.harness))
+    return c.json(await changeWorkspaceHarness(c.get('ws'), body.harness, expected))
   } catch (error) {
     if (error instanceof HarnessTransitionError) return c.text(error.message, 409)
     throw error
@@ -303,11 +309,9 @@ one.delete('/views/:viewId', personalWorkspace, async c => {
   try {
     const viewId = c.req.param('viewId')
     if (await getPendingView(ws, viewId)) {
+      const sessions = ws.harness ? harnessFor(ws).activeSessions() : []
       const active = new Set(
-        harnessFor(ws)
-          .activeSessions()
-          .filter(session => session.workspaceId === ws.id)
-          .map(session => session.sessionId)
+        sessions.filter(session => session.workspaceId === ws.id).map(session => session.sessionId)
       )
       await discardPendingView(ws, viewId, active)
     } else if (ws.remote) return c.text(OWNER_VIEW, 404)
@@ -365,7 +369,7 @@ one.post('/views/:viewId/submit', personalWorkspace, async c => {
     if (!getUpload(ws.id, attachment.uploadId))
       return c.text('Attachment not found or expired', 400)
   }
-  const availability = await harnessTypeAvailability(ws.harness ?? 'claude-code')
+  const availability = await workspaceHarnessAvailability(ws)
   if (availability.status !== 'available') return c.text(availability.reason, 400)
   try {
     const result = await submitView(ws, c.req.param('viewId'), {
@@ -558,11 +562,12 @@ one.put('/state/tabs', personalWorkspace, async c => {
 // The agent's chats. Tab ownership and settings come from `/state`.
 one.get('/sessions', personalWorkspace, async c => {
   const ws = c.get('ws')
-  return c.json(await harnessFor(ws).listSessions(ws))
+  return c.json(ws.harness ? await harnessFor(ws).listSessions(ws) : [])
 })
 
 one.put('/sessions/:sessionId/pin', personalWorkspace, async c => {
   const ws = c.get('ws')
+  if (!ws.harness) return c.text('Chat not found', 404)
   const sessionId = c.req.param('sessionId')
   const harness = harnessFor(ws)
   const found = (await harness.listSessions(ws)).some(session => session.sessionId === sessionId)
@@ -647,6 +652,7 @@ one.on(
 
 one.post('/sessions/:sessionId/archive', personalWorkspace, async c => {
   const ws = c.get('ws')
+  if (!ws.harness) return c.text('Chat not found', 404)
   const harness = harnessFor(ws)
   const sessionId = c.req.param('sessionId')
   if (!harness.archiveSession) return c.text('Chat archiving is not supported', 501)
@@ -667,13 +673,13 @@ one.post('/sessions/:sessionId/archive', personalWorkspace, async c => {
 one.get('/sessions/:sessionId/events', personalWorkspace, async c => {
   const ws = c.get('ws')
   const sessionId = c.req.param('sessionId')
-  return c.json(await harnessFor(ws).sessionEvents(ws, sessionId))
+  return c.json(ws.harness ? await harnessFor(ws).sessionEvents(ws, sessionId) : [])
 })
 
 one.get('/mcp', personalWorkspace, async c => {
   const ws = c.get('ws')
-  const harness = harnessFor(ws)
-  if (c.req.query('stream') !== 'true') return c.json((await harness.mcpStatus?.(ws)) ?? [])
+  const harness = ws.harness ? harnessFor(ws) : undefined
+  if (c.req.query('stream') !== 'true') return c.json((await harness?.mcpStatus?.(ws)) ?? [])
   let cancelled = false
   const encoder = new TextEncoder()
   return new Response(
@@ -684,7 +690,7 @@ one.get('/mcp', personalWorkspace, async c => {
         }
         try {
           const connectors =
-            (await harness.mcpStatus?.(ws, connectors => emit({ connectors }))) ?? []
+            (await harness?.mcpStatus?.(ws, connectors => emit({ connectors }))) ?? []
           emit({ connectors, done: true })
         } catch {
           emit({ error: 'Could not load connectors' })
@@ -706,6 +712,7 @@ one.get('/mcp', personalWorkspace, async c => {
 // `sinceWire`/`sinceBroadcast` are seq cursors so the page can poll deltas.
 one.get('/harness/debug', personalWorkspace, async c => {
   const ws = c.get('ws')
+  if (!ws.harness) return c.text('No agent configured', 404)
   const harness = harnessFor(ws)
   const sinceWire = Number(c.req.query('sinceWire') ?? 0) || 0
   const sinceBroadcast = Number(c.req.query('sinceBroadcast') ?? 0) || 0
@@ -763,8 +770,8 @@ one.post('/skills/update', personalWorkspace, async c => {
 // /harnesses/status; only workspace overrides and gateways are probed here.
 one.get('/harness', personalWorkspace, async c => {
   const ws = c.get('ws')
-  const harness = harnessFor(ws)
-  const capabilities = {
+  const harness = ws.harness ? harnessFor(ws) : undefined
+  const capabilities = harness && {
     harness: harness.id,
     supportsStreaming: harness.capabilities.supportsStreaming,
     supportsArchiving: Boolean(harness.archiveSession)
@@ -774,6 +781,12 @@ one.get('/harness', personalWorkspace, async c => {
       ...capabilities,
       isFolderMissing: true,
       availability: { status: 'unavailable', reason: 'Workspace folder not found' },
+      models: []
+    } satisfies WorkspaceHarness)
+  }
+  if (!harness) {
+    return c.json({
+      availability: await workspaceHarnessAvailability(ws),
       models: []
     } satisfies WorkspaceHarness)
   }
@@ -1098,7 +1111,9 @@ async function mergeWorkspaceList(entries: WorkspaceEntry[]) {
       if (e.trashedAt) return row
       const preview = await getWorkspacePreview(e.path, {
         layout,
-        getHarnessPreview: includeMessage => listActivityPreview(e, includeMessage),
+        getHarnessPreview: e.harness
+          ? includeMessage => listActivityPreview(e, includeMessage)
+          : undefined,
         apiBase: workspaceApiBase(e.id)
       })
       return { ...row, preview }
@@ -1150,39 +1165,35 @@ workspaces.post('/', async c => {
   if (body && typeof body === 'object' && 'remote' in body) {
     if (getAppConfig().environment !== 'cloud')
       return c.text('Remote workspaces require Cloud mode', 403)
-    if (Object.keys(body).some(key => key !== 'remote' && key !== 'harness'))
-      return c.text('Remote registration expects only remote and harness', 400)
+    if (Object.keys(body).length !== 1)
+      return c.text('Remote registration expects only remote', 400)
     let remote
     try {
       remote = parseRemoteWorkspaceTarget(body.remote)
     } catch (error) {
       return c.text(error instanceof Error ? error.message : 'Invalid remote workspace', 400)
     }
-    // The visitor's own agent. Omitted, the reference falls back to the same
-    // default as any other workspace without a stored harness.
-    const requested: unknown = body.harness
-    if (requested !== undefined) {
-      if (!canAddSharedWorkspaceWith(requested)) return c.text('Unknown workspace type', 400)
-      const availability = await harnessTypeAvailability(requested)
-      if (availability.status !== 'available') return c.text(availability.reason, 400)
-    }
     try {
-      const entry = await syncRemoteWorkspaces(remote, requested)
+      const entry = await syncRemoteWorkspaces(remote)
       return entry ? c.json(entry, 201) : c.text('Workspace is not shared with this account', 404)
     } catch (error) {
       return c.text(error instanceof Error ? error.message : 'Could not open shared workspace', 503)
     }
   }
   if (!body?.path) return c.text('Missing path', 400)
-  const requestedHarness: unknown = body?.harness ?? 'claude-code'
-  if (!isRegisteredHarness(requestedHarness)) return c.text('Unknown workspace type', 400)
-  const harness: HarnessType = requestedHarness
-  const availability = await harnessTypeAvailability(harness)
-  if (availability.status !== 'available') return c.text(availability.reason, 400)
   const path = resolve(String(body.path))
+  const requested: unknown = body.harness
+  if (requested !== undefined && !isRegisteredHarness(requested))
+    return c.text('Unknown workspace type', 400)
+  const harness =
+    requested ?? (await chooseWorkspaceHarness({ path, detectedHarness: body.detectedHarness }))
+  if (requested) {
+    const availability = await harnessTypeAvailability(requested)
+    if (availability.status !== 'available') return c.text(availability.reason, 400)
+  }
   let metadata: WorkspaceImportMetadata
   try {
-    metadata = await resolveWorkspaceImportMetadata(path, harness)
+    metadata = harness ? await resolveWorkspaceImportMetadata(path, harness) : {}
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err)
     return c.text(message, 400)
@@ -1196,10 +1207,7 @@ workspaces.post('/', async c => {
     const message = err instanceof Error ? err.message : String(err)
     return c.text(`Could not initialize workspace: ${message}`, 500)
   }
-  const entry = await registerWorkspace(path, {
-    harness,
-    ...metadata
-  })
+  const entry = await registerWorkspace(path, { harness, ...metadata })
   return c.json((await mergeWorkspaceList([entry]))[0], 201)
 })
 
@@ -1230,16 +1238,14 @@ async function harnessTypeAvailability(harness: HarnessType): Promise<HarnessAva
 workspaces.post('/create', async c => {
   if (getAppConfig().demo) return c.text(DEMO_CREATE_BLOCKED, 403)
   const body = await c.req.json()
-  const requestedHarness: unknown = body?.harness ?? 'claude-code'
-  if (!isRegisteredHarness(requestedHarness)) {
-    return c.text('Unknown workspace type', 400)
+  const requested: unknown = body?.harness
+  if (requested !== undefined) {
+    if (!isRegisteredHarness(requested)) return c.text('Unknown workspace type', 400)
+    if (!isSwitchableHarness(requested))
+      return c.text('Add this type of workspace from Suggestions', 400)
+    const availability = await harnessTypeAvailability(requested)
+    if (availability.status !== 'available') return c.text(availability.reason, 400)
   }
-  const harness: HarnessType = requestedHarness
-  if (!isSwitchableHarness(harness)) {
-    return c.text('Add this type of workspace from Suggestions', 400)
-  }
-  const availability = await harnessTypeAvailability(harness)
-  if (availability.status !== 'available') return c.text(availability.reason, 400)
   const name =
     body?.name === undefined
       ? 'My workspace'
@@ -1248,6 +1254,7 @@ workspaces.post('/create', async c => {
         : ''
   const invalid = validateWorkspaceName(name)
   if (invalid) return c.text(invalid, 400)
+  const harness = requested ?? (await chooseWorkspaceHarness())
   const path = await createWorkspaceDirectory(name, createdWorkspacesRoot())
   try {
     await provisionWorkspace(path, harness)

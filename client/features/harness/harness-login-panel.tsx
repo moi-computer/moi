@@ -1,5 +1,6 @@
-import { useEffect, useId, type ReactNode } from 'react'
+import { useEffect, useId } from 'react'
 import { IconArrowRight } from '@tabler/icons-react'
+import type { LoginHarnessType } from '@/lib/harnesses'
 import type { HarnessLogin } from '@/lib/types'
 import { cn } from '@/client/lib/cn'
 import { Button, buttonVariants } from '@/client/components/ui/button'
@@ -9,21 +10,14 @@ import { harnessPresentation } from '@/client/lib/harness-presentation'
 import { LoginSteps, LoginStep } from './login-steps'
 import { DeviceLoginSteps } from './device-login-steps'
 import { useHarnessLogin } from './use-harness-login'
-import { useRetryHarnessStatus, type LoginHarnessType } from './api'
+import { useRetryHarnessStatus } from './api'
 
 type HarnessLoginPanelProps = {
   harness: LoginHarnessType
   onConnected: () => void
-  connectedContent?: ReactNode
-  autoStart?: boolean
 }
 
-export function HarnessLoginPanel({
-  harness,
-  onConnected,
-  connectedContent,
-  autoStart = false
-}: HarnessLoginPanelProps) {
+export function HarnessLoginPanel({ harness, onConnected }: HarnessLoginPanelProps) {
   const {
     auth,
     needsInstall,
@@ -40,15 +34,15 @@ export function HarnessLoginPanel({
     action,
     checkError,
     failure
-  } = useHarnessLogin(harness, autoStart)
+  } = useHarnessLogin(harness)
   const retry = useRetryHarnessStatus()
   const { label: name, iconUrl } = harnessPresentation(harness, auth.data)
   useEffect(() => {
     if (connected) onConnected()
   }, [connected, onConnected])
-  if (auth.isPending || opening || (connected && !connectedContent)) {
+  if (auth.isPending || opening || connected) {
     return (
-      <div className="flex flex-1 items-center justify-center p-6">
+      <div className="flex items-center justify-center">
         <Spinner className="size-6 text-muted-foreground" stroke={1.5} />
       </div>
     )
@@ -63,7 +57,6 @@ export function HarnessLoginPanel({
         />
       )
     }
-    if (connected) return connectedContent
     if (pending && !installing) {
       return (
         <PendingLoginState
@@ -99,7 +92,7 @@ export function HarnessLoginPanel({
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col items-center justify-center p-6 text-center">
+    <div className="flex flex-col items-center text-center">
       <img src={iconUrl} alt="" className="mb-4 size-10" />
       <h1 className="text-center text-xl font-medium">Set up {name}</h1>
       <section className="flex w-full max-w-xs flex-col items-center" aria-label={name}>

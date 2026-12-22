@@ -1,15 +1,22 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test'
 import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import type { WorkspaceHarness, WorkspaceEntry } from '@/lib/types'
+import type { WorkspaceHarness } from '@/lib/types'
 
 import { api } from './index'
+import { setAppSettingsDir } from '../app-settings'
+import { DATA_DIR } from '../data-dir'
 import { harnessStore } from '../harness/auth'
 import { claudeCodeHarness } from '../harness/claude-code'
 import { codexHarness } from '../harness/codex'
-import { DEFAULT_REGISTRY_PATH, registerWorkspace, setRegistryPath } from '../workspaces/registry'
+import {
+  DEFAULT_REGISTRY_PATH,
+  getWorkspace,
+  registerWorkspace,
+  setRegistryPath
+} from '../workspaces/registry'
 
 let tempDir: string
 const originalClaudeAuthStatus = claudeCodeHarness.authStatus
@@ -22,11 +29,13 @@ const originalCodexListModels = codexHarness.listModels
 
 beforeEach(async () => {
   tempDir = await mkdtemp(join(tmpdir(), 'moi-api-import-'))
+  setAppSettingsDir(tempDir)
   setRegistryPath(join(tempDir, 'workspaces.json'))
   claudeCodeHarness.authStatus = async () => ({ status: 'available' })
   claudeCodeHarness.availability = async () => ({ status: 'available' })
   codexHarness.availability = async () => ({ status: 'available' })
   codexHarness.authStatus = async () => ({ status: 'login-required', reason: 'Signed out' })
+  harnessStore.invalidate('claude-code')
   harnessStore.invalidate('codex')
   // /harness bundles the model catalog; keep the probe out of these tests.
   claudeCodeHarness.listModels = async () => []
@@ -43,28 +52,77 @@ afterEach(async () => {
   codexHarness.startLogin = originalCodexStartLogin
   claudeCodeHarness.listModels = originalClaudeListModels
   codexHarness.listModels = originalCodexListModels
+  setAppSettingsDir(DATA_DIR)
   setRegistryPath(DEFAULT_REGISTRY_PATH)
   await rm(tempDir, { recursive: true, force: true })
 })
 
 describe('workspace import harness', () => {
-  test('defaults a missing harness to Claude Code', async () => {
-    const workspacePath = join(tempDir, 'workspace')
-    await mkdir(join(workspacePath, '.moi'), { recursive: true })
-    await Bun.write(join(workspacePath, '.moi', 'package.json'), '{}\n')
-
+  test.each([
+    ['selects the only ready agent', true, false, undefined, 'claude-code'],
+    ['prefers Claude when both are ready', true, true, undefined, 'claude-code'],
+    ['respects a ready detected agent', true, true, 'codex', 'codex'],
+    ['falls back when the detected agent is signed out', false, true, 'claude-code', 'codex'],
+    ['imports without an agent when both are signed out', false, false, undefined, undefined]
+  ] as const)('%s', async (_, claude, codex, detectedHarness, expected) => {
+    const signedOut = { status: 'login-required', reason: 'Signed out' } as const
+    claudeCodeHarness.authStatus = async () => (claude ? { status: 'available' } : signedOut)
+    codexHarness.authStatus = async () => (codex ? { status: 'available' } : signedOut)
+    const path = join(tempDir, 'project')
+    await mkdir(join(path, '.moi'), { recursive: true })
+    await Bun.write(join(path, '.moi', 'package.json'), '{}')
     const response = await api.request('/api/workspaces', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ path: workspacePath })
+      body: JSON.stringify({ path, detectedHarness })
     })
-
     expect(response.status).toBe(201)
-    const workspace = (await response.json()) as WorkspaceEntry
-    expect(workspace.harness).toBe('claude-code')
-    expect(
-      await Bun.file(join(workspacePath, '.claude', 'skills', 'moi-workspace', 'SKILL.md')).exists()
-    ).toBe(true)
+    const entry = await response.json()
+    expect(entry.harness).toBe(expected)
+    if (expected === 'claude-code') {
+      const skill = join(path, '.claude', 'skills', 'moi-workspace', 'SKILL.md')
+      expect(await Bun.file(skill).exists()).toBe(true)
+    }
+    const snapshot = await (await api.request(`/api/workspaces/${entry.id}/harness`)).json()
+    expect(snapshot.harness).toBe(expected)
+    if (!expected) expect(snapshot.availability.status).toBe('login-required')
+  })
+
+  test('connecting rechecks a cached shared login before assigning the agent', async () => {
+    const ws = await registerWorkspace(tempDir)
+    expect((await harnessStore.getAvailability('claude-code')).status).toBe('available')
+    claudeCodeHarness.authStatus = async () => ({ status: 'login-required', reason: 'Signed out' })
+
+    const response = await api.request(`/api/workspaces/${ws.id}/harness`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ harness: 'claude-code', expected: {} })
+    })
+    expect(response.status).toBe(409)
+    expect(await response.text()).toBe('Signed out')
+    expect((await getWorkspace(ws.id))?.harness).toBeUndefined()
+  })
+
+  test('unassigned workspaces return empty chat and connector data without calling Claude', async () => {
+    const ws = await registerWorkspace(tempDir)
+    const sessions = spyOn(claudeCodeHarness, 'listSessions').mockResolvedValue([])
+    const events = spyOn(claudeCodeHarness, 'sessionEvents').mockResolvedValue([])
+    const connectors = spyOn(claudeCodeHarness, 'mcpStatus').mockResolvedValue([])
+    try {
+      const base = `/api/workspaces/${ws.id}`
+      for (const suffix of ['/sessions', '/sessions/test/events', '/mcp']) {
+        expect(await (await api.request(base + suffix)).json()).toEqual([])
+      }
+      const stream = await api.request(base + '/mcp?stream=true')
+      expect(await stream.json()).toEqual({ connectors: [], done: true })
+      expect(sessions).not.toHaveBeenCalled()
+      expect(events).not.toHaveBeenCalled()
+      expect(connectors).not.toHaveBeenCalled()
+    } finally {
+      sessions.mockRestore()
+      events.mockRestore()
+      connectors.mockRestore()
+    }
   })
 
   test('rejects an unknown harness', async () => {

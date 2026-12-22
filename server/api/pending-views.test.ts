@@ -8,6 +8,7 @@ import type { PendingView, WorkspaceState } from '@/lib/types'
 
 import { api } from './index'
 import { setEventServer } from '../events'
+import { harnessStore } from '../harness/auth'
 import { codexHarness } from '../harness/codex'
 import type { SendMessageInput } from '../harness/types'
 import { DEFAULT_REGISTRY_PATH, registerWorkspace, setRegistryPath } from '../workspaces/registry'
@@ -17,6 +18,7 @@ import { addUpload } from '../uploads'
 
 let tempDir: string
 let events: { type: string; workspaceId?: string; sessionId?: string | null }[]
+const originalAuth = codexHarness.authStatus
 const originalCodexAvailability = codexHarness.availability
 const originalCodexSendMessage = codexHarness.sendMessage
 
@@ -24,6 +26,8 @@ beforeEach(async () => {
   tempDir = await mkdtemp(join(tmpdir(), 'moi-api-pending-views-'))
   setRegistryPath(join(tempDir, 'workspaces.json'))
   setWorkspaceStateRoot(join(tempDir, 'state'))
+  harnessStore.invalidate('codex')
+  codexHarness.authStatus = async () => ({ status: 'available' })
   codexHarness.availability = async () => ({ status: 'available' })
   codexHarness.sendMessage = async () => {}
   events = []
@@ -35,6 +39,8 @@ async function workspaceState(workspaceId: string): Promise<WorkspaceState> {
 }
 
 afterEach(async () => {
+  harnessStore.invalidate('codex')
+  codexHarness.authStatus = originalAuth
   codexHarness.availability = originalCodexAvailability
   codexHarness.sendMessage = originalCodexSendMessage
   setEventServer({ publish: () => {} })

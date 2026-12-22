@@ -4,8 +4,14 @@
 // (discovery, availability, skills location). Session, list, model and process
 // wiring lives here.
 import type { Harness, HarnessCapabilities } from '../types'
-import type { AcpHarnessType, HarnessAvailability, HarnessType } from '@/lib/types'
-import { BUILTIN_HARNESS_LABEL, acpHarnessId, isAcpHarness } from '@/lib/harness-types'
+import type { HarnessAvailability } from '@/lib/types'
+import {
+  BUILTIN_HARNESS_LABEL,
+  acpHarnessId,
+  isAcpHarness,
+  type AcpHarnessType,
+  type HarnessType
+} from '@/lib/harnesses'
 
 import { acpWorkspacePreview, listAcpModels, listAcpSessions } from './discovery'
 import {
