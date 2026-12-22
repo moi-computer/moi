@@ -1617,7 +1617,12 @@ test(
     expect(selection).toBeUndefined()
     const addAgent = page.getByRole('button', { name: 'Add agent' })
     await expect(addAgent).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Shared board menu', exact: true })).toBeVisible()
+    const menu = page.getByRole('button', { name: 'Shared board menu', exact: true })
+    await expect(
+      page.locator(`aside a[href="/workspace/${REFERENCE_ID}"] svg.tabler-icon-cube`)
+    ).toBeVisible()
+    await expect(menu.locator('svg.tabler-icon-cube')).toBeVisible()
+    await expect(page.locator('link[rel="icon"][href*="tabler-icon-cube"]')).toBeAttached()
     await takeSnapshot('shared workspace without chat')
     await page.getByRole('button', { name: 'New widget', exact: true }).click()
     await expect(page.getByRole('dialog', { name: 'Connect an agent' })).toBeVisible()
@@ -1628,6 +1633,8 @@ test(
     await page.getByRole('button', { name: /Claude.*Anthropic/ }).click()
     await expect(page.getByPlaceholder('Do anything').first()).toBeVisible()
     expect(selection).toEqual({ harness: 'claude-code', expected: {} })
+    await expect(menu.locator('img')).toBeVisible()
+    await expect(page.locator('link[rel="icon"][href*="claude"]')).toBeAttached()
     await expect(page.getByRole('button', { name: 'Remove New widget', exact: true })).toHaveCount(
       0
     )
