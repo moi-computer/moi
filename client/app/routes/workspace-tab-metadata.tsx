@@ -1,67 +1,47 @@
-import { createElement, useLayoutEffect, useRef } from 'react'
+import { useLayoutEffect, useRef } from 'react'
 import { useLocation } from 'wouter'
 
-import { workspaceIconColors } from '@/client/components/shared/workspace-icon'
+import { WorkspaceIcon } from '@/client/components/shared/workspace-icon'
 import { useHarnessIconUrl } from '@/client/features/harness/api'
 import { useWorkspaceLayoutCtx } from '@/client/features/workspace/workspace-layout-context'
-import { resolveIdentityIcon } from '@/client/lib/identity-icon-registry'
 
 export function WorkspaceTabMetadata() {
   const [location] = useLocation()
   const { name, workspaceId, layout, harness } = useWorkspaceLayoutCtx()
   const harnessIconUrl = useHarnessIconUrl(harness)
-  const { icon, theme } = layout
-  const svg = useRef<SVGSVGElement>(null)
-  const Glyph = icon?.type === 'glyph' ? resolveIdentityIcon(icon.value) : null
-  const colors = workspaceIconColors(icon, theme)
-  const image = icon?.type === 'upload' ? icon.value : harnessIconUrl
+  const icon = useRef<HTMLDivElement>(null)
 
   useLayoutEffect(() => {
-    const originalIcon = document.querySelector<HTMLLinkElement>('link[rel="icon"]')
-    const workspaceIcon = document.createElement('link')
-    workspaceIcon.rel = 'icon'
-    workspaceIcon.href = svg.current
-      ? `data:image/svg+xml,${encodeURIComponent(new XMLSerializer().serializeToString(svg.current))}`
-      : image
-    // Publish a fresh icon candidate for each address, including the redirect
-    // from the bare workspace URL to its overview or last open view.
-    originalIcon?.replaceWith(workspaceIcon)
     const originalTitle = document.title
     document.title = name || workspaceId
     return () => {
-      if (originalIcon) workspaceIcon.replaceWith(originalIcon)
       document.title = originalTitle
     }
-  }, [location, name, workspaceId, image, icon, theme])
+  }, [name, workspaceId])
 
-  if (!Glyph && icon?.type !== 'emoji') return null
-  const size = colors ? 17 : 23
-  const inset = (24 - size) / 2
+  useLayoutEffect(() => {
+    const image = icon.current?.querySelector('img, svg')
+    const original = document.querySelector<HTMLLinkElement>('link[rel="icon"]')
+    if (!image || !original) return
+
+    // Publish a fresh icon for each address, including redirects to the last open view.
+    const link = document.createElement('link')
+    link.rel = 'icon'
+    link.href =
+      image instanceof HTMLImageElement
+        ? image.src
+        : `data:image/svg+xml,${encodeURIComponent(new XMLSerializer().serializeToString(image))}`
+    original.replaceWith(link)
+    return () => link.replaceWith(original)
+  }, [location, workspaceId, harnessIconUrl, layout.icon, layout.theme])
+
   return (
-    <div hidden>
-      <svg ref={svg} width="48" height="48" viewBox="0 0 24 24">
-        {colors && <rect width="24" height="24" rx="5" fill={colors.primary} />}
-        {Glyph &&
-          createElement(Glyph, {
-            x: inset,
-            y: inset,
-            size,
-            stroke: 1.75,
-            color: colors?.primaryForeground
-          })}
-        {icon?.type === 'emoji' && (
-          <text
-            x="12"
-            y="12.5"
-            dominantBaseline="central"
-            textAnchor="middle"
-            fontSize={colors ? 15 : 20}
-            fontFamily="Apple Color Emoji, Segoe UI Emoji, Noto Color Emoji, sans-serif"
-          >
-            {icon.value}
-          </text>
-        )}
-      </svg>
+    <div hidden ref={icon}>
+      <WorkspaceIcon
+        icon={layout.icon}
+        fallbackIconUrl={harnessIconUrl}
+        workspaceTheme={layout.theme}
+      />
     </div>
   )
 }

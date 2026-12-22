@@ -1,6 +1,5 @@
 import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { jsonRequest, requestJson, requestVoid } from '@/client/api/http'
-import moiIcon from '@/client/assets/favicon.svg'
 import {
   isAcpHarness,
   isLoginHarness,
@@ -67,7 +66,7 @@ export function useHarnessLogout(harness: LoginHarnessType) {
   })
 }
 
-export function useHarnessIconUrl(harness?: HarnessType): string {
+export function useHarnessIconUrl(harness?: HarnessType) {
   const { data: iconUrl } = useQuery({
     ...harnessStatusOptions,
     enabled: isAcpHarness(harness),
@@ -75,7 +74,7 @@ export function useHarnessIconUrl(harness?: HarnessType): string {
     refetchInterval: false,
     select: statuses => (harness ? statuses[harness]?.iconUrl : undefined)
   })
-  return harness ? (iconUrl ?? harnessPresentation(harness).iconUrl) : moiIcon
+  return harness ? (iconUrl ?? harnessPresentation(harness).iconUrl) : undefined
 }
 
 export function useHarnessStatus(harness: HarnessType | undefined) {

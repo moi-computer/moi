@@ -50,7 +50,7 @@ export function WorkspaceFolderMissingState({ workspaceId }: WorkspaceFolderMiss
 }
 
 type HarnessUnavailableStateProps = RetryProps & {
-  iconUrl: string
+  iconUrl?: string
   availability: Exclude<HarnessAvailability, { status: 'available' }>
 }
 
