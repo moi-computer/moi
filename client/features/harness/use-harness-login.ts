@@ -62,7 +62,10 @@ export function useHarnessLogin(harness: LoginHarnessType, autoStart = false) {
     !checkError &&
     !pending &&
     (starting || (startOnOpen && (action.isIdle || action.isPending)))
-  const failure = action.error?.message ?? (login?.state === 'failed' ? login.reason : undefined)
+  // The shared status can still contain a failure from a previous login.
+  const failure =
+    action.error?.message ??
+    (action.isSuccess && login?.state === 'failed' ? login.reason : undefined)
   // Keep the install button busy until the next screen's status has arrived.
   const installing =
     action.variables === 'install' &&
