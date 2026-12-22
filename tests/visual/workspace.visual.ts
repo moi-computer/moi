@@ -1,4 +1,4 @@
-import { DEFAULT_VIEWPORT, expect, takeSnapshot } from '@uiverify/bun'
+import { DEFAULT_VIEWPORT, expect, type Page, takeSnapshot } from '@uiverify/bun'
 
 import type { IdentityHostApi } from '@/client/features/identity/host-api'
 import type { Identity } from '@/client/features/identity/types'
@@ -14,6 +14,11 @@ import { API, HARNESSES, suite, WORKSPACE } from './fixtures'
 
 const { describe, test } = suite(import.meta.path)
 const WORKSPACE_PAGE = `/#/workspace/${WORKSPACE}`
+
+const harnessesWithAcp = {
+  ...HARNESSES,
+  'acp:demo': { name: 'My agent', availability: { status: 'available' } }
+}
 
 const cloudMachineFixture = {
   api: {
@@ -157,6 +162,32 @@ test('floating chat keeps its open and closed state after reload', async page =>
 })
 
 test(
+  'a non-empty workspace offers installation for its missing agent on open',
+  async page => {
+    await page.goto(WORKSPACE_PAGE)
+    const setup = page.getByRole('region', { name: 'Workspace setup' })
+    await expect(setup.getByRole('button', { name: 'Install Claude' })).toBeVisible()
+    await takeSnapshot('install selected agent')
+    await setup.getByRole('button', { name: 'Skip for now' }).click()
+    await expect(setup).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Add agent' })).toBeVisible()
+  },
+  {
+    api: {
+      [`/api/workspaces/${WORKSPACE}/views`]: {
+        views: [{ id: 'counter', status: 'compiled', title: 'Counter' }]
+      },
+      '/api/harnesses/status': {
+        ...HARNESSES,
+        'claude-code': {
+          availability: { status: 'unavailable', code: 'not-installed', reason: 'Missing' }
+        }
+      }
+    }
+  }
+)
+
+test(
   'a draft sketch stays editable when chat requires an agent',
   async page => {
     await page.addInitScript(() => {
@@ -169,10 +200,11 @@ test(
       )
     })
     await page.goto(WORKSPACE_PAGE)
+    const setup = page.getByRole('region', { name: 'Workspace setup' })
+    await setup.getByRole('button', { name: 'Skip for now' }).click()
     await page.getByLabel('Drawing area').click()
     await page.getByRole('button', { name: 'Complete', exact: true }).click()
-    await expect(page.getByRole('dialog', { name: 'Connect an agent' })).toBeVisible()
-    await page.getByRole('button', { name: 'Close', exact: true }).click()
+    await setup.getByRole('button', { name: 'Skip for now' }).click()
     const undo = page.getByRole('button', { name: 'Undo', exact: true })
     await undo.click()
     await expect(undo).toBeDisabled()
@@ -186,7 +218,10 @@ test(
       },
       '/api/harnesses/status': {
         ...HARNESSES,
-        'claude-code': { availability: { status: 'login-required', reason: 'Signed out' } }
+        'claude-code': {
+          availability: { status: 'login-required', reason: 'Signed out' },
+          login: { state: 'pending', id: 'login', url: 'https://example.invalid/login' }
+        }
       }
     }
   }
@@ -750,13 +785,27 @@ describe('Workspace', () => {
       await page.goto('/#/')
       await expect(page.getByRole('heading', { name: 'Choose your agent' })).toBeVisible()
       await expect(page.getByRole('button', { name: 'Skip for now' })).toBeVisible()
+      await expect(page.getByRole('button', { name: /My agent/ })).toBeVisible()
       await takeSnapshot('agent picker')
       await page.getByRole('button', { name: /Claude/ }).click()
       await expect(page.getByRole('heading', { name: 'Choose a starting point' })).toBeVisible()
       await expect(page.getByRole('button', { name: 'Skip for now' })).toBeVisible()
       await takeSnapshot('ideas step')
+      await page.route('**/api/onboarding/discover', route =>
+        route.fulfill({ json: { status: 'failed', error: 'Discovery failed' } })
+      )
+      await page.getByRole('button', { name: 'Find ideas' }).click()
+      await expect(page.getByText('We couldn’t find ideas this time')).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible()
+      await takeSnapshot('idea discovery failed')
     },
-    { api: { '/api/settings': { showOnboarding: true, autoUpdateSkills: false } } }
+    {
+      viewports: { desktop: { width: 943, height: 708 }, mobile: { width: 390, height: 844 } },
+      api: {
+        '/api/settings': { showOnboarding: true, autoUpdateSkills: false },
+        '/api/harnesses/status': harnessesWithAcp
+      }
+    }
   )
 
   test(
@@ -1573,48 +1622,101 @@ test(
   remoteOptions
 )
 
+async function mockUnassignedWorkspace(page: Page, agent: string) {
+  let harness: string | undefined
+  await page.route(`**${referenceBase}`, route =>
+    route.fulfill({ json: { ...remoteAnswers[referenceBase], harness } })
+  )
+  await page.route(`**${referenceBase}/harness`, route => {
+    if (route.request().method() === 'PATCH') {
+      harness = agent
+      return route.fulfill({ json: { id: REFERENCE_ID, harness } })
+    }
+    const availability = harness
+      ? { status: 'available' }
+      : { status: 'login-required', reason: 'Choose agent' }
+    return route.fulfill({ json: { harness, availability, models: [] } })
+  })
+}
+
+test(
+  'Add agent waits for the saved default and connects without showing the picker',
+  async page => {
+    await mockUnassignedWorkspace(page, 'acp:demo')
+    const release = Promise.withResolvers<void>()
+    await page.route('**/api/harnesses/status', async route => {
+      await release.promise
+      return route.fulfill({ json: harnessesWithAcp })
+    })
+    await page.goto(remotePage)
+    try {
+      await page.getByRole('button', { name: 'Add agent' }).click()
+    } finally {
+      release.resolve()
+    }
+    await expect(page.getByPlaceholder('Do anything').first()).toBeVisible()
+    await expect(page.getByRole('region', { name: 'Workspace setup' })).toHaveCount(0)
+  },
+  {
+    ...remoteOptions,
+    api: {
+      ...remoteAnswers,
+      '/api/settings': { showOnboarding: false, defaultHarness: 'acp:demo' }
+    }
+  }
+)
+
+test(
+  'a signed-out default opens login on workspace entry and can be skipped',
+  async page => {
+    await mockUnassignedWorkspace(page, 'codex')
+    const login = { id: 'login', url: 'https://example.invalid/login', userCode: 'TEST-123' }
+    let started = false
+    await page.route('**/api/harnesses/codex/auth/login', route => {
+      started = true
+      return route.fulfill({ json: login })
+    })
+    await page.route('**/api/harnesses/status', route =>
+      route.fulfill({
+        json: {
+          ...HARNESSES,
+          codex: {
+            availability: { status: 'login-required', reason: 'Signed out' },
+            login: started ? { ...login, state: 'pending' } : undefined
+          }
+        }
+      })
+    )
+    await page.goto(remotePage)
+    const setup = page.getByRole('region', { name: 'Workspace setup' })
+    await expect(setup.getByRole('link', { name: 'Open ChatGPT' })).toBeVisible()
+    await setup.getByRole('button', { name: 'Skip for now' }).click()
+    await expect(setup).toHaveCount(0)
+    await page.getByRole('button', { name: 'Add agent' }).click()
+    await expect(setup.getByRole('link', { name: 'Open ChatGPT' })).toBeVisible()
+  },
+  {
+    ...remoteOptions,
+    api: {
+      ...remoteAnswers,
+      '/api/settings': { showOnboarding: false, defaultHarness: 'codex' },
+      [`${ownerBase}/views`]: { views: [{ id: 'counter', status: 'compiled', title: 'Counter' }] }
+    }
+  }
+)
+
 test(
   'an empty synced workspace offers agent setup on open and can connect after skipping',
   async page => {
-    // UI Verify exposes request headers but not the body to route handlers.
-    await page.addInitScript(() => {
-      const browser: Window = window
-      const original = browser.fetch.bind(browser)
-      browser.fetch = (input, init) => {
-        if (init?.method !== 'PATCH' || !String(input).endsWith('/harness'))
-          return original(input, init)
-        const headers = new Headers(init.headers)
-        headers.set('x-test-body', String(init.body))
-        return original(input, { ...init, headers })
-      }
-    })
-    let selection: { harness: string; expected: { harness?: string } } | undefined
-    await page.route(`**${referenceBase}`, route =>
-      route.fulfill({ json: { ...remoteAnswers[referenceBase], harness: selection?.harness } })
-    )
-    await page.route(`**${referenceBase}/harness`, route => {
-      if (route.request().method() === 'PATCH') {
-        selection = JSON.parse(route.request().headers()['x-test-body'])
-        return route.fulfill({ json: { id: REFERENCE_ID, harness: selection?.harness } })
-      }
-      return route.fulfill({
-        json: {
-          harness: selection?.harness,
-          availability: selection
-            ? { status: 'available' }
-            : { status: 'login-required', reason: 'Choose agent' },
-          models: []
-        }
-      })
-    })
+    await mockUnassignedWorkspace(page, 'claude-code')
     await page.goto(remotePage)
     const setup = page.getByRole('region', { name: 'Workspace setup' })
     await expect(setup.getByRole('heading', { name: 'Choose your agent' })).toBeVisible()
+    await expect(setup.getByRole('button', { name: /My agent/ })).toHaveCount(0)
     await expect(setup.getByRole('button', { name: 'Close' })).toHaveCount(0)
     await takeSnapshot('choose agent from workspace')
     await setup.getByRole('button', { name: 'Skip for now' }).click()
     await expect(setup).toHaveCount(0)
-    expect(selection).toBeUndefined()
     const addAgent = page.getByRole('button', { name: 'Add agent' })
     await expect(addAgent).toBeVisible()
     const menu = page.getByRole('button', { name: 'Shared board menu', exact: true })
@@ -1625,21 +1727,19 @@ test(
     await expect(page.locator('link[rel="icon"][href*="tabler-icon-cube"]')).toBeAttached()
     await takeSnapshot('shared workspace without chat')
     await page.getByRole('button', { name: 'New widget', exact: true }).click()
-    await expect(page.getByRole('dialog', { name: 'Connect an agent' })).toBeVisible()
-    await page.getByRole('button', { name: 'Close', exact: true }).click()
-    const choose = page.getByRole('button', { name: 'Choose agent' })
+    await expect(setup.getByRole('heading', { name: 'Choose your agent' })).toBeVisible()
+    await setup.getByRole('button', { name: 'Skip for now' }).click()
     await addAgent.click()
-    await choose.click()
+    await expect(setup.getByRole('heading', { name: 'Choose your agent' })).toBeVisible()
     await page.getByRole('button', { name: /Claude.*Anthropic/ }).click()
     await expect(page.getByPlaceholder('Do anything').first()).toBeVisible()
-    expect(selection).toEqual({ harness: 'claude-code', expected: {} })
     await expect(menu.locator('img')).toBeVisible()
     await expect(page.locator('link[rel="icon"][href*="claude"]')).toBeAttached()
     await expect(page.getByRole('button', { name: 'Remove New widget', exact: true })).toHaveCount(
       0
     )
   },
-  remoteOptions
+  { ...remoteOptions, api: { ...remoteAnswers, '/api/harnesses/status': harnessesWithAcp } }
 )
 
 test(
@@ -1673,15 +1773,13 @@ test(
       return route.fulfill({ json: remoteAnswers['/api/workspaces'][0] })
     })
     await page.goto('/#/workspace/alice:owner-board')
+    const setup = page.getByRole('region', { name: 'Workspace setup' })
+    await expect(setup.getByRole('link', { name: 'Open ChatGPT' })).toBeVisible()
+    await setup.getByRole('button', { name: 'Skip for now' }).click()
     await expect(page.getByRole('button', { name: 'Add agent' })).toBeVisible()
     await takeSnapshot('add agent in the workspace header')
     await page.getByRole('button', { name: 'Create tab' }).click()
     await page.getByRole('menuitem', { name: 'New view' }).click()
-    await expect(page.getByRole('dialog', { name: 'Connect an agent' })).toBeVisible()
-    expect(starts).toBe(0)
-    await takeSnapshot('explain agent connection')
-    await page.getByRole('button', { name: 'Set up ChatGPT' }).click()
-    const setup = page.getByRole('region', { name: 'Workspace setup' })
     await expect(setup.getByRole('link', { name: 'Open ChatGPT' })).toBeVisible()
     await expect(setup.getByRole('heading', { name: 'Choose your agent' })).toHaveCount(0)
     await expect(page.getByRole('dialog')).toHaveCount(0)
@@ -1692,11 +1790,10 @@ test(
     await expect(setup).toHaveCount(0)
     const addAgent = page.getByRole('button', { name: 'Add agent' })
     await addAgent.click()
-    const dialog = page.getByRole('dialog', { name: 'Connect an agent' })
-    await expect(dialog).toBeVisible()
-    // The pending browser login finishes while the prompt is open.
+    await expect(setup.getByRole('link', { name: 'Open ChatGPT' })).toBeVisible()
+    expect(starts).toBe(1)
     signedIn = true
-    await expect(dialog).toHaveCount(0)
+    await expect(setup).toHaveCount(0)
     await expect(addAgent).toHaveCount(0)
   },
   {
@@ -1704,6 +1801,7 @@ test(
     viewports: { '': DEFAULT_VIEWPORT, narrow: { width: 390, height: 844 } },
     api: {
       ...remoteAnswers,
+      '/api/settings': { showOnboarding: false, defaultHarness: 'claude-code' },
       [`${ownerBase}/views`]: {
         views: [{ id: 'counter', status: 'compiled', title: 'Counter' }]
       },

@@ -2,6 +2,7 @@ import { homedir } from 'node:os'
 import type { LoginHarnessType } from '@/lib/harnesses'
 import { agentCommand } from '../agent-launcher'
 import { requireHarnessExecutable } from './executable'
+import { findAvailableDefault, savedDefaultHarness } from './default'
 import { harnessStore } from './auth'
 import { harnessFor } from './registry'
 
@@ -37,4 +38,6 @@ async function logoutAccount(id: LoginHarnessType) {
   harnessStore.invalidateHarness(id)
   const next = await harnessStore.refresh(id)
   if (next.status === 'available' && next.canLogout) throw new Error('Couldn’t log out. Try again')
+  const saved = savedDefaultHarness()
+  if (!saved || saved === id) await findAvailableDefault(id)
 }

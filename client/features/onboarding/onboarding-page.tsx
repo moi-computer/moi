@@ -2,8 +2,8 @@ import { useState } from 'react'
 import { Redirect } from 'wouter'
 import { homePath } from '@/client/api/app-config'
 import { useSaveAppSettings } from '@/client/features/app-settings/api'
-import type { LoginHarnessType } from '@/lib/harnesses'
-import { useOnboardingSettings } from './api'
+import { isLoginHarness, type LoginHarnessType } from '@/lib/harnesses'
+import { useOnboardingSettings, useStartFromScratch } from './api'
 import { SetupStatus } from '@/client/components/shared/setup-screen'
 import { HarnessSetup } from '../harness/harness-setup'
 import { WorkspaceSetup } from './workspace-setup'
@@ -11,6 +11,7 @@ import { WorkspaceSetup } from './workspace-setup'
 export function OnboardingPage() {
   const onboarding = useOnboardingSettings()
   const save = useSaveAppSettings()
+  const startFromScratch = useStartFromScratch(finish)
   const [destination, setDestination] = useState(homePath)
   const [harness, setHarness] = useState<LoginHarnessType>()
   if (onboarding.loading) return <SetupStatus />
@@ -23,11 +24,17 @@ export function OnboardingPage() {
   if (!harness)
     return (
       <HarnessSetup
-        onComplete={setHarness}
+        onComplete={selected => {
+          if (isLoginHarness(selected)) setHarness(selected)
+          else startFromScratch.mutate(selected)
+        }}
         onSkip={() => finish()}
-        pending={save.isPending}
-        error={save.error ?? undefined}
-        onRetry={() => finish()}
+        pending={save.isPending || startFromScratch.isPending}
+        error={save.error ?? startFromScratch.error ?? undefined}
+        onRetry={() => {
+          if (startFromScratch.variables) startFromScratch.mutate(startFromScratch.variables)
+          else finish()
+        }}
       />
     )
   return (

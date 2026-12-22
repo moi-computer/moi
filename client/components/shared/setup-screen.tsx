@@ -20,6 +20,22 @@ export function SetupScreen({ children, className, footer }: SetupScreenProps) {
   )
 }
 
+type SetupHeaderProps = {
+  title: string
+  iconUrl?: string
+  children?: ReactNode
+}
+
+export function SetupHeader({ title, iconUrl, children }: SetupHeaderProps) {
+  return (
+    <div className="flex flex-col items-center text-center">
+      {iconUrl && <img src={iconUrl} alt="" className="mb-4 size-10" />}
+      <h1 className="mb-2 text-xl font-medium text-foreground last:mb-0">{title}</h1>
+      {children}
+    </div>
+  )
+}
+
 type SetupSkipButtonProps = {
   children?: ReactNode
   disabled?: boolean
@@ -34,18 +50,45 @@ export function SetupSkipButton({ children = 'Skip for now', ...props }: SetupSk
   )
 }
 
-type SetupStatusProps =
-  | { error?: undefined; onRetry?: undefined }
-  | { error?: Error; onRetry: () => void }
+type SetupErrorProps = {
+  children: ReactNode
+  className?: string
+  onRetry?: () => void
+  retrying?: boolean
+  actionLabel?: string
+}
+
+export function SetupError({
+  children,
+  className,
+  onRetry,
+  retrying,
+  actionLabel = 'Try again'
+}: SetupErrorProps) {
+  return (
+    <div className={cn('flex flex-col items-center gap-6', className)}>
+      <div role="alert" className="text-center text-sm text-muted-foreground">
+        {children}
+      </div>
+      {onRetry && (
+        <Button variant="secondary" disabled={retrying} onClick={onRetry}>
+          {actionLabel}
+        </Button>
+      )}
+    </div>
+  )
+}
+
+type SetupStatusProps = {
+  error?: Error
+  onRetry?: () => void
+}
 
 export function SetupStatus({ error, onRetry }: SetupStatusProps) {
   if (error)
     return (
-      <div role="alert" className="flex flex-1 flex-col items-center justify-center gap-4 p-6">
-        <p className="text-sm text-muted-foreground">{error.message}</p>
-        <Button variant="secondary" onClick={onRetry}>
-          Try again
-        </Button>
+      <div className="flex flex-1 items-center justify-center p-6">
+        <SetupError onRetry={onRetry}>{error.message}</SetupError>
       </div>
     )
   return (

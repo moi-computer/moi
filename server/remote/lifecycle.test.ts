@@ -146,7 +146,8 @@ test('agent lifecycle uses real signatures, preserves keys on ambiguous acceptan
         ],
         {
           cwd,
-          env: { ...Bun.env, MOI_DATA_DIR: dir, NO_COLOR: '1' },
+          // Keep init isolated from the developer’s installed agents.
+          env: { ...Bun.env, HOME: dir, PATH: dir, MOI_DATA_DIR: dir, NO_COLOR: '1' },
           stdout: 'pipe',
           stderr: 'pipe'
         }

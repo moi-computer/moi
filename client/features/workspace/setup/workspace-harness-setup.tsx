@@ -1,14 +1,24 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { ScreenShell } from '@/client/components/shared/screen-shell'
 import { HarnessSetup } from '@/client/features/harness/harness-setup'
-import { isLoginHarness, type LoginHarnessType } from '@/lib/harnesses'
+import { isAcpHarness, type HarnessType, type LoginHarnessType } from '@/lib/harnesses'
 import { useChangeWorkspaceHarness, useWorkspaceHarness } from '../api'
 import { useWorkspaceLayoutCtx } from '../workspace-layout-context'
 
-type WorkspaceHarnessSetupProps = { onClose: () => void }
+type WorkspaceHarnessSetupProps = {
+  preselectedHarness?: LoginHarnessType
+  readyDefault?: HarnessType
+  onError: () => void
+  onClose: () => void
+}
 
-export function WorkspaceHarnessSetup({ onClose }: WorkspaceHarnessSetupProps) {
+export function WorkspaceHarnessSetup({
+  preselectedHarness,
+  readyDefault,
+  onError,
+  onClose
+}: WorkspaceHarnessSetupProps) {
   const { workspaceId, harness } = useWorkspaceLayoutCtx()
   const workspace = useWorkspaceHarness(workspaceId)
   const credentialsError =
@@ -16,13 +26,28 @@ export function WorkspaceHarnessSetup({ onClose }: WorkspaceHarnessSetupProps) {
       ? new Error('Check your agent credentials under Environment in workspace settings')
       : undefined
   const [initialHarness] = useState(harness)
-  const { mutate, error, reset, isPending } = useChangeWorkspaceHarness(workspaceId, {
+  const { mutate, error, reset, isPending, variables } = useChangeWorkspaceHarness(workspaceId, {
     harness: initialHarness
   })
   const connect = useCallback(
-    (next: LoginHarnessType) => mutate(next, { onSuccess: onClose }),
-    [mutate, onClose]
+    (next: HarnessType) => mutate(next, { onSuccess: onClose, onError }),
+    [mutate, onClose, onError]
   )
+
+  // Connect a ready default in the background. Only show setup if that fails.
+  const initialDefault = useRef(readyDefault)
+  useEffect(() => {
+    if (!initialDefault.current) return
+    connect(initialDefault.current)
+    initialDefault.current = undefined
+  }, [connect])
+  if (readyDefault) return null
+
+  function retry() {
+    if (credentialsError) return workspace.refetch()
+    if (isAcpHarness(variables)) return connect(variables)
+    reset()
+  }
 
   return (
     <ScreenShell
@@ -33,12 +58,12 @@ export function WorkspaceHarnessSetup({ onClose }: WorkspaceHarnessSetupProps) {
       }}
     >
       <HarnessSetup
-        preselectedHarness={isLoginHarness(initialHarness) ? initialHarness : undefined}
+        preselectedHarness={preselectedHarness}
         onComplete={connect}
         onSkip={onClose}
         pending={credentialsError ? workspace.isFetching : isPending}
         error={credentialsError ?? error ?? undefined}
-        onRetry={credentialsError ? () => workspace.refetch() : reset}
+        onRetry={retry}
       />
     </ScreenShell>
   )

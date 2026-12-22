@@ -68,8 +68,7 @@ bun i -g moi-computer
 moi start        # http://localhost:13337
 ```
 
-Then connect your agent: [Claude Code and Codex](#claude-code-and-codex),
-[OpenClaw](#openclaw), or [Hermes](#hermes).
+You can skip setup and [connect an agent](#connect-an-agent) later.
 
 Learn how to:
 
@@ -109,9 +108,10 @@ You can connect a workspace in either of these ways:
 
 - Open [http://localhost:13337](http://localhost:13337) and create a workspace
   or import one that Moi found on your computer.
-- Run `moi init` in a folder. Moi detects the harness from the folder's Hermes
-  profile, OpenClaw agent, or Claude Code or Codex history. If detection is
-  ambiguous, it asks you to choose a harness.
+- Run `moi init` in a folder. Moi recognizes folders owned by Hermes or OpenClaw.
+  Use `--harness` to choose an agent explicitly.
+
+New workspaces use your default agent from **Settings → Agents**, if available.
 
 ## Claude Code and Codex
 

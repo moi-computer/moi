@@ -34,7 +34,10 @@ const target = decodeURIComponent(location.hash.slice(1))
 const root = document.getElementById('root')
 if (!root) throw new Error('#root is missing')
 
-if (target.startsWith('ui/')) {
+if (target === 'workspace-setup') {
+  const { mountSetupPreview } = await import('@/client/features/dev/workspace-setup-preview')
+  await mountSetupPreview(root)
+} else if (target.startsWith('ui/')) {
   const Preview = UI_COMPONENT_PREVIEWS[target.slice(3) as keyof typeof UI_COMPONENT_PREVIEWS]
   createRoot(root).render(
     // An applet frame, as in the app: overlays like the drawer open inside the

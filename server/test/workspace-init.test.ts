@@ -9,16 +9,16 @@ import { validateWorkspaceName, workspaceIdFromName } from '@/lib/workspace-name
 // `bun install`.
 
 describe('skillsDirFor', () => {
-  test('claude-code (and untyped) workspaces load skills from .claude/skills', () => {
+  test('claude-code workspaces load skills from .claude/skills', () => {
     expect(skillsDirFor('/ws', 'claude-code')).toBe(join('/ws', '.claude', 'skills'))
-    expect(skillsDirFor('/ws')).toBe(join('/ws', '.claude', 'skills'))
   })
 
   test('openclaw agents load skills from <workspace>/skills', () => {
     expect(skillsDirFor('/agent', 'openclaw')).toBe(join('/agent', 'skills'))
   })
 
-  test('codex workspaces load skills from .agents/skills', () => {
+  test('codex and unassigned workspaces load skills from .agents/skills', () => {
+    expect(skillsDirFor('/ws')).toBe(join('/ws', '.agents', 'skills'))
     expect(skillsDirFor('/ws', 'codex')).toBe(join('/ws', '.agents', 'skills'))
   })
 })

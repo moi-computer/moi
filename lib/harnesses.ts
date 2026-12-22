@@ -42,6 +42,10 @@ export function acpHarnessId(harness: AcpHarnessType): string {
   return harness.slice(4)
 }
 
+export function switchableHarnesses(ids: string[]) {
+  return orderHarnesses(ids.filter(isSwitchableHarness))
+}
+
 // Built-in harnesses in their fixed order, then ACP harnesses by id.
 export function orderHarnesses(harnesses: Iterable<HarnessType>): HarnessType[] {
   const unique = new Set(harnesses)

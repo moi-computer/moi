@@ -10,9 +10,10 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { setAppSettingsDir } from '../app-settings'
+import { getAppSettings, setDefaultHarness, setAppSettingsDir } from '../app-settings'
 import { DATA_DIR } from '../data-dir'
-import { addAcpHarness } from '../harness/acp/harnesses'
+import { chooseWorkspaceHarness } from '../workspaces/harness'
+import { addAcpHarness, removeAcpHarness } from '../harness/acp/harnesses'
 import { harnessStore } from '../harness/auth'
 import { codexHarness } from '../harness/codex'
 import {
@@ -82,6 +83,27 @@ test('status exposes a configured harness’s display fields without its launch 
   })
 })
 
+test('only ready switchable agents can become the default', async () => {
+  const select = (defaultHarness: string) =>
+    api.request('/api/settings', {
+      method: 'PATCH',
+      body: JSON.stringify({ defaultHarness })
+    })
+  addAcpHarness({ id: 'demo', name: 'Demo', command: process.execPath, args: [] })
+  expect((await select('hermes')).status).toBe(400)
+  expect((await select('acp:missing')).status).toBe(400)
+  expect((await select('acp:demo')).status).toBe(200)
+  setAppSettingsDir(dir)
+  expect((await select('codex')).status).toBe(409)
+  expect(await chooseWorkspaceHarness()).toBe('acp:demo')
+
+  removeAcpHarness('demo')
+  expect(await chooseWorkspaceHarness()).toBe('claude-code')
+  claudeAuth.mockResolvedValue({ status: 'unavailable', reason: 'Check failed' })
+  expect(await chooseWorkspaceHarness()).toBeUndefined()
+  expect(getAppSettings().defaultHarness).toBe('claude-code')
+})
+
 test('checks and starts default authentication without creating a workspace', async () => {
   let starts = 0
   codexHarness.startLogin = async () => {
@@ -100,6 +122,7 @@ test('checks and starts default authentication without creating a workspace', as
     expect(await response.json()).toEqual({ id: 'attempt', url: 'https://example.com/login' })
   }
   expect(starts).toBe(1)
+  expect(getAppSettings().defaultHarness).toBe('claude-code')
   const pending = await api.request('/api/harnesses/status?refresh=true')
   expect((await pending.json()).codex.login).toEqual({
     state: 'pending',
@@ -108,6 +131,24 @@ test('checks and starts default authentication without creating a workspace', as
   })
   expect(await listWorkspaces()).toEqual([])
 })
+
+test.each([undefined, 'claude-code'] as const)(
+  'a completed login only sets a missing default (previously %s)',
+  async saved => {
+    setDefaultHarness(saved)
+    const login = Promise.withResolvers<void>()
+    codexHarness.startLogin = async () => ({
+      id: 'login',
+      url: 'https://example.com',
+      completed: login.promise
+    })
+    await api.request('/api/harnesses/codex/auth/login', { method: 'POST' })
+    codexHarness.authStatus = async () => ({ status: 'available' })
+    login.resolve()
+    for (let i = 0; i < 50 && harnessStore.getLogin('codex'); i++) await Bun.sleep(10)
+    expect(getAppSettings().defaultHarness).toBe(saved ?? 'codex')
+  }
+)
 
 test('a re-check that lands while another agent is probed is in the response', async () => {
   await api.request('/api/harnesses/status')
@@ -276,6 +317,8 @@ test('workspace environment readiness stays separate from the shared account', a
   workspaceId = workspace.id
   await Bun.write(join(dir, '.env'), 'OPENAI_API_KEY=test-workspace-key\n')
   codexHarness.authStatus = async () => ({ status: 'available' })
+  setDefaultHarness('codex')
+  expect(await chooseWorkspaceHarness(dir)).toBeUndefined()
   const models = spyOn(codexHarness, 'listModels').mockResolvedValue([])
   try {
     const response = await api.request(`/api/workspaces/${workspace.id}/harness`)
@@ -318,6 +361,25 @@ test('one response includes missing installations and signed-out accounts', asyn
   expect(claudeAuth).not.toHaveBeenCalled()
 })
 
+test('status reads also reuse cached probes when there is no default agent', async () => {
+  claudeAuth.mockResolvedValue({ status: 'login-required', reason: 'Signed out' })
+  await api.request('/api/harnesses/status')
+  await api.request('/api/harnesses/status')
+  expect(getAppSettings().defaultHarness).toBeUndefined()
+  expect(claudeAuth).toHaveBeenCalledTimes(1)
+})
+
+test('status checks preserve an expired default with or without another ready agent', async () => {
+  setDefaultHarness('codex')
+  codexHarness.authStatus = async () => ({ status: 'login-required', reason: 'Expired' })
+  await api.request('/api/harnesses/status?refresh=true')
+  expect(getAppSettings().defaultHarness).toBe('codex')
+
+  claudeAuth.mockResolvedValue({ status: 'login-required', reason: 'Signed out' })
+  await api.request('/api/harnesses/status?refresh=true')
+  expect(getAppSettings().defaultHarness).toBe('codex')
+})
+
 test('normal status reads reuse cached availability; explicit retries bypass it', async () => {
   let probes = 0
   codexHarness.authStatus = async () => {
@@ -356,6 +418,7 @@ test.each(['codex', 'claude-code'] as const)(
     const endpoint = `/api/harnesses/${id}/auth/logout`
     const post = () =>
       api.request(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' } })
+    setDefaultHarness(id)
     let managed = true
     const status = async () =>
       stop.mock.calls.length
@@ -372,6 +435,7 @@ test.each(['codex', 'claude-code'] as const)(
       launch.mockReturnValueOnce([process.execPath, '-e', 'process.exit(1)'])
       expect((await post()).status).toBe(409)
       expect(stop).not.toHaveBeenCalled()
+      expect(getAppSettings().defaultHarness).toBe(id)
       const responses = await Promise.all([post(), post()])
       expect(responses.map(r => r.status)).toEqual([200, 200])
       expect(launch).toHaveBeenLastCalledWith(
@@ -380,6 +444,7 @@ test.each(['codex', 'claude-code'] as const)(
       expect(stop).toHaveBeenCalledTimes(1)
       expect(stopOther).not.toHaveBeenCalled()
       expect(harnessStore.current(id)?.status).toBe('login-required')
+      expect(getAppSettings().defaultHarness).toBe(id === 'codex' ? 'claude-code' : undefined)
     } finally {
       launch.mockRestore()
       executablePath.mockRestore()

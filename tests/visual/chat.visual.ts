@@ -106,6 +106,9 @@ describe('Chat', () => {
         return route.fallback()
       })
       await page.goto(WORKSPACE_PAGE)
+      const setup = page.getByRole('region', { name: 'Workspace setup' })
+      await expect(setup.getByRole('heading', { name: 'Set up Claude' })).toBeVisible()
+      await setup.getByRole('button', { name: 'Skip for now' }).click()
       await expect(page.getByRole('button', { name: 'Add agent' })).toBeVisible()
       await expect(page.getByRole('region', { name: 'Workspace setup' })).toHaveCount(0)
       await expect(page.getByPlaceholder('Do anything')).toHaveCount(0)
@@ -120,7 +123,8 @@ describe('Chat', () => {
         '/api/harnesses/status': {
           ...HARNESSES,
           'claude-code': {
-            availability: { status: 'login-required', reason: 'Claude is signed out' }
+            availability: { status: 'login-required', reason: 'Claude is signed out' },
+            login: { state: 'pending', id: 'login', url: 'https://example.invalid/login' }
           }
         },
         [`/api/workspaces/${WORKSPACE}/harness`]: {

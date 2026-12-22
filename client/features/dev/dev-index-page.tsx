@@ -15,8 +15,7 @@ const DEV_ROUTES: DevRouteEntry[] = [
   {
     path: '/dev/workspace-setup',
     title: 'Workspace setup',
-    description:
-      'Click through welcome and agent login with isolated mock data for local and cloud.'
+    description: 'Try agent selection, installation, login, and workspace recovery with mock data.'
   },
   {
     path: '/dev/collab',

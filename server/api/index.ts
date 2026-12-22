@@ -3,8 +3,11 @@ import { leaveRemoteWorkspace, syncRemoteWorkspaces } from '../workspaces/remote
 import { executeScratchOp } from '../scratchpad/executor'
 import type { ScratchOp, WorkspaceInfoResponse } from '@/lib/types'
 import { workspaceApiBase, parseRemoteWorkspaceTarget } from '@/lib/workspace-config'
-import { resolveWorkspaceEnv } from '../workspaces/env'
-import { chooseWorkspaceHarness, workspaceHarnessAvailability } from '../workspaces/harness'
+import {
+  chooseWorkspaceHarness,
+  workspaceHarnessAvailability,
+  workspaceOverridesAuth
+} from '../workspaces/harness'
 import { changeWorkspaceHarness } from '../workspaces/change-harness'
 import { HarnessTransitionError, reserveWorkspaceOperation } from '../workspaces/harness-transition'
 import { onboarding } from './onboarding'
@@ -25,7 +28,6 @@ import { isWorkspaceIcon } from '@/lib/workspace-icon'
 import type {
   AppletKind,
   AppletThumbnailBatch,
-  AppSettings,
   HarnessAvailability,
   StartupResponse,
   UploadInfo,
@@ -36,7 +38,6 @@ import { isWorkspaceTabId } from '@/lib/workspace-tabs'
 
 import { getCloudflareAccessIdentity } from '../collab/cloudflare-access'
 import { harnessStore } from '../harness/auth'
-import { hasWorkspaceAuthOverrides } from '../harness/workspace-auth'
 import { harnesses } from './harnesses'
 import { clientAppConfig, createdWorkspacesRoot, getAppConfig } from '../app-config'
 import { getAppSettings, pickAppSettingsPatch, saveAppSettings } from '../app-settings'
@@ -762,7 +763,7 @@ one.get('/skills', personalWorkspace, async c => {
 
 one.post('/skills/update', personalWorkspace, async c => {
   const ws = c.get('ws')
-  const result = await updateWorkspaceSkills(ws.path, ws.harness ?? 'claude-code')
+  const result = await updateWorkspaceSkills(ws.path, ws.harness)
   return c.json(result.status)
 })
 
@@ -790,9 +791,7 @@ one.get('/harness', personalWorkspace, async c => {
       models: []
     } satisfies WorkspaceHarness)
   }
-  const hasAuthOverrides =
-    !!harness.authStatus &&
-    hasWorkspaceAuthOverrides(harness.id, await resolveWorkspaceEnv(ws.path))
+  const hasAuthOverrides = await workspaceOverridesAuth(harness.id, ws.path)
   const refresh = c.req.query('refresh') === 'true'
   if (refresh) await loginShellPath({ refresh: true })
   // A backend that can't answer (codex CLI missing, gateway down) degrades to
@@ -1185,8 +1184,7 @@ workspaces.post('/', async c => {
   const requested: unknown = body.harness
   if (requested !== undefined && !isRegisteredHarness(requested))
     return c.text('Unknown workspace type', 400)
-  const harness =
-    requested ?? (await chooseWorkspaceHarness({ path, detectedHarness: body.detectedHarness }))
+  const harness = requested ?? (await chooseWorkspaceHarness(path))
   if (requested) {
     const availability = await harnessTypeAvailability(requested)
     if (availability.status !== 'available') return c.text(availability.reason, 400)
@@ -1339,16 +1337,19 @@ api.patch('/api/settings', async c => {
   }
   // app-settings whitelists the updatable fields; the conf schema validates
   // the values on save, rejecting the whole patch before anything persists.
-  let settings: AppSettings
   try {
-    settings = saveAppSettings(pickAppSettingsPatch(body as Record<string, unknown>))
+    const patch = pickAppSettingsPatch(body as Record<string, unknown>)
+    const harness = patch.defaultHarness
+    if (harness !== undefined) {
+      if (!isSwitchableHarness(harness) || !isRegisteredHarness(harness))
+        return c.text('Invalid default agent', 400)
+      if ((await harnessStore.getAvailability(harness, true)).status !== 'available')
+        return c.text('This agent is unavailable', 409)
+    }
+    return c.json(saveAppSettings(patch))
   } catch (error) {
     return c.text(error instanceof Error ? error.message : 'Invalid settings patch', 400)
   }
-  // Other open clients hold these in a query cache with no polling; broadcast
-  // the new value so an app-wide preference applies everywhere immediately.
-  publishEvent({ type: 'app-settings:changed', settings })
-  return c.json(settings)
 })
 
 // Everything else: in production, serve the prebuilt client from `dist/` via

@@ -23,19 +23,19 @@ export function WorkspaceScreen({
   views
 }: WorkspaceScreenProps) {
   const workspaceId = useWorkspaceId()
-  const { content, ready, showPanel, needsHarnessSetup } = useWorkspaceReadiness(
+  const { content, ready, showPanel, harnessState } = useWorkspaceReadiness(
     contentPending,
     !workspacePending && !problem
   )
 
-  // With no views, wait for the widget list before deciding whether to open setup.
+  // Only an unassigned workspace needs to be empty to open setup automatically.
   const waitingForWidgets =
-    needsHarnessSetup && views.length === 0 && !widgets.hasData && !widgets.isError
+    harnessState === 'unassigned' && views.length === 0 && !widgets.hasData && !widgets.isError
   if (!problem && !workspacePending && ready && !waitingForWidgets)
     return (
       <WorkspaceContent
         key={workspaceId}
-        needsHarnessSetup={needsHarnessSetup}
+        harnessState={harnessState}
         widgets={widgets}
         views={views}
       />

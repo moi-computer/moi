@@ -70,8 +70,7 @@ server/harness/
   README.md          this file
   auth.ts            shared login lifecycle and readiness checks
   debug.ts           shared debug taps (wire + client-frame rings) for /dev/harness
-  detect.ts          which harness owns a directory — `moi init`'s auto-detection
-                     (Hermes profile → OpenClaw agent → Codex → Claude Code)
+  detect.ts          detects Hermes profiles and OpenClaw agents for `moi init`
   <name>/
     adapter.ts       pure wire → display mapping (layer 1 → 2); owns the
                      hand-written wire types it consumes
@@ -239,6 +238,10 @@ for module ownership, ordering rules, runtime diagnostics, and boundaries.
 Login uses the server process environment; workspace readiness checks use each
 workspace's environment. Login credentials remain owned by the provider CLI.
 
+Moi saves the first ready agent as `defaultHarness` in `settings.json`.
+Session expiry preserves that choice. Logging out of the default agent
+in Moi selects the next ready agent or clears the setting.
+
 - **Claude Code:** `claude auth status` checks readiness. `claude auth login`
   opens the browser callback URL locally, with a separate manual-code URL as a
   fallback. Cloud uses the manual-code URL and writes the returned `code#state`
@@ -261,9 +264,10 @@ other status is cached for 5 seconds, then re-checked before answering. Explicit
 code. The attempt ID rejects submissions from an older login. Startup reports
 `starting`; `pending` includes an attempt ID and sign-in URL.
 
-Settings shows **Log out** only when the CLI reports a personal login
-(`availability.canLogout`). API keys and externally managed credentials stay
-hidden. `POST /api/harnesses/:type/auth/logout` rechecks the login method,
+Externally managed agents can be the default. Only personal logins support
+**Log out** (`availability.canLogout`).
+
+`POST /api/harnesses/:type/auth/logout` rechecks the login method,
 runs `claude auth logout` or `codex logout`, stops active sessions using the
 shared account, and refreshes its status. Sessions launched with their own
 workspace credentials keep running. Local installs share

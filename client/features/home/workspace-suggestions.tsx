@@ -1,4 +1,4 @@
-import { isSwitchableHarness, type HarnessType } from '@/lib/harnesses'
+import type { HarnessType } from '@/lib/harnesses'
 import { useImportWorkspace } from '@/client/features/workspace/api'
 import { toast } from '@/client/components/ui/toast'
 import { IconPlus } from '@tabler/icons-react'
@@ -18,11 +18,13 @@ export function WorkspaceSuggestions() {
   const add = useImportWorkspace()
   function addSuggestion({ path, harnesses }: WorkspaceSuggestion) {
     const owner = harnesses.find(id => id === 'hermes' || id === 'openclaw')
-    const detectedHarness = harnesses.find(isSwitchableHarness)
-    add.mutate(owner ? { path, harness: owner } : { path, detectedHarness }, {
-      onSuccess: entry => navigate(`/workspace/${entry.id}`),
-      onError: error => toast.add({ type: 'error', title: error.message })
-    })
+    add.mutate(
+      { path, harness: owner },
+      {
+        onSuccess: entry => navigate(`/workspace/${entry.id}`),
+        onError: error => toast.add({ type: 'error', title: error.message })
+      }
+    )
   }
 
   if (!workspaces.length) return null

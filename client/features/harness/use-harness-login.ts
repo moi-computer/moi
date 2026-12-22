@@ -15,19 +15,20 @@ export function useHarnessLogin(harness: LoginHarnessType) {
   const starting = login?.state === 'starting'
   const waitingForBrowser = environment === 'local' && !manualLogin
   const availability = auth.data?.availability
+  const install = useMutation({
+    mutationFn: async () => {
+      await installHarness(harness)
+      await auth.refetch({ throwOnError: true })
+    }
+  })
   const action = useMutation({
-    mutationFn: async (kind: 'install' | 'start' | 'submit') => {
-      if (kind === 'install') {
-        await installHarness(harness)
-        const refreshed = await auth.refetch({ throwOnError: true })
-        if (refreshed.data?.availability.status === 'available') return
-      }
-      if (kind === 'start' || kind === 'install') {
+    mutationFn: async (kind: 'start' | 'submit') => {
+      if (kind === 'start') {
         setManualLogin(false)
         setCode('')
-        await startHarnessLogin(harness)
+        return startHarnessLogin(harness)
       }
-      if (kind === 'submit' && pending) {
+      if (pending) {
         await submitHarnessLoginCode(harness, pending.id, code)
         setCode('')
       }
@@ -40,46 +41,40 @@ export function useHarnessLogin(harness: LoginHarnessType) {
     availability?.status === 'unavailable' &&
     availability.code === 'not-installed'
   const checkError = auth.isError || availability?.status === 'unavailable'
-  // The caller already loaded the status. Decide once so a resumed attempt
-  // disappearing never triggers a new login or leaves a spinner behind.
-  const [startOnOpen] = useState(
-    () => availability?.status === 'login-required' && !starting && !pending
-  )
+  // Start once after a successful check, including after installation or a retry.
+  // If an existing attempt disappears, wait for the user to retry it.
+  const [sawLoginAttempt, setSawLoginAttempt] = useState(starting || !!pending)
+  if (!sawLoginAttempt && (starting || pending)) setSawLoginAttempt(true)
+  const needsLogin = !auth.isError && availability?.status === 'login-required'
+  const shouldStart = needsLogin && !sawLoginAttempt && action.isIdle && !install.isPending
   const started = useRef(false)
   const { mutate } = action
   useEffect(() => {
-    if (!startOnOpen || started.current) return
+    if (!shouldStart || started.current) return
     started.current = true
     mutate('start')
-  }, [startOnOpen, mutate])
-  const opening =
-    !checkError && !pending && (starting || (startOnOpen && (action.isIdle || action.isPending)))
-  // The shared status can still contain a failure from a previous login.
-  const failure =
-    action.error?.message ??
-    (action.isSuccess && login?.state === 'failed' ? login.reason : undefined)
+  }, [shouldStart, mutate])
+  const failure = action.error?.message ?? (login?.state === 'failed' ? login.reason : undefined)
   // Keep the install button busy until the next screen's status has arrived.
   const installing =
-    action.variables === 'install' &&
-    (action.isPending ||
-      (action.isSuccess &&
-        !pending &&
-        availability?.status !== 'available' &&
-        !checkError &&
-        !failure))
-  const connected =
-    !needsInstall && !installing && !starting && !pending && availability?.status === 'available'
+    install.isPending || (install.isSuccess && needsLogin && !sawLoginAttempt && !failure)
+  const opening =
+    !installing &&
+    !checkError &&
+    !pending &&
+    (starting || shouldStart || (action.isPending && action.variables === 'start'))
+  const connected = !installing && !starting && !pending && availability?.status === 'available'
 
   return {
     auth,
     needsInstall,
+    install,
     installing,
     code,
     setCode,
     manualLogin,
     setManualLogin,
     pending,
-    starting,
     opening,
     waitingForBrowser,
     connected,

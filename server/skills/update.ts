@@ -39,7 +39,7 @@ export async function getWorkspaceSkillsStatus(
 
 export async function updateWorkspaceSkills(
   workspaceRoot: string,
-  harness: HarnessType = 'claude-code'
+  harness?: HarnessType
 ): Promise<WorkspaceSkillUpdateResult> {
   return withSkillLock(workspaceSkillLockPath(workspaceRoot, harness), () =>
     updateWorkspaceSkillFiles(workspaceRoot, harness)
@@ -48,7 +48,7 @@ export async function updateWorkspaceSkills(
 
 async function updateWorkspaceSkillFiles(
   workspaceRoot: string,
-  harness: HarnessType
+  harness?: HarnessType
 ): Promise<WorkspaceSkillUpdateResult> {
   const locations = await resolveSkillLocations(workspaceRoot, harness)
   const before = await skillStatusesForLocations(locations)

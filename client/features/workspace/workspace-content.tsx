@@ -46,8 +46,9 @@ import { resolveWorkspaceTheme } from '@/lib/themes'
 import type { CompiledView, PendingView, ViewInfo, WorkspaceTabId } from '@/lib/types'
 import { viewIdFromTab, viewTabId } from '@/lib/workspace-tabs'
 
-import { ConnectHarnessButton, ConnectHarnessDialog } from './setup/connect-harness-dialog'
+import { ConnectHarnessButton } from './setup/connect-harness-button'
 import { useWorkspaceHarnessSetup } from './setup/use-workspace-harness-setup'
+import type { WorkspaceHarnessState } from './setup/use-workspace-readiness'
 import { WorkspaceHarnessSetup } from './setup/workspace-harness-setup'
 import { effectiveOpenTabs, tabAvailable } from './tab-resolution'
 import { ThemePanel } from './theme-panel'
@@ -74,7 +75,7 @@ const Scratchpad = lazy(() =>
 )
 
 type WorkspaceContentProps = {
-  needsHarnessSetup: boolean
+  harnessState: WorkspaceHarnessState
   widgets: WidgetsQuery
   views: ViewInfo[]
 }
@@ -123,7 +124,7 @@ function tabItemFor(
 }
 
 export function WorkspaceContent({
-  needsHarnessSetup,
+  harnessState,
   widgets,
   views: allViews
 }: WorkspaceContentProps) {
@@ -134,14 +135,9 @@ export function WorkspaceContent({
   const viewActions = useViewActions()
   const hasAppletWidgets = widgets.data.some(widget => !isDefaultWidget(widget.id))
   const isEmpty = widgets.hasData && !hasAppletWidgets && allViews.length === 0
-  const { setupStep, requireHarness, openSetup, closeSetup } = useWorkspaceHarnessSetup({
-    workspaceId,
-    needsHarnessSetup,
-    isEmpty
-  })
-  const showingHarnessSetup = setupStep === 'setup'
-  const chatEnabled = !needsHarnessSetup
-  const frame = useWorkspaceFrame(needsHarnessSetup)
+  const { setup, requireHarness } = useWorkspaceHarnessSetup({ harnessState, isEmpty })
+  const chatEnabled = harnessState === 'ready'
+  const frame = useWorkspaceFrame(!chatEnabled)
   const { mode, canUseSplit, setMode } = frame
   const [widgetMode, setWidgetMode] = useState<WidgetMode>('idle')
   const [floatingChatOpen, setFloatingChatOpen] = useFloatingChatOpen()
@@ -550,7 +546,7 @@ export function WorkspaceContent({
             />
           )
         )}
-        {needsHarnessSetup && <ConnectHarnessButton onClick={requireHarness} />}
+        {!chatEnabled && <ConnectHarnessButton onClick={requireHarness} />}
       </PanelHeader>
     </WorkspacePane>
   )
@@ -559,14 +555,11 @@ export function WorkspaceContent({
     <WorkspaceFrame
       frame={frame}
       workspace={workspacePanel}
-      inert={showingHarnessSetup}
+      inert={!!setup && !setup.readyDefault}
       chat={dockedChat}
       onClick={onNavigationClick}
     >
-      {showingHarnessSetup && <WorkspaceHarnessSetup onClose={closeSetup} />}
-      {setupStep === 'prompt' && (
-        <ConnectHarnessDialog onClose={closeSetup} onContinue={openSetup} />
-      )}
+      {setup && <WorkspaceHarnessSetup {...setup} />}
       {chatEnabled && mode === 'fullscreen' && (
         <ChatPopup
           agent={theme.agent}

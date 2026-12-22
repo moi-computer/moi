@@ -50,17 +50,17 @@ export function useRetryHarnessStatus() {
 
 type HarnessStatusOptions = Pick<
   typeof harnessStatusOptions,
-  'retry' | 'refetchOnMount' | 'refetchOnWindowFocus' | 'refetchOnReconnect'
+  'enabled' | 'retry' | 'refetchOnMount' | 'refetchOnWindowFocus' | 'refetchOnReconnect'
 >
 
 export function useHarnessStatuses(options?: HarnessStatusOptions) {
   return useQuery({ ...harnessStatusOptions, ...options })
 }
 
-export function useHarnessLogout(harness: LoginHarnessType) {
+export function useHarnessLogout() {
   const client = useQueryClient()
   return useMutation({
-    mutationFn: () =>
+    mutationFn: (harness: LoginHarnessType) =>
       requestVoid(`/api/harnesses/${harness}/auth/logout`, jsonRequest('POST'), 'Couldn’t log out'),
     onSettled: () => client.invalidateQueries({ queryKey: harnessStatusOptions.queryKey })
   })

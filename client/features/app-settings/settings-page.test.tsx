@@ -65,7 +65,7 @@ test('local settings keep profile readonly and cloud email hidden', async () => 
       ?.hasAttribute('readOnly')
   ).toBe(true)
   expect(ui.document.querySelector('[aria-label="Change your avatar"]')).toBeNull()
-  expect(ui.calls.map(call => call.path)).toEqual(['/api/harnesses/status'])
+  expect(ui.calls.map(call => call.path)).toEqual(['/api/settings', '/api/harnesses/status'])
 })
 
 const signedOut: HarnessStatus = {
@@ -96,14 +96,14 @@ test('one click starts ChatGPT login and returns to Settings when ready', async 
     }
     return Response.json({ codex })
   })
-  await ui.click('Log in ChatGPT')
+  await ui.click('Set up ChatGPT')
   expect(ui.document.querySelector('[role="dialog"]')?.textContent).toContain(login.userCode)
 
   codex = ready
   await act(async () => ui.qc.invalidateQueries({ queryKey: ['harness-status'] }))
   await ui.settle()
   expect(ui.document.querySelector('[role="dialog"]')).toBeNull()
-  expect(ui.document.querySelector('[aria-label="Log out ChatGPT"]')).not.toBeNull()
+  expect(ui.document.querySelector('[aria-label="More options for ChatGPT"]')).not.toBeNull()
   expect(ui.calls.some(call => call.path.includes('/onboarding'))).toBe(false)
   expect(ui.navigations).toEqual([])
 })
@@ -113,14 +113,15 @@ test('a resumed startup that disappears offers a manual retry', async () => {
   const ui = await mountAgents(() =>
     Response.json({ codex: starting ? { ...signedOut, login: { state: 'starting' } } : signedOut })
   )
-  await ui.click('Log in ChatGPT')
+  await ui.click('Set up ChatGPT')
   const buttons = ui.document.querySelectorAll('[role="dialog"] button')
   expect([...buttons].map(button => button.textContent)).toEqual(['Skip for now'])
   starting = false
   await act(async () => ui.qc.invalidateQueries({ queryKey: ['harness-status'] }))
   await ui.settle()
   expect(ui.calls.some(call => call.path.endsWith('/login'))).toBe(false)
-  await ui.click('Log in')
+  expect(ui.document.querySelector('[role="alert"]')?.textContent).toBe('Sign-in did not complete')
+  await ui.click('Try again')
   expect(ui.calls.filter(call => call.path.endsWith('/login'))).toHaveLength(1)
 })
 
@@ -134,10 +135,29 @@ test('failed logout keeps the account ready and allows an immediate retry', asyn
     }
     return Response.json({ codex: attempts < 2 ? ready : signedOut })
   })
-  await ui.click('Log out ChatGPT')
+  await ui.click('More options for ChatGPT')
+  await ui.click('Log out')
   expect(ui.document.querySelector('[role="alert"]')).not.toBeNull()
-  await ui.click('Log out ChatGPT')
-  expect(ui.document.querySelector('[aria-label="Log in ChatGPT"]')).not.toBeNull()
+  await ui.click('More options for ChatGPT')
+  await ui.click('Log out')
+  expect(ui.document.querySelector('[aria-label="Set up ChatGPT"]')).not.toBeNull()
+})
+
+test('the only ready agent can replace a signed-out default', async () => {
+  const ui = await mountAgents(() =>
+    Response.json({ 'claude-code': signedOut, codex: { availability: { status: 'available' } } })
+  )
+  await act(async () => {
+    ui.qc.setQueryData(['app-settings'], { defaultHarness: 'claude-code' })
+  })
+  await ui.settle()
+  await ui.click('More options for ChatGPT')
+  await ui.click('Make default')
+  expect(ui.calls.at(-1)?.body).toEqual({ defaultHarness: 'codex' })
+  expect(ui.document.querySelector('[aria-label="ChatGPT"] [role="status"]')?.textContent).toBe(
+    'Ready'
+  )
+  expect(ui.document.querySelector('[aria-label="More options for ChatGPT"]')).toBeNull()
 })
 
 test('a failed Claude login start waits for an explicit retry', async () => {
@@ -149,25 +169,49 @@ test('a failed Claude login start waits for an explicit retry', async () => {
     }
     return Response.json({ 'claude-code': signedOut })
   })
-  await ui.click('Log in Claude')
+  await ui.click('Set up Claude')
   expect(ui.document.querySelector('[role="alert"]')?.textContent).toBe('Unable to start login')
   expect(attempts).toBe(1)
-  await ui.click('Log in')
+  await ui.click('Try again')
   expect(attempts).toBe(2)
 })
 
 test('opening local installation instructions does not start login', async () => {
   const codex = { availability: { status: 'unavailable', code: 'not-installed' } }
   const ui = await mountAgents(() => Response.json({ codex }), 'local')
-  await ui.click('Install ChatGPT')
+  expect(ui.document.querySelector('[aria-label="ChatGPT"] [role="status"]')?.textContent).toBe(
+    'Needs setup'
+  )
+  await ui.click('Set up ChatGPT')
   expect(ui.document.querySelector('[role="dialog"]')?.textContent).toContain('Install ChatGPT')
   expect(ui.calls.some(call => call.path.includes('/auth/'))).toBe(false)
 })
 
-test('hides the entire section when both providers use external credentials', async () => {
+test('external accounts and ACP agents can be defaults without login controls', async () => {
   const external = { availability: { status: 'available' } }
-  const ui = await mountAgents(() => Response.json({ codex: external, 'claude-code': external }))
-  expect(ui.document.body.textContent).not.toContain('Agents')
+  const ui = await mountAgents(() =>
+    Response.json({
+      codex: external,
+      'acp:demo': { ...external, name: 'Demo agent' },
+      hermes: external,
+      openclaw: external
+    })
+  )
+  expect(ui.document.body.textContent).not.toMatch(/Log out|Set up|Hermes|OpenClaw/)
+  await ui.click('More options for Demo agent')
+  expect(ui.document.body.textContent).not.toContain('Log out')
+  await ui.click('Make default')
+  expect(ui.calls.at(-1)?.body).toEqual({ defaultHarness: 'acp:demo' })
+  expect(ui.document.querySelector('[aria-label="Demo agent"] [role="status"]')?.textContent).toBe(
+    'Default'
+  )
+  expect(ui.document.querySelector('[aria-label="More options for Demo agent"]')).toBeNull()
+  await ui.click('More options for ChatGPT')
+  expect(ui.document.body.textContent).not.toContain('Log out')
+  await ui.click('Make default')
+  expect(ui.document.querySelector('[aria-label="Demo agent"] [role="status"]')?.textContent).toBe(
+    'Ready'
+  )
 })
 
 test('Settings hides failed checks and retries when reopened', async () => {
@@ -182,7 +226,7 @@ test('Settings hides failed checks and retries when reopened', async () => {
   await act(async () => ui.location.navigate('/settings'))
   await ui.settle()
   expect(ui.document.body.textContent).toContain('ChatGPT')
-  expect(ui.document.body.textContent).not.toContain('Claude')
+  expect(ui.document.body.textContent).toContain('Claude')
 })
 
 test('signed-out settings navigate to cloud login', async () => {

@@ -13,6 +13,8 @@ import {
   WorkspaceFolderMissingState
 } from '../workspace-error-states'
 
+export type WorkspaceHarnessState = 'ready' | 'unassigned' | 'setup-required'
+
 export function useWorkspaceReadiness(contentPending = false, workspaceReady = true) {
   const { workspaceId, name, layout, harness } = useWorkspaceLayoutCtx()
   const harnessIconUrl = useHarnessIconUrl(harness)
@@ -22,14 +24,18 @@ export function useWorkspaceReadiness(contentPending = false, workspaceReady = t
   const needsLoginOrInstall =
     availability?.status === 'login-required' ||
     (availability?.status === 'unavailable' && availability.code === 'not-installed')
-  const needsHarnessSetup =
-    needsLoginOrInstall &&
-    !demo &&
-    !data?.isFolderMissing &&
-    (!data?.harness || isSwitchableHarness(data.harness))
+  const harnessState: WorkspaceHarnessState =
+    availability?.status === 'available' ? 'ready' : data?.harness ? 'setup-required' : 'unassigned'
 
   function renderRecovery() {
-    if (isPending || needsHarnessSetup) return undefined
+    if (isPending) return undefined
+    if (
+      needsLoginOrInstall &&
+      !demo &&
+      !data?.isFolderMissing &&
+      (!data?.harness || isSwitchableHarness(data.harness))
+    )
+      return undefined
     // Background network failures do not invalidate a known working workspace.
     if (isError && availability?.status === 'available') return undefined
     if (isError || !data || !availability) {
@@ -73,7 +79,7 @@ export function useWorkspaceReadiness(contentPending = false, workspaceReady = t
     ) : (
       (recovery ?? <WorkspaceLoadingState />)
     ),
-    needsHarnessSetup,
+    harnessState,
     ready: ready && !welcoming,
     showPanel: welcoming || !!recovery
   }
