@@ -130,7 +130,7 @@ function HarnessRow({ harness, availability, onLogin }: HarnessRowProps) {
         )}
       </FieldContent>
       <Button
-        className="min-w-20 self-center"
+        className="self-center"
         variant="secondary"
         aria-label={`${action.title} ${label}`}
         disabled={logout.isPending}
