@@ -1,3 +1,4 @@
+import { isLoginHarness } from '@/lib/harness-types'
 import { HARNESS_INSTRUCTIONS } from '@/lib/harness-instructions'
 import { getAppConfig } from '../app-config'
 import type { HarnessType } from '@/lib/types'
@@ -10,7 +11,7 @@ export function installHarness(harness: HarnessType): Promise<void> {
   if (config.environment !== 'local' || config.demo || config.agentLauncher) {
     throw new Error('Agents can only be installed in local Moi')
   }
-  if (harness !== 'claude-code' && harness !== 'codex') {
+  if (!isLoginHarness(harness)) {
     throw new Error('This agent requires manual installation')
   }
   const pending = installations.get(harness)

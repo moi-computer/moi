@@ -1,3 +1,4 @@
+import { isLoginHarness } from '@/lib/harness-types'
 import { Hono } from 'hono'
 
 import type { HarnessStatus, HarnessType } from '@/lib/types'
@@ -60,8 +61,7 @@ harnesses.post('/:type/auth/install', async c => {
 
 harnesses.post('/:type/auth/logout', async c => {
   const id = c.get('harnessType')
-  if (getAppConfig().demo || (id !== 'codex' && id !== 'claude-code'))
-    return c.text('Logout is unavailable', 403)
+  if (getAppConfig().demo || !isLoginHarness(id)) return c.text('Logout is unavailable', 403)
   // The cloud proxy changes the request host. Require a same-origin browser
   // request and a non-simple content type instead of comparing proxy URLs.
   const site = c.req.header('Sec-Fetch-Site')

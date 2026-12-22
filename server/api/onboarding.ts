@@ -1,3 +1,4 @@
+import { LOGIN_HARNESSES } from '@/lib/harness-types'
 import { Hono } from 'hono'
 import { z } from 'zod'
 import { getAppConfig } from '../app-config'
@@ -5,7 +6,7 @@ import { getAppSettings } from '../app-settings'
 import { cancelIdeas, createFromIdea, discoverIdeas } from '../onboarding/jobs'
 
 const discoverySchema = z.object({
-  harness: z.enum(['claude-code', 'codex']),
+  harness: z.enum(LOGIN_HARNESSES),
   runId: z.string().uuid()
 })
 const buildSchema = discoverySchema.extend({

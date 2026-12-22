@@ -1,3 +1,4 @@
+import { LOGIN_HARNESSES } from '@/lib/harness-types'
 import { Dialog } from '@base-ui/react/dialog'
 import { IconDots } from '@tabler/icons-react'
 import { useState } from 'react'
@@ -23,8 +24,6 @@ import type { HarnessStatus, LoginHarnessType } from '@/lib/types'
 import { useHarnessLogout, useHarnessStatuses } from '../harness/api'
 import { HarnessLoginPanel } from '../harness/harness-login-panel'
 import { SettingsSection } from './settings-section'
-
-const loginHarnesses = ['claude-code', 'codex'] as const
 
 export function HarnessSettings() {
   const [selectedHarness, setSelectedHarness] = useState<LoginHarnessType>()
@@ -54,7 +53,7 @@ export function HarnessSettings() {
   }
   if (statuses.isError) return null
 
-  const visible = loginHarnesses.filter(id => {
+  const visible = LOGIN_HARNESSES.filter(id => {
     if (statuses.isPending) return true
     const availability = statuses.data[id]?.availability
     if (!availability) return false

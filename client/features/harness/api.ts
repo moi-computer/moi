@@ -1,6 +1,6 @@
 import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { jsonRequest, requestJson, requestVoid } from '@/client/api/http'
-import { isAcpHarness } from '@/lib/harness-types'
+import { isAcpHarness, isLoginHarness } from '@/lib/harness-types'
 import { harnessPresentation } from '@/client/lib/harness-presentation'
 import type { HarnessStatuses, HarnessLogin, HarnessType, LoginHarnessType } from '@/lib/types'
 
@@ -78,7 +78,7 @@ export function useHarnessIconUrl(workspaceHarness: HarnessType | null | undefin
 export function useHarnessStatus(harness: HarnessType | undefined) {
   return useQuery({
     ...harnessStatusOptions,
-    enabled: harness === 'claude-code' || harness === 'codex',
+    enabled: isLoginHarness(harness),
     select: statuses => (harness ? statuses[harness] : undefined)
   })
 }
