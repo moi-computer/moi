@@ -2,6 +2,8 @@ import { api } from './index'
 import * as events from '../events'
 import { claudeCodeHarness } from '../harness/claude-code'
 import * as installer from '../harness/install'
+import * as executable from '../harness/executable'
+import * as launcher from '../agent-launcher'
 import * as shellPath from '../harness/shell-path'
 import { afterEach, beforeEach, expect, spyOn, test } from 'bun:test'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -164,24 +166,31 @@ test('code endpoint validates input and attempt identity', async () => {
   expect(submitted).toBe('code#state')
 })
 
-test('workspace navigation does not probe shared authentication', async () => {
-  const workspace = await registerWorkspace(dir, { harness: 'codex' })
-  await Bun.write(join(dir, '.env'), 'DATABASE_URL=postgres://localhost/test\n')
-  const auth = spyOn(codexHarness, 'authStatus')
-  const availability = spyOn(codexHarness, 'availability')
-  const models = spyOn(codexHarness, 'listModels').mockResolvedValue([])
-  try {
-    const response = await api.request(`/api/workspaces/${workspace.id}/harness`)
-    expect(response.status).toBe(200)
-    expect((await response.json()).hasAuthOverrides).toBe(false)
-    expect(auth).not.toHaveBeenCalled()
-    expect(availability).not.toHaveBeenCalled()
-  } finally {
-    auth.mockRestore()
-    availability.mockRestore()
-    models.mockRestore()
+test.each(['codex', 'claude-code'] as const)(
+  'workspace model settings keep shared %s authentication',
+  async harness => {
+    const workspace = await registerWorkspace(dir, { harness })
+    await Bun.write(
+      join(dir, '.env'),
+      'OPENAI_MODEL=custom\nANTHROPIC_MODEL=custom\nAWS_REGION=us-east-1\nDATABASE_URL=postgres://localhost/test\n'
+    )
+    const agent = harness === 'codex' ? codexHarness : claudeCodeHarness
+    const auth = spyOn(agent, 'authStatus')
+    const availability = spyOn(agent, 'availability')
+    const models = spyOn(agent, 'listModels').mockResolvedValue([])
+    try {
+      const response = await api.request(`/api/workspaces/${workspace.id}/harness`)
+      expect(response.status).toBe(200)
+      expect((await response.json()).hasAuthOverrides).toBe(false)
+      expect(auth).not.toHaveBeenCalled()
+      expect(availability).not.toHaveBeenCalled()
+    } finally {
+      auth.mockRestore()
+      availability.mockRestore()
+      models.mockRestore()
+    }
   }
-})
+)
 
 test('a fresh workspace readiness read probes without broadcasting another change', async () => {
   await Bun.write(join(dir, '.env'), 'OPENAI_API_KEY=test-key\n')
@@ -329,4 +338,63 @@ test('normal status reads reuse cached availability; explicit retries bypass it'
   expect(probes).toBe(2)
   await api.request('/api/harnesses/status')
   expect(probes).toBe(2)
+})
+
+test.each(['codex', 'claude-code'] as const)(
+  'logout refreshes only %s and stops its shared-account sessions',
+  async id => {
+    const agent = id === 'codex' ? codexHarness : claudeCodeHarness
+    const other = id === 'codex' ? claudeCodeHarness : codexHarness
+    const stop = spyOn(agent, 'onLogout').mockImplementation(() => {})
+    const stopOther = spyOn(other, 'onLogout').mockImplementation(() => {})
+    const executablePath = spyOn(executable, 'requireHarnessExecutable').mockReturnValue('fake-cli')
+    const launch = spyOn(launcher, 'agentCommand').mockReturnValue([
+      process.execPath,
+      '-e',
+      'process.exit(0)'
+    ])
+    const endpoint = `/api/harnesses/${id}/auth/logout`
+    const post = () =>
+      api.request(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' } })
+    let managed = true
+    const status = async () =>
+      stop.mock.calls.length
+        ? { status: 'login-required' as const, reason: 'Signed out' }
+        : { status: 'available' as const, canLogout: managed }
+    if (id === 'codex') codexHarness.authStatus = status
+    else claudeAuth.mockImplementation(status)
+    try {
+      expect((await harnessStore.getAvailability(id, true)).status).toBe('available')
+      managed = false
+      expect((await post()).status).toBe(409)
+      expect(launch).not.toHaveBeenCalled()
+      managed = true
+      launch.mockReturnValueOnce([process.execPath, '-e', 'process.exit(1)'])
+      expect((await post()).status).toBe(409)
+      expect(stop).not.toHaveBeenCalled()
+      const responses = await Promise.all([post(), post()])
+      expect(responses.map(r => r.status)).toEqual([200, 200])
+      expect(launch).toHaveBeenLastCalledWith(
+        id === 'codex' ? ['fake-cli', 'logout'] : ['fake-cli', 'auth', 'logout']
+      )
+      expect(stop).toHaveBeenCalledTimes(1)
+      expect(stopOther).not.toHaveBeenCalled()
+      expect(harnessStore.current(id)?.status).toBe('login-required')
+    } finally {
+      launch.mockRestore()
+      executablePath.mockRestore()
+      stop.mockRestore()
+      stopOther.mockRestore()
+    }
+  }
+)
+
+test('rejects cross-site and form logout requests', async () => {
+  const endpoint = '/api/harnesses/codex/auth/logout'
+  expect((await api.request(endpoint, { method: 'POST' })).status).toBe(403)
+  const response = await api.request(endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Sec-Fetch-Site': 'cross-site' }
+  })
+  expect(response.status).toBe(403)
 })

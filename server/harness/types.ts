@@ -149,6 +149,8 @@ export type Harness = HarnessMetadata & {
   // Global account authentication, independent of workspace configuration.
   startLogin?(): Promise<HarnessLoginAttempt>
   authStatus?(): Promise<HarnessAvailability>
+  // Stop processes using the shared login, preserving workspace-owned credentials.
+  onLogout?(): void
 
   // -- host integration hooks -------------------------------------------------
   // Env is frozen at spawn everywhere; this reaps idle sessions/processes so

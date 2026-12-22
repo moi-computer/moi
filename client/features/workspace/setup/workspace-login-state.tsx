@@ -1,10 +1,10 @@
 import { Button } from '@/client/components/ui/button'
 import { HarnessLoginPanel } from '@/client/features/harness/harness-login-panel'
 import { harnessLabel } from '@/client/lib/harness-presentation'
-import type { LoginHarness } from '@/client/features/harness/api'
+import type { LoginHarnessType } from '@/client/features/harness/api'
 
 type WorkspaceLoginStateProps = {
-  harness: LoginHarness
+  harness: LoginHarnessType
   reason: string
   checking: boolean
   onRecheck: () => void

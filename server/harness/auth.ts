@@ -34,6 +34,7 @@ type LoginCeremony = {
   // second flow. Cleared once settled.
   starting?: Promise<HarnessLogin>
   stop: () => void
+  recheck?: () => void
   attempt?: HarnessLoginAttempt
   completed?: boolean
 }
@@ -51,8 +52,8 @@ function failedProbeAvailability(ws: HarnessTarget, err: unknown): HarnessAvaila
 }
 
 function sameAvailability(a: HarnessAvailability, b: HarnessAvailability): boolean {
+  if (a.status === 'available') return b.status === 'available' && a.canLogout === b.canLogout
   if (a.status !== b.status) return false
-  if (a.status === 'available' || b.status === 'available') return true
   return (
     a.reason === b.reason &&
     (a.status !== 'unavailable' || b.status !== 'unavailable' || a.code === b.code)
@@ -95,11 +96,12 @@ export function createHarnessStore(options: HarnessStoreOptions) {
   }
 
   async function probeFresh(ws: HarnessTarget): Promise<HarnessAvailability> {
+    const entry = entryFor(ws)
     try {
       return await probe(ws)
     } catch (err) {
       const value = failedProbeAvailability(ws, err)
-      entryFor(ws).cached = { value, checkedAt: Date.now() }
+      entry.cached = { value, checkedAt: Date.now() }
       return value
     }
   }
@@ -166,9 +168,17 @@ export function createHarnessStore(options: HarnessStoreOptions) {
       clearTimeout(timer)
     }
     const tick = async () => {
+      login.recheck = undefined
+      const entry = entryFor(harness)
+      // The poll may be in flight, or join an earlier status request, when
+      // login completes. Only a new probe can confirm the new account.
+      const checkingNewAccount = login.completed && !entry.probe
       const value = await probeFresh(harness)
       if (stopped) return
-      const entry = entryFor(harness)
+      if (login.completed && !checkingNewAccount) {
+        schedule(0)
+        return
+      }
       if (value.status === 'available' && (!login.attempt?.completed || login.completed)) {
         entry.login = undefined
         options.publish()
@@ -186,12 +196,18 @@ export function createHarnessStore(options: HarnessStoreOptions) {
         publishedAvailability = value
         options.publish()
       }
-      timer = setTimeout(tick, pollMs)
-      timer.unref?.()
+      schedule(pollMs)
     }
-    // Unref'd so a pending ceremony never keeps the process alive on its own.
-    timer = setTimeout(tick, pollMs)
-    timer.unref?.()
+    function schedule(delay: number) {
+      timer = setTimeout(tick, delay)
+      timer.unref?.()
+      // Check immediately when the provider signals completion between polls.
+      login.recheck = () => {
+        clearTimeout(timer)
+        void tick()
+      }
+    }
+    schedule(login.completed ? 0 : pollMs)
   }
 
   async function startLogin(harness: HarnessType): Promise<HarnessLogin> {
@@ -214,6 +230,7 @@ export function createHarnessStore(options: HarnessStoreOptions) {
       void completed?.then(
         () => {
           login.completed = true
+          if (entry.login === login && login.state.state === 'pending') login.recheck?.()
         },
         () => {
           if (entry.login !== login) return
@@ -261,7 +278,11 @@ export function createHarnessStore(options: HarnessStoreOptions) {
   // harness reinstalled, edited or removed).
   function invalidateHarness(harness: HarnessType) {
     for (const [key, entry] of entries) {
-      if (key === entryKey(harness) || key.endsWith(`\0${harness}`)) clearEntry(entry)
+      if (key === entryKey(harness) || key.endsWith(`\0${harness}`)) {
+        clearEntry(entry)
+        // Detach any pre-logout probe so it cannot repopulate the new cache.
+        entries.delete(key)
+      }
     }
   }
 

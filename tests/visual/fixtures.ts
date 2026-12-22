@@ -135,8 +135,8 @@ const harness: WorkspaceHarness = {
 }
 
 export const HARNESSES: HarnessStatuses = {
-  'claude-code': { availability: { status: 'available' } },
-  codex: { availability: { status: 'available' } },
+  'claude-code': { availability: { status: 'available', canLogout: true } },
+  codex: { availability: { status: 'available', canLogout: true } },
   openclaw: {
     availability: { status: 'unavailable', reason: 'Not installed', code: 'not-installed' }
   },

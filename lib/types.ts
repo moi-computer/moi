@@ -473,6 +473,7 @@ export type WorkspaceOpenRequestMessage = {
 }
 
 export type BuiltinHarnessType = 'claude-code' | 'openclaw' | 'codex' | 'hermes'
+export type LoginHarnessType = 'claude-code' | 'codex'
 // A user-configured ACP harness (`harnesses` in settings.json, edited with
 // `moi harnesses`), by its id. Driven by the generic ACP adapter.
 export type AcpHarnessType = `acp:${string}`
@@ -512,7 +513,7 @@ export type HarnessStatuses = Record<BuiltinHarnessType, HarnessStatus> &
   Partial<Record<AcpHarnessType, HarnessStatus>>
 
 export type HarnessAvailability =
-  | { status: 'available' }
+  | { status: 'available'; canLogout?: boolean }
   | { status: 'login-required'; reason: string }
   | { status: 'unavailable'; reason: string; code?: 'not-installed' }
 

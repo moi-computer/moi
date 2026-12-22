@@ -4,6 +4,7 @@ import { homePath } from '@/client/api/app-config'
 import { Button } from '@/client/components/ui/button'
 import { Skeleton } from '@/client/components/ui/skeleton'
 import { useAccount } from '../account/account-provider'
+import { HarnessSettings } from './harness-settings'
 import { ProfileSettings } from './profile-settings'
 import { GeneralSettings } from './general-settings'
 
@@ -36,6 +37,7 @@ export function SettingsPage() {
         ) : (
           <div className="flex w-full max-w-xl min-w-0 flex-col gap-4">
             <ProfileSettings />
+            <HarnessSettings />
             <GeneralSettings />
           </div>
         )}
