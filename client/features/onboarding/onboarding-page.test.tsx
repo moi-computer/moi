@@ -282,9 +282,10 @@ test('a failed workspace lookup keeps onboarding open and can be retried', async
   expect(page.location.history?.at(-1)).toBe('/')
   expect(page.calls).toEqual([{ path: '/api/settings', body: { showOnboarding: false } }])
 })
-test('connection has no Skip or Switch agent action', async () => {
+test('choosing a signed-out agent starts login immediately without Skip or Switch', async () => {
   const page = await mount(true, false, false)
   await page.click('ClaudeAnthropic')
+  expect(page.calls.map(call => call.path)).toEqual(['/api/harnesses/claude-code/auth/login'])
   expect(
     [...page.document.querySelectorAll('button')].some(
       button => button.textContent === 'Skip onboarding'
