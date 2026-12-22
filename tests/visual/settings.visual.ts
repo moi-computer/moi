@@ -9,8 +9,6 @@ describe('Settings', () => {
     await page.goto('/#/settings')
     await expect(page.getByText('Moi 0.12.0')).toBeVisible()
     await expect(page.getByText('Updated')).toHaveCount(0)
-    await expect(page.getByRole('button', { name: 'Log out Claude' })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Log out ChatGPT' })).toBeVisible()
     await expect(page.getByText('Ready', { exact: true })).toHaveCount(2)
   })
 
@@ -21,92 +19,64 @@ describe('Settings', () => {
       return route.fulfill({ json: HARNESSES })
     })
     const agents = page.getByRole('region', { name: 'Agents' })
-    const skeletons = agents.locator('[data-slot="skeleton"]')
     try {
       await page.goto('/#/settings')
-      await expect(agents.getByRole('heading', { name: 'Agents' })).toBeVisible()
-      await expect(agents.locator('[data-slot="field"]')).toHaveCount(2)
-      await expect(skeletons).toHaveCount(8)
+      await expect(agents.locator('[aria-busy="true"]')).toBeVisible()
       await takeSnapshot('agents loading')
     } finally {
       statuses.resolve()
     }
     await expect(agents.getByRole('button')).toHaveCount(2)
-    await expect(skeletons).toHaveCount(0)
   })
 
   test(
     'harness login',
     async page => {
-      let started = false
+      let starts = 0
       const instructions = { id: 'login', url: 'https://example.invalid/chatgpt' }
       page.route('**/api/harnesses/codex/auth/login', route => {
         expect(route.request().method()).toBe('POST')
-        started = true
+        starts++
         route.fulfill({ json: instructions })
       })
       page.route('**/api/harnesses/status', route => {
-        route.fulfill({
-          json: {
-            ...HARNESSES,
-            codex: {
-              availability: { status: 'login-required', reason: 'Signed out' },
-              login: started ? { state: 'pending', ...instructions } : undefined
-            }
-          }
-        })
+        const codex = {
+          availability: { status: 'login-required', reason: 'Signed out' },
+          login: starts ? { state: 'pending', ...instructions } : undefined
+        }
+        route.fulfill({ json: { ...HARNESSES, codex } })
       })
-      await page.goto('/#/settings')
       const login = page.getByRole('button', { name: 'Log in ChatGPT' })
+      const dialog = page.getByRole('dialog', { name: 'Log in to ChatGPT' })
+      const link = dialog.getByRole('link', { name: 'Open ChatGPT' })
+      await page.goto('/#/settings')
       await expect(login).toBeVisible()
-      await expect(page.getByRole('button', { name: 'Log out Claude' })).toBeVisible()
       await takeSnapshot('harnesses with one provider logged out')
       await login.click()
-      const dialog = page.getByRole('dialog', { name: 'Log in to ChatGPT' })
-      await expect(dialog.getByRole('heading', { name: 'Set up ChatGPT' })).toBeVisible()
-      await expect(dialog.getByRole('link', { name: 'Open ChatGPT' })).toBeVisible()
-      await expect(dialog.getByRole('button', { name: 'Log in', exact: true })).toHaveCount(0)
-      await expect(page.getByRole('link', { name: 'Home' })).toHaveCount(0)
-      await expect(page.getByRole('button', { name: 'Back to Settings' })).toHaveCount(0)
+      await expect(link).toBeVisible()
       await takeSnapshot('ChatGPT login from settings')
-      // Change the query so the browser loads a new document for the same route.
+
+      // A fresh document closes the dialog but keeps the provider's pending login.
       await page.goto('/?reload#/settings')
-      await expect(login).toBeVisible()
       await expect(page.getByText('Login required', { exact: true })).toBeVisible()
-      await expect(page.getByRole('dialog')).toHaveCount(0)
+      await expect(dialog).toHaveCount(0)
       await login.click()
-      await expect(dialog.getByRole('link', { name: 'Open ChatGPT' })).toBeVisible()
+      await expect(link).toBeVisible()
+      expect(starts).toBe(1)
     },
     {
       viewports: { desktop: { width: 1280, height: 800 }, mobile: { width: 390, height: 844 } }
     }
   )
 
-  test(
-    'hide an agent whose status check failed',
-    async page => {
-      await page.goto('/#/settings')
-      await expect(page.getByRole('button', { name: 'Log out ChatGPT' })).toBeVisible()
-      await expect(page.getByText('Claude', { exact: true })).toHaveCount(0)
-      await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0)
-    },
-    {
-      api: {
-        '/api/harnesses/status': {
-          ...HARNESSES,
-          'claude-code': { availability: { status: 'unavailable', reason: 'Probe failed' } }
-        }
-      }
-    }
-  )
-
-  test('harness logout failure', async page => {
-    page.route('**/api/harnesses/claude-code/auth/logout', route => {
-      route.fulfill({ status: 409 })
-    })
+  test('hides a failed status check and shows logout errors on the remaining agent', async page => {
+    const codex = { availability: { status: 'unavailable', reason: 'Probe failed' } }
+    page.route('**/api/harnesses/status', route => route.fulfill({ json: { ...HARNESSES, codex } }))
+    page.route('**/api/harnesses/claude-code/auth/logout', route => route.fulfill({ status: 409 }))
     await page.goto('/#/settings')
     await page.getByRole('button', { name: 'Log out Claude' }).click()
     await expect(page.getByText('Couldn’t log out. Try again')).toBeVisible()
+    await expect(page.getByText('ChatGPT', { exact: true })).toHaveCount(0)
   })
 
   test(

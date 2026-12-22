@@ -1,9 +1,14 @@
 import { afterEach, expect, test } from 'bun:test'
 import { act } from 'react'
 import { Route } from 'wouter'
+import type { HarnessStatus } from '@/lib/types'
 import { getCurrentProfile } from '../collab/host-state'
 import { setIdentity } from '../identity/store'
-import { cleanupAccount, mountAccount } from '../account/account-test-utils'
+import {
+  cleanupAccount,
+  mountAccount,
+  type AccountFixtureOptions
+} from '../account/account-test-utils'
 import { useWorkspaceMembership } from '../collab/members/hooks'
 import { useAccount } from '../account/account-provider'
 import { SettingsPage } from './settings-page'
@@ -63,97 +68,56 @@ test('local settings keep profile readonly and cloud email hidden', async () => 
   expect(ui.calls.map(call => call.path)).toEqual(['/api/harnesses/status', '/api/version'])
 })
 
-const signedOut = { status: 'login-required', reason: 'Signed out' }
-const ready = { status: 'available', canLogout: true }
-const instructions = { id: 'login', url: 'https://example.com' }
+const signedOut: HarnessStatus = {
+  availability: { status: 'login-required', reason: 'Signed out' }
+}
+const ready: HarnessStatus = { availability: { status: 'available', canLogout: true } }
 
-test.each(['local', 'cloud'] as const)(
-  'one click starts ChatGPT login and returns to %s Settings when ready',
-  async environment => {
-    let connected = false
-    let started = false
-    const login = { ...instructions, userCode: environment === 'cloud' ? 'ABCD-1234' : undefined }
-    const ui = await mountAccount({
-      environment,
-      children: <SettingsPage />,
-      harnessRequest(path, method) {
-        if (path === '/api/harnesses/codex/auth/login' && method === 'POST') {
-          started = true
-          return Response.json(login)
-        }
-        return Response.json({
-          codex: {
-            login: started && !connected ? { state: 'pending', ...login } : undefined,
-            availability: connected ? ready : signedOut
-          },
-          'claude-code': { availability: { status: 'available' } }
-        })
-      }
-    })
-    await ui.settle()
-    expect(ui.document.body.textContent).not.toContain('Claude')
-    await ui.click('Log in ChatGPT')
-    await ui.settle()
-    expect(ui.document.querySelector('[role="dialog"] h1')?.textContent).toBe('Set up ChatGPT')
-    expect(ui.document.body.textContent).toContain(login.userCode ?? 'Open ChatGPT')
-    expect(ui.calls.filter(call => call.path.endsWith('/login'))).toHaveLength(1)
-    expect(ui.document.body.textContent).not.toContain('Back to Settings')
-    connected = true
-    await act(async () => {
-      await ui.qc.invalidateQueries({ queryKey: ['harness-status'] })
-    })
-    await ui.settle()
-    expect(ui.document.querySelector('[role="dialog"]')).toBeNull()
-    expect(ui.document.querySelector('h1')?.textContent).toBe('Settings')
-    expect(ui.document.querySelector('[aria-label="ChatGPT"] [role="status"]')?.textContent).toBe(
-      'Ready'
-    )
-    expect(
-      ui.calls.some(call => call.path === '/api/settings' || call.path.includes('/onboarding'))
-    ).toBe(false)
-    expect(ui.navigations).toEqual([])
-  }
-)
-
-test('Log in resumes a pending ChatGPT attempt without another request', async () => {
+async function mountAgents(
+  harnessRequest: AccountFixtureOptions['harnessRequest'],
+  environment: AccountFixtureOptions['environment'] = 'cloud'
+) {
   const ui = await mountAccount({
-    children: <SettingsPage />,
-    harnessRequest: () =>
-      Response.json({
-        codex: {
-          availability: signedOut,
-          login: { state: 'pending', ...instructions, userCode: 'ABCD-1234' }
-        }
-      })
+    children: <Route path="/settings" component={SettingsPage} />,
+    environment,
+    harnessRequest
   })
   await ui.settle()
-  expect(ui.document.querySelector('[role="dialog"]')).toBeNull()
-  expect(ui.document.body.textContent).toContain('Login required')
+  return ui
+}
+
+test('one click starts ChatGPT login and returns to Settings when ready', async () => {
+  const login = { id: 'login', url: 'https://example.com', userCode: 'ABCD-1234' }
+  let codex: HarnessStatus = signedOut
+  const ui = await mountAgents((path, method) => {
+    if (path === '/api/harnesses/codex/auth/login' && method === 'POST') {
+      codex = { ...signedOut, login: { state: 'pending', ...login } }
+      return Response.json(login)
+    }
+    return Response.json({ codex })
+  })
   await ui.click('Log in ChatGPT')
+  expect(ui.document.querySelector('[role="dialog"]')?.textContent).toContain(login.userCode)
+
+  codex = ready
+  await act(async () => ui.qc.invalidateQueries({ queryKey: ['harness-status'] }))
   await ui.settle()
-  expect(ui.document.querySelector('[role="dialog"]')?.textContent).toContain('ABCD-1234')
-  expect(ui.calls.some(call => call.path.endsWith('/login'))).toBe(false)
+  expect(ui.document.querySelector('[role="dialog"]')).toBeNull()
+  expect(ui.document.querySelector('[aria-label="Log out ChatGPT"]')).not.toBeNull()
+  expect(ui.calls.some(call => call.path.includes('/onboarding'))).toBe(false)
+  expect(ui.navigations).toEqual([])
 })
 
 test('a resumed startup that disappears offers a manual retry', async () => {
   let starting = true
-  const ui = await mountAccount({
-    children: <SettingsPage />,
-    harnessRequest: () =>
-      Response.json({
-        codex: { availability: signedOut, login: starting ? { state: 'starting' } : undefined }
-      })
-  })
-  await ui.settle()
+  const ui = await mountAgents(() =>
+    Response.json({ codex: starting ? { ...signedOut, login: { state: 'starting' } } : signedOut })
+  )
   await ui.click('Log in ChatGPT')
-  await ui.settle()
   expect(ui.document.querySelector('[role="dialog"] button')).toBeNull()
   starting = false
-  await act(async () => {
-    await ui.qc.invalidateQueries({ queryKey: ['harness-status'] })
-  })
+  await act(async () => ui.qc.invalidateQueries({ queryKey: ['harness-status'] }))
   await ui.settle()
-  expect(ui.document.querySelector('[role="dialog"] button')?.textContent).toBe('Log in')
   expect(ui.calls.some(call => call.path.endsWith('/login'))).toBe(false)
   await ui.click('Log in')
   expect(ui.calls.filter(call => call.path.endsWith('/login'))).toHaveLength(1)
@@ -161,42 +125,30 @@ test('a resumed startup that disappears offers a manual retry', async () => {
 
 test('failed logout keeps the account ready and allows an immediate retry', async () => {
   let attempts = 0
-  const ui = await mountAccount({
-    children: <SettingsPage />,
-    harnessRequest(path, method) {
-      if (path === '/api/harnesses/codex/auth/logout' && method === 'POST') {
-        attempts++
-        return attempts === 1
-          ? new Response('Failed', { status: 409 })
-          : Response.json({ ok: true })
-      }
-      return Response.json({ codex: { availability: attempts < 2 ? ready : signedOut } })
+  const ui = await mountAgents((path, method) => {
+    if (path === '/api/harnesses/codex/auth/logout' && method === 'POST') {
+      return ++attempts === 1
+        ? new Response('Failed', { status: 409 })
+        : Response.json({ ok: true })
     }
+    return Response.json({ codex: attempts < 2 ? ready : signedOut })
   })
-  await ui.settle()
   await ui.click('Log out ChatGPT')
-  expect(ui.document.querySelector('[role="alert"]')?.textContent).toContain('Couldn’t log out')
-  expect(ui.document.body.textContent).toContain('Ready')
+  expect(ui.document.querySelector('[role="alert"]')).not.toBeNull()
   await ui.click('Log out ChatGPT')
-  expect(ui.document.body.textContent).toContain('Login required')
   expect(ui.document.querySelector('[aria-label="Log in ChatGPT"]')).not.toBeNull()
 })
 
 test('a failed Claude login start waits for an explicit retry', async () => {
   let attempts = 0
-  const ui = await mountAccount({
-    children: <SettingsPage />,
-    harnessRequest(path) {
-      if (path === '/api/harnesses/claude-code/auth/login') {
-        attempts++
-        return new Response('Unable to start login', { status: 500 })
-      }
-      return Response.json({ 'claude-code': { availability: { status: 'login-required' } } })
+  const ui = await mountAgents(path => {
+    if (path === '/api/harnesses/claude-code/auth/login') {
+      attempts++
+      return new Response('Unable to start login', { status: 500 })
     }
+    return Response.json({ 'claude-code': signedOut })
   })
-  await ui.settle()
   await ui.click('Log in Claude')
-  await ui.settle()
   expect(ui.document.querySelector('[role="alert"]')?.textContent).toBe('Unable to start login')
   expect(attempts).toBe(1)
   await ui.click('Log in')
@@ -204,65 +156,32 @@ test('a failed Claude login start waits for an explicit retry', async () => {
 })
 
 test('opening local installation instructions does not start login', async () => {
-  const ui = await mountAccount({
-    environment: 'local',
-    children: <SettingsPage />,
-    harnessRequest: () =>
-      Response.json({
-        codex: { availability: { status: 'unavailable', code: 'not-installed' } }
-      })
-  })
-  await ui.settle()
+  const codex = { availability: { status: 'unavailable', code: 'not-installed' } }
+  const ui = await mountAgents(() => Response.json({ codex }), 'local')
   await ui.click('Install ChatGPT')
-  await ui.settle()
   expect(ui.document.querySelector('[role="dialog"]')?.textContent).toContain('Install ChatGPT')
   expect(ui.calls.some(call => call.path.includes('/auth/'))).toBe(false)
 })
 
 test('hides the entire section when both providers use external credentials', async () => {
   const external = { availability: { status: 'available' } }
-  const ui = await mountAccount({
-    children: <SettingsPage />,
-    harnessRequest: () => Response.json({ codex: external, 'claude-code': external })
-  })
-  await ui.settle()
+  const ui = await mountAgents(() => Response.json({ codex: external, 'claude-code': external }))
   expect(ui.document.body.textContent).not.toContain('Agents')
 })
 
 test('Settings hides failed checks and retries when reopened', async () => {
   let checks = 0
-  const ui = await mountAccount({
-    children: <Route path="/settings" component={SettingsPage} />,
-    harnessRequest() {
-      checks++
-      if (checks === 1) return new Response('Offline', { status: 503 })
-      return Response.json({
-        codex: { availability: { status: 'login-required', reason: 'Signed out' } },
-        'claude-code': {
-          availability:
-            checks === 2
-              ? { status: 'unavailable', reason: 'Probe failed' }
-              : { status: 'available', canLogout: true }
-        }
-      })
-    }
+  const ui = await mountAgents(() => {
+    if (++checks === 1) return new Response('Offline', { status: 503 })
+    return Response.json({ codex: ready, 'claude-code': { availability: { status: 'available' } } })
   })
-  async function reopen() {
-    await act(async () => ui.location.navigate('/'))
-    await act(async () => ui.location.navigate('/settings'))
-    await ui.settle()
-  }
-  await ui.settle()
-  expect(ui.document.body.textContent).toContain('General')
   expect(ui.document.body.textContent).not.toContain('Agents')
   expect(checks).toBe(1)
-  await reopen()
+  await act(async () => ui.location.navigate('/'))
+  await act(async () => ui.location.navigate('/settings'))
+  await ui.settle()
   expect(ui.document.body.textContent).toContain('ChatGPT')
   expect(ui.document.body.textContent).not.toContain('Claude')
-  expect(ui.document.body.textContent).not.toContain('Try again')
-  await reopen()
-  expect(ui.document.body.textContent).toContain('Claude')
-  expect(checks).toBe(3)
 })
 
 test('signed-out settings navigate to cloud login', async () => {

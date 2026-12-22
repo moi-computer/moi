@@ -522,29 +522,8 @@ test('deadline cancels the provider process', async () => {
   }
 })
 
-test('does not confuse existing credentials with completion of a new login', async () => {
-  let finish = () => {}
-  const completed = new Promise<void>(resolve => {
-    finish = resolve
-  })
-  const store = createHarnessStore({
-    probe: async () => ({ status: 'available' }),
-    startLogin: async () => ({ id: 'attempt', url: 'https://example.com', completed }),
-    publish: () => {},
-    loginPollMs: 5
-  })
-  try {
-    await store.startLogin('codex')
-    await Bun.sleep(20)
-    expect(store.getLogin('codex')?.state).toBe('pending')
-    finish()
-    await until(() => !store.getLogin('codex'))
-  } finally {
-    store.shutdown()
-  }
-})
-
-test('provider completion rechecks the pending login without waiting for a poll', async () => {
+test('existing credentials only complete login once the provider signals success', async () => {
+  const timers = holdTimers()
   const done = Promise.withResolvers<void>()
   const store = createHarnessStore({
     probe: async () => ({ status: 'available', canLogout: true }),
@@ -554,12 +533,15 @@ test('provider completion rechecks the pending login without waiting for a poll'
   })
   try {
     await store.startLogin('codex')
+    await timers.advance(60_000)
+    await until(() => store.current('codex')?.status === 'available')
     expect(store.getLogin('codex')?.state).toBe('pending')
     done.resolve()
     await until(() => !store.getLogin('codex'))
     expect(store.current('codex')).toEqual({ status: 'available', canLogout: true })
   } finally {
     store.shutdown()
+    timers.restore()
   }
 })
 
