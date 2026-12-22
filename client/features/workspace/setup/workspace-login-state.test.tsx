@@ -5,7 +5,7 @@ import { createRoot } from 'react-dom/client'
 import { parseHTML } from 'linkedom'
 import { renderToStaticMarkup } from 'react-dom/server'
 import * as config from '@/client/api/app-config'
-import type { HarnessStatus, LoginHarness } from '@/client/features/harness/api'
+import type { HarnessStatus, LoginHarnessType } from '@/client/features/harness/api'
 import { WorkspaceLoginState } from './workspace-login-state'
 
 let cfg: ReturnType<typeof spyOn<typeof config, 'useAppConfig'>>
@@ -15,7 +15,7 @@ beforeEach(() => {
 afterEach(() => cfg.mockRestore())
 
 function render(
-  harness: LoginHarness,
+  harness: LoginHarnessType,
   environment: 'local' | 'cloud',
   data?: HarnessStatus,
   checking = false

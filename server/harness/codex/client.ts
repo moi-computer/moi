@@ -28,6 +28,7 @@ import { agentCommand } from '../../agent-launcher'
 import { debug } from '../../debug'
 import { tapWire } from '../debug'
 import { resolveWorkspaceEnv } from '../../workspaces/env'
+import { hasWorkspaceAuthOverrides } from '../workspace-auth'
 
 export type CodexProcessInfo = {
   running: boolean
@@ -108,6 +109,7 @@ const liveProcesses = new Map<
   {
     proc: ReturnType<typeof Bun.spawn>
     startedAt: number
+    hasAuthOverrides: boolean
     isAlive: () => boolean
     close: () => void
   }
@@ -181,6 +183,7 @@ async function startClient(workspacePath?: string): Promise<ClientRecord> {
   liveProcesses.set(scope, {
     proc,
     startedAt,
+    hasAuthOverrides: hasWorkspaceAuthOverrides('codex', workspaceEnv),
     isAlive: client.isAlive,
     close: transport.close
   })
@@ -254,6 +257,13 @@ export function killCodexWorkspace(workspacePath: string): void {
   clients.delete(workspacePath)
   liveProcesses.get(workspacePath)?.close()
   void rec.then(r => r.close()).catch(() => {})
+}
+
+export function stopSharedCodexClients(): void {
+  // Closing the transport evicts the client through its __exit handler.
+  for (const process of liveProcesses.values()) {
+    if (!process.hasAuthOverrides) process.close()
+  }
 }
 
 // Server shutdown: kill every app-server so no codex process is orphaned.

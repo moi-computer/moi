@@ -28,6 +28,7 @@ export const cleanupAccount = () => cleanup()
 
 export type AccountFixtureOptions = {
   children?: ReactNode
+  harnessRequest?: (path: string, method: string) => Response
   anonymous?: boolean
   signedOut?: boolean
   demo?: boolean
@@ -41,6 +42,7 @@ export type AccountFixtureOptions = {
 }
 export async function mountAccount({
   children = <AccountProbe />,
+  harnessRequest,
   anonymous = false,
   signedOut = false,
   demo = false,
@@ -114,6 +116,15 @@ export async function mountAccount({
             : (JSON.parse(String(init.body)) as Record<string, string>)
           : undefined
         calls.push({ path, body })
+        if (path.startsWith('/api/harnesses/')) {
+          return (
+            harnessRequest?.(path, init?.method ?? 'GET') ??
+            Response.json({
+              codex: { availability: { status: 'login-required', reason: 'Signed out' } },
+              'claude-code': { availability: { status: 'available', canLogout: true } }
+            })
+          )
+        }
         if (path === '/api/workspaces')
           return Response.json([
             { id: 'one', name: 'First workspace' },

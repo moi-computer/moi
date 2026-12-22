@@ -18,7 +18,8 @@ import {
   killAllCCSessions,
   killWorkspaceSessions,
   retireCCSessionsOnCliChange,
-  sendCCMessage
+  sendCCMessage,
+  stopSharedClaudeSessions
 } from './session'
 
 const drivers: ReturnType<typeof createDriver>[] = []
@@ -131,6 +132,30 @@ afterEach(async () => {
 })
 
 describe('Claude session message queue', () => {
+  test.each([
+    ['ANTHROPIC_API_KEY', 'workspace-key'],
+    ['CLAUDE_CONFIG_DIR', '/fake/config'],
+    ['CLAUDE_CODE_USE_BEDROCK', '1']
+  ])('logout stops shared sessions and preserves work using %s', async (key, value) => {
+    const workspace = { workspaceId: 'other', workspacePath: '/fake/other', sessionId: 'other' }
+    const env = spyOn(workspaceEnv, 'resolveWorkspaceEnv')
+    env.mockResolvedValueOnce({ ANTHROPIC_MODEL: 'custom' })
+    await send()
+    env.mockResolvedValueOnce({ [key]: value })
+    await send(workspace)
+    const shared = send({ content: 'cancel me' })
+    const independent = send({ ...workspace, content: 'keep me' })
+
+    stopSharedClaudeSessions()
+
+    await expect(shared).rejects.toThrow('Claude logged out')
+    expect(drivers[0]?.closed).toBe(true)
+    expect(drivers[1]?.closed).toBe(false)
+    drivers[1]!.emit(result)
+    await independent
+    expect(drivers[1]?.inputs).toHaveLength(2)
+  })
+
   test('stopping a workspace stops only its sessions and queued messages', async () => {
     await send()
     await send({ workspaceId: 'other', workspacePath: '/fake/other', sessionId: 'other' })

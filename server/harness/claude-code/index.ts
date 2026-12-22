@@ -19,6 +19,7 @@ import {
   killWorkspaceSessions,
   restartWorkspaceSessions,
   retireCCSessionsOnCliChange,
+  stopSharedClaudeSessions,
   sendCCMessage
 } from './session'
 import {
@@ -113,6 +114,7 @@ export const claudeCodeHarness: Harness = {
   },
   startLogin: startClaudeLogin,
   authStatus: getClaudeAuthReadiness,
+  onLogout: stopSharedClaudeSessions,
 
   onEnvChanged: workspacePath => restartWorkspaceSessions(workspacePath),
   stopWorkspace: workspacePath => killWorkspaceSessions(workspacePath),

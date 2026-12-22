@@ -35,6 +35,7 @@ import { renameSessionReferences } from '../../sessions/lifecycle'
 import { claudeCodeSpawn } from '../../agent-launcher'
 import { resolveWorkspaceEnv } from '../../workspaces/env'
 import { requireHarnessExecutable } from '../executable'
+import { hasWorkspaceAuthOverrides } from '../workspace-auth'
 import type { SendMessageInput } from '../types'
 
 // Claude supports only the original two speed modes.
@@ -114,7 +115,7 @@ type LiveSession = {
   messages: SessionMessages
   workspaceId: string
   workspacePath: string
-  workspaceEnv: Record<string, string>
+  hasAuthOverrides: boolean
   sessionId: string // current real id (rekeyed on rename)
   q: Query
   adapter: ClaudeAdapter
@@ -639,7 +640,7 @@ function createLiveSession(input: {
     messages: input.messages,
     workspaceId: input.workspaceId,
     workspacePath: input.workspacePath,
-    workspaceEnv: input.workspaceEnv,
+    hasAuthOverrides: hasWorkspaceAuthOverrides('claude-code', input.workspaceEnv),
     sessionId: input.sessionId,
     q: query({ prompt: queue.iterator, options }),
     adapter: new ClaudeAdapter(),
@@ -933,21 +934,24 @@ export function restartWorkspaceSessions(workspacePath: string): void {
   }
 }
 
-// Stop every queued message and subprocess for a workspace being removed.
-export function killWorkspaceSessions(workspacePath: string): void {
-  for (const messages of messageQueues.values()) {
-    if (messages.workspacePath !== workspacePath) continue
+function stopSessions(matches: (messages: SessionMessages) => boolean, reason: string) {
+  for (const [key, messages] of messageQueues) {
+    if (!matches(messages)) continue
     messages.stopping = true
-    cancelPendingMessages(messages, new Error('Workspace removed'))
+    cancelPendingMessages(messages, new Error(reason))
     messages.active?.complete()
     messages.active = null
+    if (messages.live) teardown(messages.live)
+    messageQueues.delete(key)
   }
-  for (const s of [...sessions.values()]) {
-    if (s.workspacePath === workspacePath) teardown(s)
-  }
-  for (const [key, messages] of messageQueues) {
-    if (messages.workspacePath === workspacePath) messageQueues.delete(key)
-  }
+}
+
+export function killWorkspaceSessions(workspacePath: string): void {
+  stopSessions(messages => messages.workspacePath === workspacePath, 'Workspace removed')
+}
+
+export function stopSharedClaudeSessions(): void {
+  stopSessions(({ live }) => live?.hasAuthOverrides === false, 'Claude logged out')
 }
 
 // A CLI update may introduce models the current process cannot use. Mark it
@@ -958,12 +962,5 @@ export function retireCCSessionsOnCliChange(): void {
 
 // Server shutdown must settle pending sends and close every subprocess.
 export function killAllCCSessions(): void {
-  for (const messages of messageQueues.values()) {
-    messages.stopping = true
-    cancelPendingMessages(messages, new Error('Agent sessions stopped'))
-    messages.active?.complete()
-    messages.active = null
-  }
-  for (const s of [...sessions.values()]) teardown(s)
-  messageQueues.clear()
+  stopSessions(() => true, 'Agent sessions stopped')
 }

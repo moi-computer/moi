@@ -22,15 +22,27 @@ function unavailable(reason: string): HarnessAvailability {
 type ClaudeAuthProbeResult = {
   exitCode: number
   timedOut: boolean
+  output?: string
 }
 
 const CLAUDE_AUTH_UNAVAILABLE = 'Could not check the Claude login status'
 
+function canLogoutClaude(output?: string): boolean {
+  if (!output) return false
+  try {
+    return JSON.parse(output)?.authMethod === 'claude.ai'
+  } catch {
+    return false
+  }
+}
+
 export function claudeAuthReadiness(result: ClaudeAuthProbeResult): HarnessAvailability {
   if (result.timedOut) return unavailable(CLAUDE_AUTH_UNAVAILABLE)
-  if (result.exitCode === 0) return { status: 'available' }
   if (result.exitCode === 1) return signedOut('Claude is signed out. Sign in to send messages')
-  return unavailable(CLAUDE_AUTH_UNAVAILABLE)
+  if (result.exitCode !== 0) return unavailable(CLAUDE_AUTH_UNAVAILABLE)
+  return canLogoutClaude(result.output)
+    ? { status: 'available', canLogout: true }
+    : { status: 'available' }
 }
 
 // Claude Code documents exit 0 as logged in and exit 1 as logged out. Run the
@@ -46,7 +58,7 @@ export async function getClaudeAuthReadiness(workspacePath?: string): Promise<Ha
     cwd: workspacePath ?? homedir(),
     env: { ...process.env, ...workspaceEnv },
     stdin: 'ignore',
-    stdout: 'ignore',
+    stdout: 'pipe',
     stderr: 'ignore'
   })
   let timedOut = false
@@ -55,8 +67,8 @@ export async function getClaudeAuthReadiness(workspacePath?: string): Promise<Ha
     proc.kill()
   }, 5_000)
   try {
-    const exitCode = await proc.exited
-    return claudeAuthReadiness({ exitCode, timedOut })
+    const [exitCode, output] = await Promise.all([proc.exited, new Response(proc.stdout).text()])
+    return claudeAuthReadiness({ exitCode, timedOut, output })
   } finally {
     clearTimeout(timeout)
   }

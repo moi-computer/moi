@@ -23,6 +23,18 @@ test('accepts the documented logged-in exit code', () => {
   })
 })
 
+test('only a Claude account managed by the CLI supports logout', () => {
+  const ready = (output: string) => claudeAuthReadiness({ exitCode: 0, timedOut: false, output })
+  expect(ready(JSON.stringify({ authMethod: 'claude.ai', email: 'private@example.com' }))).toEqual({
+    status: 'available',
+    canLogout: true
+  })
+  for (const authMethod of ['api_key', 'oauth_token', 'third_party', 'unknown']) {
+    expect(ready(JSON.stringify({ authMethod }))).toEqual({ status: 'available' })
+  }
+  expect(ready('invalid')).toEqual({ status: 'available' })
+})
+
 test('requires login only for the documented signed-out exit code', () => {
   expect(claudeAuthReadiness({ exitCode: 1, timedOut: false })).toEqual({
     status: 'login-required',

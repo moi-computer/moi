@@ -17,7 +17,8 @@ import {
   getCodexThreadEvents,
   getCodexWorkspacePreview,
   killAllCodexClients,
-  killCodexWorkspace
+  killCodexWorkspace,
+  stopSharedCodexClients
 } from './client'
 import { listCodexWorkspaceSuggestions } from './workspace-suggestions'
 import {
@@ -90,6 +91,7 @@ export const codexHarness: Harness = {
   },
   startLogin: startCodexLogin,
   authStatus: getCodexAuthReadiness,
+  onLogout: stopSharedCodexClients,
 
   onEnvChanged: workspacePath => killCodexWorkspace(workspacePath),
   stopWorkspace: workspacePath => killCodexWorkspace(workspacePath),

@@ -1,15 +1,52 @@
 import { describe, expect, spyOn, test } from 'bun:test'
+import { tmpdir } from 'node:os'
 
 import * as executable from '../executable'
+import * as launcher from '../../agent-launcher'
+import * as workspaceEnv from '../../workspaces/env'
 
 import {
   archiveCodexThread,
   codexCliOutdated,
   codexSupportsAdditionalContext,
+  getCodexClient,
   getCodexSessions,
   interruptCodexTurn,
-  parseCodexCliVersion
+  killAllCodexClients,
+  parseCodexCliVersion,
+  stopSharedCodexClients
 } from './client'
+
+test('logout closes the default and shared Codex clients but leaves workspace credentials alone', async () => {
+  const lookup = spyOn(executable, 'requireHarnessExecutable').mockReturnValue('fake-codex')
+  const launch = spyOn(launcher, 'agentCommand').mockReturnValue([
+    process.execPath,
+    '-e',
+    `for await (const line of console) {
+      const { id } = JSON.parse(line)
+      if (id !== undefined) console.log(JSON.stringify({ id, result: {} }))
+    }`
+  ])
+  const env = spyOn(workspaceEnv, 'resolveWorkspaceEnv')
+    .mockResolvedValueOnce({ OPENAI_MODEL: 'custom' })
+    .mockResolvedValueOnce({ OPENAI_API_KEY: 'workspace-key' })
+  try {
+    const account = await getCodexClient()
+    const shared = await getCodexClient(process.cwd())
+    const independent = await getCodexClient(tmpdir())
+    stopSharedCodexClients()
+    expect(account.isAlive()).toBe(false)
+    expect(shared.isAlive()).toBe(false)
+    expect(independent.isAlive()).toBe(true)
+    expect(await getCodexClient(tmpdir())).toBe(independent)
+    expect(await getCodexClient()).not.toBe(account)
+  } finally {
+    killAllCodexClients()
+    env.mockRestore()
+    launch.mockRestore()
+    lookup.mockRestore()
+  }
+})
 
 test('session listing propagates startup failures instead of returning empty history', async () => {
   const error = new Error('Codex unavailable during restart')

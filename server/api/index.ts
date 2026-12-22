@@ -37,6 +37,7 @@ import { isWorkspaceTabId } from '@/lib/workspace-tabs'
 
 import { getCloudflareAccessIdentity } from '../collab/cloudflare-access'
 import { harnessStore } from '../harness/auth'
+import { hasWorkspaceAuthOverrides } from '../harness/workspace-auth'
 import { harnesses } from './harnesses'
 import { clientAppConfig, createdWorkspacesRoot, getAppConfig } from '../app-config'
 import { getAppSettings, pickAppSettingsPatch, saveAppSettings } from '../app-settings'
@@ -778,17 +779,9 @@ one.get('/harness', personalWorkspace, async c => {
       models: []
     } satisfies WorkspaceHarness)
   }
-  const authEnv =
-    harness.id === 'codex'
-      ? /^(OPENAI_|CODEX_)/
-      : /^(ANTHROPIC_|CLAUDE_|AWS_|GOOGLE_|AZURE_|CLOUD_ML_)/
   const hasAuthOverrides =
-    harness.authStatus &&
-    Object.entries(await resolveWorkspaceEnv(ws.path)).some(
-      ([key, value]) =>
-        value !== process.env[key] &&
-        (authEnv.test(key) || /^(HOME|USERPROFILE|XDG_CONFIG_HOME)$/.test(key))
-    )
+    !!harness.authStatus &&
+    hasWorkspaceAuthOverrides(harness.id, await resolveWorkspaceEnv(ws.path))
   const refresh = c.req.query('refresh') === 'true'
   if (refresh) await loginShellPath({ refresh: true })
   // A backend that can't answer (codex CLI missing, gateway down) degrades to
@@ -809,7 +802,7 @@ one.get('/harness', personalWorkspace, async c => {
     ...capabilities,
     // A background re-check may have finished while the models were loading.
     availability: harnessStore.current(ws) ?? availability,
-    hasAuthOverrides: Boolean(hasAuthOverrides),
+    hasAuthOverrides,
     models
   } satisfies WorkspaceHarness)
 })

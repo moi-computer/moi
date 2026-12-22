@@ -9,18 +9,20 @@ import { harnessPresentation } from '@/client/lib/harness-presentation'
 import { LoginSteps, LoginStep } from './login-steps'
 import { DeviceLoginSteps } from './device-login-steps'
 import { useHarnessLogin } from './use-harness-login'
-import { useRetryHarnessStatus, type LoginHarness } from './api'
+import { useRetryHarnessStatus, type LoginHarnessType } from './api'
 
 type HarnessLoginPanelProps = {
-  harness: LoginHarness
+  harness: LoginHarnessType
   onConnected: () => void
   connectedContent?: ReactNode
+  autoStart?: boolean
 }
 
 export function HarnessLoginPanel({
   harness,
   onConnected,
-  connectedContent
+  connectedContent,
+  autoStart = false
 }: HarnessLoginPanelProps) {
   const {
     auth,
@@ -32,18 +34,19 @@ export function HarnessLoginPanel({
     setManualLogin,
     pending,
     starting,
+    opening,
     waitingForBrowser,
     connected,
     action,
     checkError,
     failure
-  } = useHarnessLogin(harness)
+  } = useHarnessLogin(harness, autoStart)
   const retry = useRetryHarnessStatus()
   const { label: name, iconUrl } = harnessPresentation(harness, auth.data)
   useEffect(() => {
     if (connected) onConnected()
   }, [connected, onConnected])
-  if (auth.isPending || (connected && !connectedContent)) {
+  if (auth.isPending || opening || (connected && !connectedContent)) {
     return (
       <div className="flex flex-1 items-center justify-center p-6">
         <Spinner className="size-6 text-muted-foreground" stroke={1.5} />
