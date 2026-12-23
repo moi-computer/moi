@@ -98,8 +98,9 @@ export function useCreateWorkspace() {
 }
 
 export async function openRemoteWorkspace(client: QueryClient, remote: RemoteWorkspaceTarget) {
+  const apiBase = workspaceApiBase(remote.workspace_id, remote.user_id)
   const owner = await client.fetchQuery({
-    ...workspaceInfoOptions(workspaceApiBase(remote.workspace_id, remote.user_id)),
+    ...workspaceInfoOptions(apiBase),
     staleTime: 0
   })
   if (owner.isRemote) throw new Error('The owner address points to another remote reference')
@@ -123,14 +124,17 @@ export function useWorkspaceLayout(workspaceId: string) {
   return useQuery<WorkspaceLayoutResponse>({
     queryKey: options.queryKey,
     queryFn: async context => {
+      // Only the first open after registration can reuse the owner access check.
+      const registration = workspaceKeys.registration(workspaceId)
+      const registeredBase = client.getQueryData(registration)
+      if (registeredBase) client.removeQueries({ queryKey: registration, exact: true })
       const local = await options.queryFn(context)
       if (context.signal.aborted) throw context.signal.reason
       if (!local.isRemote) return local
-      // Opening the workspace refreshes its display fields even if Home just showed a cached card.
-      const owner = await client.fetchQuery({
-        ...workspaceInfoOptions(local.apiBase),
-        staleTime: 0
-      })
+      const info = workspaceInfoOptions(local.apiBase)
+      const owner = await client.fetchQuery(
+        registeredBase === local.apiBase ? info : { ...info, staleTime: 0 }
+      )
       if (context.signal.aborted) throw context.signal.reason
       if (owner.isRemote) throw new Error('The owner address points to another remote reference')
       // Shared content comes from the owner; the folder and agent are this visitor's.

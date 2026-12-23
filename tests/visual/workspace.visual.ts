@@ -1918,30 +1918,150 @@ test(
   remoteOptions
 )
 
+const invitationAnswers = {
+  ...remoteAnswers,
+  '/cloud/api/workspaces/invitations': {
+    invitations: [
+      {
+        id: 'other',
+        workspaceName: 'Another workspace',
+        inviter: { name: 'Bob', email: 'bob@example.com' }
+      },
+      {
+        id: 'invite',
+        workspaceName: 'Shared board',
+        inviter: { name: 'Alice', email: 'alice@example.com' }
+      }
+    ]
+  }
+}
+
+test(
+  'joining from email completes onboarding and retries opening without accepting again',
+  async page => {
+    let accepted = 0
+    let onboarding = true
+    let saveFailed = false
+    const saving = Promise.withResolvers<void>()
+    const save = Promise.withResolvers<void>()
+    const remote = remoteAnswers['/api/workspaces'][0]!.remote
+    await page.route('**/cloud/api/invitations/invite', route =>
+      accepted ? route.fulfill({ json: { remote } }) : route.fallback()
+    )
+    await page.route('**/api/settings', async route => {
+      if (route.request().method() === 'PATCH') {
+        expect(accepted).toBe(1)
+        if (!saveFailed) {
+          saving.resolve()
+          await save.promise
+          saveFailed = true
+          return route.fulfill({ status: 503, body: 'Could not save settings' })
+        }
+        onboarding = false
+      }
+      return route.fulfill({ json: { showOnboarding: onboarding } })
+    })
+    await page.route('**/cloud/api/invitations/invite/accept', route => {
+      accepted++
+      return route.fulfill({ json: { remote } })
+    })
+    let unavailable = true
+    await page.route(`**${ownerBase}`, route =>
+      route.fulfill(
+        unavailable
+          ? { status: 503, body: 'Owner unavailable' }
+          : { json: remoteAnswers[ownerBase] }
+      )
+    )
+    await page.route('**/api/workspaces', route =>
+      route.fulfill({
+        json:
+          route.request().method() === 'POST'
+            ? remoteAnswers['/api/workspaces'][0]
+            : remoteAnswers['/api/workspaces']
+      })
+    )
+    await page.goto('/#/invitations/invite')
+    await expect(
+      page.getByRole('heading', { name: 'alice@example.com invited you to Shared board' })
+    ).toBeVisible()
+    await expect(page.getByText('Another workspace')).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Skip for now' })).toBeVisible()
+    expect(accepted).toBe(0)
+    await takeSnapshot('workspace invitation before onboarding')
+    await page.getByRole('button', { name: 'Join workspace' }).click()
+    await saving.promise
+    try {
+      await expect(page.getByRole('button', { name: 'Joining…' })).toBeDisabled()
+      await expect(page.getByRole('button', { name: 'Skip for now' })).toBeDisabled()
+    } finally {
+      save.resolve()
+    }
+    await expect(page.getByText('Could not save settings')).toBeVisible()
+    await page.goto('/?reload=1#/invitations/invite')
+    await expect(page.getByText('Couldn’t open workspace')).toBeVisible()
+    expect(onboarding).toBe(false)
+    unavailable = false
+    await page.getByRole('button', { name: 'Try again' }).click()
+    await expect(page.getByRole('button', { name: 'Shared board menu', exact: true })).toBeVisible()
+    expect(accepted).toBe(1)
+  },
+  { ...remoteOptions, api: invitationAnswers }
+)
+
+for (const onboarding of [true, false]) {
+  const action = onboarding ? 'Skip for now' : 'Go to Home'
+  test(
+    `invitation stays pending after ${action}`,
+    async page => {
+      await page.goto('/#/invitations/invite')
+      const skip = page.getByRole('button', { name: action })
+      await expect(skip).toBeVisible()
+      if (!onboarding) await takeSnapshot('workspace invitation after onboarding')
+      await skip.click()
+      if (onboarding)
+        await expect(page.getByRole('heading', { name: 'Choose your agent' })).toBeVisible()
+      else await expect(page.getByText('Invited by Alice')).toBeVisible()
+    },
+    { api: { ...invitationAnswers, '/api/settings': { showOnboarding: onboarding } } }
+  )
+}
+
+test(
+  'missing invitation never offers another workspace',
+  async page => {
+    await page.route('**/cloud/api/invitations/expired', route => route.fulfill({ status: 404 }))
+    await page.goto('/#/invitations/expired')
+    await expect(page.getByText('This invitation is no longer available')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Join workspace' })).toHaveCount(0)
+    await takeSnapshot('invitation unavailable')
+  },
+  { api: invitationAnswers }
+)
+
 test(
   'accept invitation registers and opens the workspace',
   async page => {
     let accepted = false
     let registrations = 0
-    await page.route('**/cloud/api/workspaces/invitations', route =>
-      route.fulfill({
-        contentType: 'application/json',
-        body: JSON.stringify({
-          invitations: accepted
-            ? []
-            : [{ id: 'invite', workspaceName: 'Team notes', inviter: { name: 'Alice' } }]
-        })
+    let invitationReads = 0
+    await page.route('**/cloud/api/workspaces/invitations', route => {
+      invitationReads++
+      return route.fulfill({
+        json: {
+          invitations: [{ id: 'invite', workspaceName: 'Team notes', inviter: { name: 'Alice' } }]
+        }
       })
-    )
+    })
     await page.route('**/cloud/api/invitations/invite/accept', route => {
       accepted = true
       return route.fulfill({
         json: { success: true, remote: { user_id: 'alice', workspace_id: 'owner-board' } }
       })
     })
-    let checkedAccess = false
+    let ownerReads = 0
     await page.route(`**${ownerBase}`, route => {
-      checkedAccess = accepted
+      ownerReads++
       return route.fulfill(
         accepted
           ? { json: remoteAnswers[ownerBase] }
@@ -1953,12 +2073,13 @@ test(
         return route.fulfill({
           json: registrations ? remoteAnswers['/api/workspaces'] : API['/api/workspaces']
         })
-      expect(accepted && checkedAccess).toBe(true)
+      expect(accepted).toBe(true)
+      expect(ownerReads).toBe(1)
       registrations++
       return route.fulfill({ json: remoteAnswers['/api/workspaces'][0] })
     })
     await page.goto('/#/')
-    await expect(page.getByRole('button', { name: 'Add', exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Join', exact: true })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Suggestions', exact: true })).toBeVisible()
     await takeSnapshot('invitation below workspaces and above imports')
     const invitations = page.getByRole('button', { name: 'Invitations', exact: true })
@@ -1966,9 +2087,11 @@ test(
     await invitations.click()
     await expect(page.getByText('Invited by Alice')).not.toBeVisible()
     await invitations.click()
-    await page.getByRole('button', { name: 'Add', exact: true }).click()
+    await page.getByRole('button', { name: 'Join', exact: true }).click()
     await expect(page.getByRole('button', { name: 'Shared board menu', exact: true })).toBeVisible()
     expect(registrations).toBe(1)
+    expect(ownerReads).toBe(1)
+    expect(invitationReads).toBe(1)
   },
   {
     api: {
@@ -1989,10 +2112,10 @@ test(
       })
     )
     await page.goto('/#/')
-    await page.getByRole('button', { name: 'Add', exact: true }).click()
-    const add = page.getByRole('button', { name: 'Add', exact: true })
+    await page.getByRole('button', { name: 'Join', exact: true }).click()
+    const join = page.getByRole('button', { name: 'Join', exact: true })
     await expect(page.getByText('Could not accept invitation', { exact: true })).toBeVisible()
-    await expect(add).not.toBeDisabled()
+    await expect(join).not.toBeDisabled()
   },
   {
     api: {

@@ -1,4 +1,6 @@
 import { homePath, useAppConfig } from '@/client/api/app-config'
+import { workspaceKeys } from '@/client/api/workspace-keys'
+import { workspaceApiBase } from '@/lib/workspace-config'
 import { useEffect } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useLocation, useSearch } from 'wouter'
@@ -33,8 +35,9 @@ export function WorkspaceRegistration({ userId, workspaceId }: WorkspaceRegistra
     }
     if (!localId) return
     const destination = location.replace(/^\/workspace\/[^/]+/, `/workspace/${localId}`)
+    client.setQueryData(workspaceKeys.registration(localId), workspaceApiBase(workspaceId, userId))
     navigate(`${destination}${search ? `?${search}` : ''}`, { replace: true })
-  }, [localId, navigate, cloud, location, search])
+  }, [client, localId, workspaceId, userId, navigate, cloud, location, search])
 
   return (
     <SidebarLayout>

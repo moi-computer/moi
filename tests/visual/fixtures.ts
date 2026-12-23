@@ -183,6 +183,10 @@ export const API: Record<string, unknown> = {
         : { thumbnails: [] }
   })),
   '/cloud/api/workspaces/invitations': { invitations: [] },
+  '/cloud/api/invitations/invite': {
+    workspaceName: 'Shared board',
+    inviterEmail: 'alice@example.com'
+  },
   '/api/workspaces/suggestions': [],
   '/api/workspaces/trash': [],
   [`/api/workspaces/${WORKSPACE}`]: layout,

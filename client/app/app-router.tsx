@@ -1,4 +1,4 @@
-import { OnboardingRoute } from './routes/onboarding-route'
+import { SetupRoute } from './routes/setup-route'
 import { Suspense, lazy } from 'react'
 
 import { Redirect, Route, Switch, useLocation } from 'wouter'
@@ -43,7 +43,10 @@ export function AppRouter() {
     <Switch>
       <Route path="/dev/*?" component={DevLazy} />
       <Route path={homePath()} component={HomeRoute} />
-      <Route path="/onboarding" component={OnboardingRoute} />
+      <Route path="/onboarding">
+        <SetupRoute />
+      </Route>
+      <Route path="/invitations/:id">{params => <SetupRoute invitationId={params.id} />}</Route>
       <Route path="/settings" component={SettingsRoute} />
       {/* The wildcard is the destination path (`views/orders`, `overview`, …) —
           the URL is the tab address, read downstream with `useParams`. This

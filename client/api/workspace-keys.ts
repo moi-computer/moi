@@ -6,6 +6,7 @@ export const workspaceKeys = {
   all: ['workspaces'] as const,
   suggestions: ['workspaces', 'suggestions'] as const,
   layout: (id: string) => ['workspaces', 'layout', id] as const,
+  registration: (id: string) => ['workspaces', 'registration', id] as const,
   widgets: (id: string) => ['workspaces', 'widgets', id] as const,
   appletThumbnails: (id: string) => ['workspaces', 'applet-thumbnails', id] as const,
   views: (id: string, apiBase?: string) =>
