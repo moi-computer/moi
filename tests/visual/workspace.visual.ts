@@ -1640,20 +1640,26 @@ async function mockUnassignedWorkspace(page: Page, agent: string) {
 }
 
 test(
-  'Add agent waits for the saved default and connects without showing the picker',
+  'an empty workspace waits for the saved default before showing Add agent',
   async page => {
     await mockUnassignedWorkspace(page, 'acp:demo')
     const release = Promise.withResolvers<void>()
+    let checking = false
     await page.route('**/api/harnesses/status', async route => {
+      checking = true
       await release.promise
       return route.fulfill({ json: harnessesWithAcp })
     })
-    await page.goto(remotePage)
+    const addAgent = page.getByRole('button', { name: 'Add agent' })
     try {
-      await page.getByRole('button', { name: 'Add agent' }).click()
+      await page.goto(remotePage)
+      await page.waitUntil('agent status requested', () => checking)
+      await expect(page.getByRole('main').getByRole('status', { name: 'Loading' })).toBeVisible()
+      await expect(addAgent).toHaveCount(0)
     } finally {
       release.resolve()
     }
+    await addAgent.click()
     await expect(page.getByPlaceholder('Do anything').first()).toBeVisible()
     await expect(page.getByRole('region', { name: 'Workspace setup' })).toHaveCount(0)
   },

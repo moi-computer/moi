@@ -54,6 +54,7 @@ import { effectiveOpenTabs, tabAvailable } from './tab-resolution'
 import { ThemePanel } from './theme-panel'
 import { UnavailablePage } from './unavailable-page'
 import { useWorkspaceNavigation } from './use-workspace-navigation'
+import { WorkspaceLoadingState } from './workspace-fallback-screen'
 import { WorkspaceFrame, useWorkspaceFrame } from './workspace-frame'
 import { useWorkspaceLayoutCtx } from './workspace-layout-context'
 import { WorkspaceMenu } from './workspace-menu'
@@ -135,7 +136,10 @@ export function WorkspaceContent({
   const viewActions = useViewActions()
   const hasAppletWidgets = widgets.data.some(widget => !isDefaultWidget(widget.id))
   const isEmpty = widgets.hasData && !hasAppletWidgets && allViews.length === 0
-  const { setup, requireHarness } = useWorkspaceHarnessSetup({ harnessState, isEmpty })
+  const { setup, setupPending, requireHarness } = useWorkspaceHarnessSetup({
+    harnessState,
+    isEmpty
+  })
   const chatEnabled = harnessState === 'ready'
   const frame = useWorkspaceFrame(!chatEnabled)
   const { mode, canUseSplit, setMode } = frame
@@ -554,7 +558,7 @@ export function WorkspaceContent({
   return (
     <WorkspaceFrame
       frame={frame}
-      workspace={workspacePanel}
+      workspace={setupPending ? <WorkspaceLoadingState /> : workspacePanel}
       inert={!!setup}
       chat={dockedChat}
       onClick={onNavigationClick}

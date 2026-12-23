@@ -69,5 +69,5 @@ export function useWorkspaceHarnessSetup({ harnessState, isEmpty }: WorkspaceHar
   const setup = open
     ? { preselectedHarness: isLoginHarness(selected) ? selected : undefined, change, onClose }
     : undefined
-  return { setup, requireHarness }
+  return { setup, setupPending: state === 'auto', requireHarness }
 }
