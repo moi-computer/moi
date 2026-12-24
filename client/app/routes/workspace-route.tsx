@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { WorkspaceTabMetadata } from './workspace-tab-metadata'
-import { WorkspaceRegistration } from './workspace-registration'
+import { OpenRemoteWorkspace } from './open-remote-workspace'
 import {
   WorkspaceErrorMessage,
   WorkspaceOpenError,
@@ -39,9 +39,9 @@ export function WorkspaceRoute({ id }: WorkspaceRouteProps) {
   const separator = id.indexOf(':')
   if (separator !== -1)
     return (
-      <WorkspaceRegistration
+      <OpenRemoteWorkspace
         key={id}
-        userId={id.slice(0, separator)}
+        ownerId={id.slice(0, separator)}
         workspaceId={id.slice(separator + 1)}
       />
     )

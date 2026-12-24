@@ -58,8 +58,8 @@ test('registers a remote workspace without requiring an agent choice', async () 
   try {
     const client = new QueryClient()
     expect(await openRemoteWorkspace(client, remote)).toEqual(entry)
-    // Registration can finish after the user has left the route.
-    expect(client.getQueryData(workspaceKeys.registration(entry.id))).toBeUndefined()
+    // The request can finish after the user has left the route.
+    expect(client.getQueryData(workspaceKeys.verifiedRemoteAccess(entry.id))).toBeUndefined()
     expect(request.mock.calls[0][0]).toBe('/api/workspaces/owner:board')
     const [url, init] = request.mock.calls[1]
     expect(url).toBe('/api/workspaces')

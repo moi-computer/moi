@@ -2,13 +2,13 @@ import { useQuery } from '@tanstack/react-query'
 import { useLocation } from 'wouter'
 import { Button } from '@/client/components/ui/button'
 import { toast } from '@/client/components/ui/toast'
-import { useJoinWorkspace, workspaceInvitationsQuery } from '../invitations/api'
+import { pendingInvitationsQuery, useAcceptInvitation } from '../invitations/api'
 import { WorkspaceListRow, WorkspaceListSection } from './workspace-list-section'
 
 export function WorkspaceInvitations() {
   const [, navigate] = useLocation()
-  const query = useQuery(workspaceInvitationsQuery)
-  const join = useJoinWorkspace()
+  const query = useQuery(pendingInvitationsQuery)
+  const accept = useAcceptInvitation()
   const invitations = query.isSuccess ? query.data : []
   if (!invitations.length) return null
   return (
@@ -22,9 +22,9 @@ export function WorkspaceInvitations() {
           <Button
             variant="outline"
             size="sm"
-            disabled={join.isPending}
+            disabled={accept.isPending}
             onClick={() =>
-              join.mutate(invitation.id, {
+              accept.mutate(invitation.id, {
                 onSuccess: path => navigate(path),
                 onError: error => toast.add({ type: 'error', title: error.message })
               })

@@ -9,8 +9,8 @@ type WorkspaceInvitation = {
   inviter: { name: string }
 }
 
-export const workspaceInvitationsQuery = queryOptions({
-  queryKey: ['workspace-invitations'],
+export const pendingInvitationsQuery = queryOptions({
+  queryKey: ['pending-invitations'],
   queryFn: async ({ signal }) => {
     const response = await cloudRequest('/api/workspaces/invitations', { signal })
     const { invitations } = (await response.json()) as { invitations: WorkspaceInvitation[] }
@@ -21,7 +21,7 @@ export const workspaceInvitationsQuery = queryOptions({
   retry: false
 })
 
-function workspacePath(remote: unknown) {
+function remoteWorkspacePath(remote: unknown) {
   const target = parseRemoteWorkspaceTarget(remote)
   return `/workspace/${workspaceAddress(target.workspace_id, target.user_id)}`
 }
@@ -37,7 +37,7 @@ export function useInvitation(id: string) {
         const data = (await response.json()) as
           | { inviterEmail: string; workspaceName: string }
           | { remote: unknown }
-        return 'remote' in data ? { path: workspacePath(data.remote) } : { preview: data }
+        return 'remote' in data ? { path: remoteWorkspacePath(data.remote) } : { preview: data }
       } catch (error) {
         if (error instanceof CloudApiError && error.status === 404)
           throw new Error('This invitation is no longer available')
@@ -49,7 +49,7 @@ export function useInvitation(id: string) {
   })
 }
 
-export function useJoinWorkspace() {
+export function useAcceptInvitation() {
   const client = useQueryClient()
   return useMutation({
     mutationFn: async (id: string) => {
@@ -58,10 +58,10 @@ export function useJoinWorkspace() {
         jsonRequest('POST', {})
       )
       const { remote } = (await response.json()) as { remote: unknown }
-      return workspacePath(remote)
+      return remoteWorkspacePath(remote)
     },
     onSuccess: async (_, id) => {
-      const { queryKey } = workspaceInvitationsQuery
+      const { queryKey } = pendingInvitationsQuery
       await client.cancelQueries({ queryKey })
       client.setQueryData(queryKey, list => list?.filter(invitation => invitation.id !== id))
     }

@@ -12,15 +12,15 @@ import {
   WorkspaceFallbackScreen
 } from '@/client/features/workspace/workspace-fallback-screen'
 
-type WorkspaceRegistrationProps = { userId: string; workspaceId: string }
-export function WorkspaceRegistration({ userId, workspaceId }: WorkspaceRegistrationProps) {
+type OpenRemoteWorkspaceProps = { ownerId: string; workspaceId: string }
+export function OpenRemoteWorkspace({ ownerId, workspaceId }: OpenRemoteWorkspaceProps) {
   const cloud = useAppConfig().environment === 'cloud'
   const [location, navigate] = useLocation()
   const search = useSearch()
   const client = useQueryClient()
-  const remote = { user_id: userId, workspace_id: workspaceId }
+  const remote = { user_id: ownerId, workspace_id: workspaceId }
   const opening = useQuery({
-    queryKey: ['open-remote-workspace', userId, workspaceId],
+    queryKey: ['open-remote-workspace', ownerId, workspaceId],
     queryFn: () => openRemoteWorkspace(client, remote),
     enabled: cloud,
     retry: false,
@@ -35,9 +35,12 @@ export function WorkspaceRegistration({ userId, workspaceId }: WorkspaceRegistra
     }
     if (!localId) return
     const destination = location.replace(/^\/workspace\/[^/]+/, `/workspace/${localId}`)
-    client.setQueryData(workspaceKeys.registration(localId), workspaceApiBase(workspaceId, userId))
+    client.setQueryData(
+      workspaceKeys.verifiedRemoteAccess(localId),
+      workspaceApiBase(workspaceId, ownerId)
+    )
     navigate(`${destination}${search ? `?${search}` : ''}`, { replace: true })
-  }, [client, localId, workspaceId, userId, navigate, cloud, location, search])
+  }, [client, localId, workspaceId, ownerId, navigate, cloud, location, search])
 
   return (
     <SidebarLayout>

@@ -124,16 +124,16 @@ export function useWorkspaceLayout(workspaceId: string) {
   return useQuery<WorkspaceLayoutResponse>({
     queryKey: options.queryKey,
     queryFn: async context => {
-      // Only the first open after registration can reuse the owner access check.
-      const registration = workspaceKeys.registration(workspaceId)
-      const registeredBase = client.getQueryData(registration)
-      if (registeredBase) client.removeQueries({ queryKey: registration, exact: true })
+      // Reuse the owner access check once after opening a remote workspace.
+      const accessKey = workspaceKeys.verifiedRemoteAccess(workspaceId)
+      const checkedApiBase = client.getQueryData(accessKey)
+      if (checkedApiBase) client.removeQueries({ queryKey: accessKey, exact: true })
       const local = await options.queryFn(context)
       if (context.signal.aborted) throw context.signal.reason
       if (!local.isRemote) return local
       const info = workspaceInfoOptions(local.apiBase)
       const owner = await client.fetchQuery(
-        registeredBase === local.apiBase ? info : { ...info, staleTime: 0 }
+        checkedApiBase === local.apiBase ? info : { ...info, staleTime: 0 }
       )
       if (context.signal.aborted) throw context.signal.reason
       if (owner.isRemote) throw new Error('The owner address points to another remote reference')
