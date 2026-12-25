@@ -23,6 +23,7 @@ import type {
   McpServer,
   SessionSummary,
   UpdateStatus,
+  VersionResponse,
   WorkspaceEntry,
   WorkspaceHarness,
   WorkspaceLayoutResponse,
@@ -170,6 +171,7 @@ export const API: Record<string, unknown> = {
       demoInstallUrl: 'https://moi.computer'
     }
   } satisfies StartupResponse,
+  '/api/version': { version: '0.12.0' } satisfies VersionResponse,
   '/api/update': { runningVersion: '0.12.0', availableVersion: null } satisfies UpdateStatus,
   '/api/settings': { showOnboarding: false, autoUpdateSkills: false } satisfies AppSettings,
   '/api/harnesses/status': HARNESSES,

@@ -22,6 +22,14 @@ function readPackageVersion(): string {
 // while old code runs (and under pnpm the old realpath may not even exist).
 export const VERSION = readPackageVersion()
 
+// Batiok bakes this into the cloud image. Older images may omit it.
+export async function readCloudImageBuiltAt(path = '/opt/moi/version.json') {
+  try {
+    const { builtAt } = await Bun.file(path).json()
+    if (typeof builtAt === 'string' && Number.isFinite(Date.parse(builtAt))) return builtAt
+  } catch {}
+}
+
 // True for a prerelease like `0.5.2-next.1` — those are published to a dist-tag
 // other than `latest`, so `moi update` leaves them alone.
 export function isPrerelease(version: string): boolean {

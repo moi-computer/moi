@@ -27,6 +27,7 @@ import type {
   AppSettings,
   HarnessAvailability,
   StartupResponse,
+  VersionResponse,
   UploadInfo,
   WorkspaceHarness,
   WorkspaceEntry,
@@ -123,6 +124,7 @@ import {
   scheduleRestartForUpdate,
   updateInProgress
 } from '../update'
+import { readCloudImageBuiltAt, VERSION } from '../version'
 
 // The resolved workspace is stashed on the context by the workspace middleware, so every
 // `/api/workspaces/:id/*` handler can read it without re-querying the registry.
@@ -1286,6 +1288,14 @@ api.get('/api/startup', async c => {
     config: clientAppConfig(),
     cloudflareAccessIdentity: await getCloudflareAccessIdentity(c.req.raw)
   } satisfies StartupResponse)
+})
+
+api.get('/api/version', async c => {
+  c.header('Cache-Control', 'no-store')
+  return c.json({
+    version: VERSION,
+    builtAt: getAppConfig().environment === 'cloud' ? await readCloudImageBuiltAt() : undefined
+  } satisfies VersionResponse)
 })
 
 // Served from a lazily-refreshed cache: this handler is a memory read, and the

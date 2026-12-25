@@ -1,9 +1,11 @@
+import { differenceInCalendarDays, format } from 'date-fns'
 import { useEffect } from 'react'
 import { Redirect } from 'wouter'
 import { homePath } from '@/client/api/app-config'
 import { Button } from '@/client/components/ui/button'
 import { Skeleton } from '@/client/components/ui/skeleton'
 import { useAccount } from '../account/account-provider'
+import { useAppVersion } from './api'
 import { ProfileSettings } from './profile-settings'
 import { GeneralSettings } from './general-settings'
 
@@ -37,9 +39,32 @@ export function SettingsPage() {
           <div className="flex w-full max-w-xl min-w-0 flex-col gap-4">
             <ProfileSettings />
             <GeneralSettings />
+            <Footer />
           </div>
         )}
       </div>
     </div>
+  )
+}
+
+function Footer() {
+  const { data } = useAppVersion()
+  if (!data) return null
+
+  const date = data.builtAt && new Date(data.builtAt)
+  const days = date ? differenceInCalendarDays(new Date(), date) : 0
+
+  return (
+    <footer className="flex flex-col items-start gap-2 pt-2 text-xs leading-none text-muted-foreground">
+      <div>Moi {data.version}</div>
+      {date && (
+        <time dateTime={data.builtAt} title={format(date, 'PPP')}>
+          Updated{' '}
+          {days >= 0 && days < 7
+            ? new Intl.RelativeTimeFormat('en', { numeric: 'auto' }).format(-days, 'day')
+            : `on ${format(date, 'MMM d, yyyy')}`}
+        </time>
+      )}
+    </footer>
   )
 }

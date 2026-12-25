@@ -370,6 +370,11 @@ export type StartupResponse = {
   cloudflareAccessIdentity?: Profile | null
 }
 
+export type VersionResponse = {
+  version: string
+  builtAt?: string
+}
+
 export type UpdateStatus = {
   runningVersion: string
   availableVersion: string | null

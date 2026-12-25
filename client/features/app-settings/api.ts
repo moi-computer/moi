@@ -1,9 +1,19 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { jsonRequest, requestJson } from '@/client/api/http'
 import { useClientEvent } from '@/client/runtime/use-client-events'
-import type { AppSettings } from '@/lib/types'
+import type { AppSettings, VersionResponse } from '@/lib/types'
 
 import { appSettingsQuery } from './query'
+
+export function useAppVersion() {
+  return useQuery({
+    queryKey: ['app-version'],
+    queryFn: () => requestJson<VersionResponse>('/api/version'),
+    staleTime: 'static',
+    gcTime: 0,
+    retry: false
+  })
+}
 
 export function useAppSettings() {
   const queryClient = useQueryClient()

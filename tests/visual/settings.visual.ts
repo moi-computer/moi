@@ -7,6 +7,8 @@ const { describe, test } = suite(import.meta.path)
 describe('Settings', () => {
   test('app', async page => {
     await page.goto('/#/settings')
+    await expect(page.getByText('Moi 0.12.0')).toBeVisible()
+    await expect(page.getByText('Updated')).toHaveCount(0)
     await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible()
   })
 
@@ -14,6 +16,8 @@ describe('Settings', () => {
     'cloud profile',
     async page => {
       await page.goto('/#/settings')
+      await expect(page.getByText('Moi 0.12.0')).toBeVisible()
+      await expect(page.getByText('Updated on Mar 12, 2025')).toBeVisible()
       await expect(page.getByRole('button', { name: 'Change your avatar' })).toBeVisible()
       await expect(page.getByRole('textbox', { name: 'Email', exact: true })).toHaveValue(
         'alex@example.com'
@@ -22,6 +26,7 @@ describe('Settings', () => {
     {
       api: {
         '/api/startup': { config: { environment: 'cloud', demo: false, demoInstallUrl: '/' } },
+        '/api/version': { version: '0.12.0', builtAt: '2025-03-12T12:00:00Z' },
         '/cloud/api/me': {
           id: 'alex',
           type: 'user',
