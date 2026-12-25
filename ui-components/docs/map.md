@@ -33,7 +33,9 @@ moi ui-components add map
 
 Coordinate pairs use longitude first, then latitude. Markers take the two coordinates as named props.
 
-Moi uses OpenFreeMap for street tiles, No API key is required. For a data-only map, use `<Map blank>` and add your own layers. To supply a basemap, pass `styles={{ light, dark }}`. These styles take precedence over `blank`.
+Moi uses OpenFreeMap for street tiles without an API key. Maps default to light even when the device is in dark mode. Use `<Map theme="dark">` to choose a dark map explicitly.
+
+For a data-only map, use `<Map blank>` and add your own layers. To supply a basemap, pass `styles={{ light, dark }}`. These styles take precedence over `blank`.
 
 ## Composition
 
