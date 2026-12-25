@@ -2040,6 +2040,21 @@ test(
 )
 
 test(
+  'revoked invitation stops offering Join when acceptance fails',
+  async page => {
+    await page.route('**/cloud/api/invitations/invite/accept', route =>
+      route.fulfill({ status: 404 })
+    )
+    await page.goto('/#/invitations/invite')
+    const join = page.getByRole('button', { name: 'Join workspace' })
+    await join.click()
+    await expect(page.getByText('This invitation is no longer available')).toBeVisible()
+    await expect(join).toHaveCount(0)
+  },
+  { api: invitationAnswers }
+)
+
+test(
   'accept invitation registers and opens the workspace',
   async page => {
     let accepted = false
@@ -2102,20 +2117,25 @@ test(
 )
 
 test(
-  'invitation failure can be retried without leaving home',
+  'Home keeps retryable invitations and removes revoked ones',
   async page => {
+    let status = 503
     await page.route('**/cloud/api/invitations/invite/accept', route =>
       route.fulfill({
-        status: 503,
+        status,
         contentType: 'application/json',
         body: '{"error":"Could not accept invitation"}'
       })
     )
     await page.goto('/#/')
-    await page.getByRole('button', { name: 'Join', exact: true }).click()
     const join = page.getByRole('button', { name: 'Join', exact: true })
+    await join.click()
     await expect(page.getByText('Could not accept invitation', { exact: true })).toBeVisible()
     await expect(join).not.toBeDisabled()
+    status = 404
+    await join.click()
+    await expect(join).toHaveCount(0)
+    await expect(page.getByText('Invited by Alice')).toHaveCount(0)
   },
   {
     api: {

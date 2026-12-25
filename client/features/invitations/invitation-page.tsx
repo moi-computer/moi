@@ -69,7 +69,7 @@ export function InvitationPage({ id }: InvitationPageProps) {
         </>
       ) : (
         <SetupError onRetry={invitation.refetch} retrying={invitation.isFetching}>
-          {invitation.error?.message}
+          {invitation.data?.message ?? invitation.error?.message}
         </SetupError>
       )}
     </SetupScreen>

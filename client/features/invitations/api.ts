@@ -1,4 +1,10 @@
-import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  type QueryClient,
+  queryOptions,
+  useMutation,
+  useQuery,
+  useQueryClient
+} from '@tanstack/react-query'
 import { jsonRequest } from '@/client/api/http'
 import { CloudApiError, cloudRequest } from '@/client/features/account/api'
 import { parseRemoteWorkspaceTarget, workspaceAddress } from '@/lib/workspace-config'
@@ -26,10 +32,23 @@ function remoteWorkspacePath(remote: unknown) {
   return `/workspace/${workspaceAddress(target.workspace_id, target.user_id)}`
 }
 
+async function removePendingInvitation(client: QueryClient, id: string) {
+  const { queryKey } = pendingInvitationsQuery
+  await client.cancelQueries({ queryKey })
+  client.setQueryData(queryKey, list => list?.filter(invitation => invitation.id !== id))
+}
+
+const invitationKey = (id: string) => ['invitation', id] as const
+const unavailableMessage = 'This invitation is no longer available'
+
+function isMissingInvitation(error: unknown) {
+  return error instanceof CloudApiError && error.status === 404
+}
+
 export function useInvitation(id: string) {
   return useQuery({
-    queryKey: ['invitation', id],
-    queryFn: async ({ signal }) => {
+    queryKey: invitationKey(id),
+    queryFn: async ({ client, signal }) => {
       try {
         const response = await cloudRequest(`/api/invitations/${encodeURIComponent(id)}`, {
           signal
@@ -39,9 +58,9 @@ export function useInvitation(id: string) {
           | { remote: unknown }
         return 'remote' in data ? { path: remoteWorkspacePath(data.remote) } : { preview: data }
       } catch (error) {
-        if (error instanceof CloudApiError && error.status === 404)
-          throw new Error('This invitation is no longer available')
-        throw error
+        if (!isMissingInvitation(error)) throw error
+        await removePendingInvitation(client, id)
+        return { message: unavailableMessage }
       }
     },
     gcTime: 0,
@@ -60,10 +79,14 @@ export function useAcceptInvitation() {
       const { remote } = (await response.json()) as { remote: unknown }
       return remoteWorkspacePath(remote)
     },
-    onSuccess: async (_, id) => {
-      const { queryKey } = pendingInvitationsQuery
-      await client.cancelQueries({ queryKey })
-      client.setQueryData(queryKey, list => list?.filter(invitation => invitation.id !== id))
+    onSettled: async (_, error, id) => {
+      if (error) {
+        if (!isMissingInvitation(error)) return
+        const queryKey = invitationKey(id)
+        await client.cancelQueries({ queryKey })
+        client.setQueriesData({ queryKey }, { message: unavailableMessage })
+      }
+      await removePendingInvitation(client, id)
     }
   })
 }
