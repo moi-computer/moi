@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { WorkspaceTabMetadata } from './workspace-tab-metadata'
-import { OpenRemoteWorkspace } from './open-remote-workspace'
+import { validateWorkspaceId } from '@/lib/ids'
 import {
   WorkspaceErrorMessage,
   WorkspaceOpenError,
@@ -36,15 +36,7 @@ type WorkspaceRouteProps = {
 // Navigation reads the raw browser address so encoded paths and query params
 // are decoded exactly once; the route only owns the workspace ID.
 export function WorkspaceRoute({ id }: WorkspaceRouteProps) {
-  const separator = id.indexOf(':')
-  if (separator !== -1)
-    return (
-      <OpenRemoteWorkspace
-        key={id}
-        ownerId={id.slice(0, separator)}
-        workspaceId={id.slice(separator + 1)}
-      />
-    )
+  if (validateWorkspaceId(id)) return <WorkspaceUnavailableState />
   return (
     <SidebarLayout>
       <Workspace id={id}>

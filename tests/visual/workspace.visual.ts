@@ -1284,7 +1284,9 @@ const REFERENCE_ID = 'remote-board'
 const referenceBase = `/api/workspaces/${REFERENCE_ID}`
 const ownerBase = '/api/workspaces/alice:owner-board'
 const remotePage = `/#/workspace/${REFERENCE_ID}`
+const remote = { user_id: 'alice', workspace_id: 'owner-board' }
 const remoteAnswers = {
+  '/cloud/api/invitations/accepted': { remote },
   '/api/startup': { config: { environment: 'cloud', demo: false } },
   '/cloud/api/me': sharingUser,
   '/api/workspaces': [
@@ -1292,7 +1294,7 @@ const remoteAnswers = {
       id: REFERENCE_ID,
       path: '/visitor',
       addedAt: '',
-      remote: { user_id: 'alice', workspace_id: 'owner-board' }
+      remote
     }
   ],
   [ownerBase]: {
@@ -1307,7 +1309,7 @@ const remoteAnswers = {
     apiBase: ownerBase,
     isRemote: true,
     version: 2,
-    remote: { user_id: 'alice', workspace_id: 'owner-board' },
+    remote,
     cwd: '/visitor',
     harness: 'claude-code'
   },
@@ -1563,35 +1565,55 @@ test(
 )
 
 test(
-  'remote workspace opening',
+  'reopening an accepted invitation waits for the owner',
   async page => {
-    await page.route(`**${ownerBase}`, () => new Promise(() => {}))
-    await page.goto('/#/workspace/alice:owner-board')
-    await expect(page.getByRole('status', { name: 'Loading', exact: true })).toBeVisible()
+    let checkingAccess = false
+    await page.route(`**${ownerBase}`, () => {
+      checkingAccess = true
+      return new Promise(() => {})
+    })
+    await page.goto('/#/invitations/accepted')
+    await page.waitUntil('checking workspace access', () => checkingAccess)
+    await expect(page.getByRole('status', { name: 'Loading setup' })).toBeVisible()
   },
   remoteOptions
 )
 test(
-  'remote workspace setup failure can be retried after access succeeds',
+  'Home retries opening the workspace without accepting the invitation twice',
   async page => {
     let attempts = 0
+    let accepted = 0
+    await page.route('**/cloud/api/invitations/invite/accept', route => {
+      accepted++
+      return route.fulfill({ json: { remote } })
+    })
     await page.route('**/api/workspaces', route => {
       if (route.request().method() !== 'POST') return route.fallback()
       attempts++
       return route.fulfill(
         attempts === 1
           ? { status: 503, body: 'Could not initialize workspace' }
-          : { json: { id: REFERENCE_ID, path: '/visitor', addedAt: '' } }
+          : { json: remoteAnswers['/api/workspaces'][0] }
       )
     })
-    await page.goto('/#/workspace/alice:owner-board')
+    await page.goto('/#/')
+    const join = page.getByRole('button', { name: 'Join', exact: true })
+    await join.click()
     await expect(page.getByText('Could not initialize workspace', { exact: false })).toBeVisible()
-    await takeSnapshot('workspace registration failed')
-    await page.getByRole('button', { name: 'Try again' }).click()
+    await join.click()
     await expect(page.getByRole('button', { name: 'Shared board menu', exact: true })).toBeVisible()
     expect(attempts).toBe(2)
+    expect(accepted).toBe(1)
   },
-  remoteOptions
+  {
+    ...remoteOptions,
+    api: {
+      ...remoteAnswers,
+      '/cloud/api/workspaces/invitations': {
+        invitations: [{ id: 'invite', workspaceName: 'Shared board', inviter: { name: 'Alice' } }]
+      }
+    }
+  }
 )
 
 test(
@@ -1606,7 +1628,7 @@ test(
       registrations++
       return route.fulfill({ json: remoteAnswers['/api/workspaces'][0] })
     })
-    await page.goto('/#/workspace/alice:owner-board')
+    await page.goto('/#/invitations/accepted')
     await expect(
       page.getByRole('heading', {
         name: 'Workspace not found or you don’t have access',
@@ -1774,11 +1796,7 @@ test(
     await page.route(`**${referenceBase}`, route =>
       route.fulfill({ json: { ...remoteAnswers[referenceBase], harness: 'codex' } })
     )
-    await page.route('**/api/workspaces', route => {
-      if (route.request().method() !== 'POST') return route.fallback()
-      return route.fulfill({ json: remoteAnswers['/api/workspaces'][0] })
-    })
-    await page.goto('/#/workspace/alice:owner-board')
+    await page.goto(remotePage)
     const setup = page.getByRole('region', { name: 'Workspace setup' })
     await expect(setup.getByRole('link', { name: 'Open ChatGPT' })).toBeVisible()
     await setup.getByRole('button', { name: 'Skip for now' }).click()
@@ -1866,7 +1884,7 @@ test(
           id: REFERENCE_ID,
           path: '/visitor',
           addedAt: '',
-          remote: { user_id: 'alice', workspace_id: 'owner-board' }
+          remote
         }
       ]
     }
@@ -1944,7 +1962,6 @@ test(
     let saveFailed = false
     const saving = Promise.withResolvers<void>()
     const save = Promise.withResolvers<void>()
-    const remote = remoteAnswers['/api/workspaces'][0]!.remote
     await page.route('**/cloud/api/invitations/invite', route =>
       accepted ? route.fulfill({ json: { remote } }) : route.fallback()
     )
@@ -2071,7 +2088,7 @@ test(
     await page.route('**/cloud/api/invitations/invite/accept', route => {
       accepted = true
       return route.fulfill({
-        json: { success: true, remote: { user_id: 'alice', workspace_id: 'owner-board' } }
+        json: { success: true, remote }
       })
     })
     let ownerReads = 0

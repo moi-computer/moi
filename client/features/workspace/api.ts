@@ -97,7 +97,7 @@ export function useCreateWorkspace() {
   })
 }
 
-export async function openRemoteWorkspace(client: QueryClient, remote: RemoteWorkspaceTarget) {
+export async function ensureLocalWorkspace(client: QueryClient, remote: RemoteWorkspaceTarget) {
   const apiBase = workspaceApiBase(remote.workspace_id, remote.user_id)
   const owner = await client.fetchQuery({
     ...workspaceInfoOptions(apiBase),
@@ -115,7 +115,7 @@ export async function openRemoteWorkspace(client: QueryClient, remote: RemoteWor
     entries => entries && upsertWorkspaceEntry(entries, entry)
   )
   void client.invalidateQueries({ queryKey: workspaceKeys.all, exact: true })
-  return entry
+  return entry.id
 }
 
 export function useWorkspaceLayout(workspaceId: string) {

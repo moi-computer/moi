@@ -42,10 +42,9 @@ Owner build events do not reach visitors; `moi refresh` re-reads the owner's wid
 
 ## Routing
 
-Accepting an invitation in Moi opens the workspace. An external link uses
-`/workspace/{ownerId}:{workspaceId}`. Moi checks access, opens or creates the local reference with
-`POST /api/workspaces` using only the `remote` field, and redirects to `/workspace/{localId}`,
-preserving the path and query. A 404 shows the access-denied screen. Temporary failures offer **Try again**.
+After accepting an invitation from Home or an email link, Moi checks access and opens or creates
+the local reference with `POST /api/workspaces` using only the `remote` field. It then navigates
+directly to `/workspace/{localId}`. Retrying a failed open does not accept the invitation again.
 
 For a new join, Moi takes the owner’s workspace ID as the local ID. If `team-board` is taken, Moi tries `team-board-2`, then `team-board-3`. Local creation and remote joins use the same availability check. A folder in Moi’s workspace directory reserves its name even before registration. The CLI keeps the directory passed to `moi init` and uses the first available ID. Existing registrations keep their local IDs and paths.
 

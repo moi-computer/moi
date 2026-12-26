@@ -1,6 +1,6 @@
 import { IconMail } from '@tabler/icons-react'
 import { useEffect } from 'react'
-import { Redirect, useLocation } from 'wouter'
+import { useLocation } from 'wouter'
 import { homePath } from '@/client/api/app-config'
 import {
   SetupError,
@@ -9,8 +9,9 @@ import {
   SetupStatus
 } from '@/client/components/shared/setup-screen'
 import { Button } from '@/client/components/ui/button'
-import { useAppSettings, useSaveAppSettings } from '../app-settings/api'
-import { useAcceptInvitation, useInvitation } from './api'
+import { useAppSettings } from '../app-settings/api'
+import { WorkspaceOpenError } from '../workspace/workspace-error-states'
+import { useInvitation, useJoinWorkspace } from './api'
 
 type InvitationPageProps = { id: string }
 
@@ -18,33 +19,34 @@ export function InvitationPage({ id }: InvitationPageProps) {
   const [, navigate] = useLocation()
   const settings = useAppSettings()
   const invitation = useInvitation(id)
-  const accept = useAcceptInvitation()
-  const saveSettings = useSaveAppSettings()
-  const { mutate: save } = saveSettings
   const showOnboarding = settings.data?.showOnboarding
-  const destination = accept.data ?? invitation.data?.path
+  const remote = invitation.data?.remote
+  const { join, isIdle, isPending, error, saveError } = useJoinWorkspace({
+    remote,
+    showOnboarding,
+    replace: true
+  })
 
-  // Reloading after acceptance can resume the settings save without repeating the join.
+  // An accepted email link resumes the join without another click.
   useEffect(() => {
-    if (destination && showOnboarding && saveSettings.isIdle) save({ showOnboarding: false })
-  }, [destination, showOnboarding, saveSettings.isIdle, save])
+    if (remote && settings.isSuccess && isIdle) join(id)
+  }, [remote, settings.isSuccess, isIdle, join, id])
 
   if (settings.isPending || invitation.isPending) return <SetupStatus />
   if (settings.isError) return <SetupStatus error={settings.error} onRetry={settings.refetch} />
-  if (destination && !showOnboarding) return <Redirect to={destination} replace />
-  if (saveSettings.error)
-    return (
-      <SetupStatus error={saveSettings.error} onRetry={() => save({ showOnboarding: false })} />
-    )
-  if (invitation.data?.path) return <SetupStatus />
+  if (saveError) return <SetupStatus error={saveError} onRetry={() => join(id)} />
+  if (remote) {
+    if (error)
+      return <WorkspaceOpenError error={error} retrying={isPending} onRetry={() => join(id)} />
+    return <SetupStatus />
+  }
 
   const preview = invitation.data?.preview
-  const joining = accept.isPending || accept.isSuccess
   return (
     <SetupScreen
       className="max-w-72 gap-4 text-center text-foreground"
       footer={
-        <SetupSkipButton disabled={joining} onClick={() => navigate(homePath())}>
+        <SetupSkipButton disabled={isPending} onClick={() => navigate(homePath())}>
           {showOnboarding ? undefined : 'Go to Home'}
         </SetupSkipButton>
       }
@@ -57,15 +59,10 @@ export function InvitationPage({ id }: InvitationPageProps) {
               {preview.inviterEmail} invited you to {preview.workspaceName}
             </h1>
           </header>
-          <Button
-            className="self-center"
-            size="lg"
-            disabled={joining}
-            onClick={() => accept.mutate(id)}
-          >
-            {joining ? 'Joining…' : 'Join workspace'}
+          <Button className="self-center" size="lg" disabled={isPending} onClick={() => join(id)}>
+            {isPending ? 'Joining…' : 'Join workspace'}
           </Button>
-          {accept.error && <SetupError>{accept.error.message}</SetupError>}
+          {error && <SetupError>{error.message}</SetupError>}
         </>
       ) : (
         <SetupError onRetry={invitation.refetch} retrying={invitation.isFetching}>

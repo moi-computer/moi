@@ -5,9 +5,18 @@ import {
   useQuery,
   useQueryClient
 } from '@tanstack/react-query'
+import { useCallback, useRef } from 'react'
+import { useLocation } from 'wouter'
 import { jsonRequest } from '@/client/api/http'
+import { workspaceKeys } from '@/client/api/workspace-keys'
 import { CloudApiError, cloudRequest } from '@/client/features/account/api'
-import { parseRemoteWorkspaceTarget, workspaceAddress } from '@/lib/workspace-config'
+import { useSaveAppSettings } from '@/client/features/app-settings/api'
+import { ensureLocalWorkspace } from '@/client/features/workspace/api'
+import {
+  parseRemoteWorkspaceTarget,
+  type RemoteWorkspaceTarget,
+  workspaceApiBase
+} from '@/lib/workspace-config'
 
 type WorkspaceInvitation = {
   id: string
@@ -26,11 +35,6 @@ export const pendingInvitationsQuery = queryOptions({
   refetchOnWindowFocus: true,
   retry: false
 })
-
-function remoteWorkspacePath(remote: unknown) {
-  const target = parseRemoteWorkspaceTarget(remote)
-  return `/workspace/${workspaceAddress(target.workspace_id, target.user_id)}`
-}
 
 async function removePendingInvitation(client: QueryClient, id: string) {
   const { queryKey } = pendingInvitationsQuery
@@ -56,7 +60,9 @@ export function useInvitation(id: string) {
         const data = (await response.json()) as
           | { inviterEmail: string; workspaceName: string }
           | { remote: unknown }
-        return 'remote' in data ? { path: remoteWorkspacePath(data.remote) } : { preview: data }
+        return 'remote' in data
+          ? { remote: parseRemoteWorkspaceTarget(data.remote) }
+          : { preview: data }
       } catch (error) {
         if (!isMissingInvitation(error)) throw error
         await removePendingInvitation(client, id)
@@ -68,16 +74,40 @@ export function useInvitation(id: string) {
   })
 }
 
-export function useAcceptInvitation() {
+async function acceptInvitation(id: string) {
+  const response = await cloudRequest(
+    `/api/invitations/${encodeURIComponent(id)}/accept`,
+    jsonRequest('POST', {})
+  )
+  const { remote } = (await response.json()) as { remote: unknown }
+  return parseRemoteWorkspaceTarget(remote)
+}
+
+type JoinWorkspaceOptions = {
+  remote?: RemoteWorkspaceTarget
+  showOnboarding?: boolean
+  replace?: boolean
+  onError?: (error: Error) => void
+}
+
+export function useJoinWorkspace({
+  remote,
+  showOnboarding,
+  replace,
+  onError
+}: JoinWorkspaceOptions = {}) {
   const client = useQueryClient()
-  return useMutation({
+  const [, navigate] = useLocation()
+  const save = useSaveAppSettings()
+  // A retry after acceptance only has to finish setup on this machine.
+  const accepted = useRef(new Map<string, RemoteWorkspaceTarget>())
+  const { mutate, isIdle, isPending, error } = useMutation({
     mutationFn: async (id: string) => {
-      const response = await cloudRequest(
-        `/api/invitations/${encodeURIComponent(id)}/accept`,
-        jsonRequest('POST', {})
-      )
-      const { remote } = (await response.json()) as { remote: unknown }
-      return remoteWorkspacePath(remote)
+      const target = remote ?? accepted.current.get(id) ?? (await acceptInvitation(id))
+      accepted.current.set(id, target)
+      if (showOnboarding) await save.mutateAsync({ showOnboarding: false })
+      const localId = await ensureLocalWorkspace(client, target)
+      return { localId, target }
     },
     onSettled: async (_, error, id) => {
       if (error) {
@@ -89,4 +119,21 @@ export function useAcceptInvitation() {
       await removePendingInvitation(client, id)
     }
   })
+
+  const join = useCallback(
+    (id: string) =>
+      mutate(id, {
+        onSuccess: ({ localId, target }) => {
+          client.setQueryData(
+            workspaceKeys.verifiedRemoteAccess(localId),
+            workspaceApiBase(target.workspace_id, target.user_id)
+          )
+          navigate(`/workspace/${localId}`, { replace })
+        },
+        onError
+      }),
+    [client, mutate, navigate, replace, onError]
+  )
+
+  return { join, isIdle, isPending, error, saveError: save.error }
 }
