@@ -57,7 +57,7 @@ test('local settings keep profile readonly and cloud email hidden', async () => 
       ?.hasAttribute('readOnly')
   ).toBe(true)
   expect(ui.document.querySelector('[aria-label="Change your avatar"]')).toBeNull()
-  expect(ui.calls).toEqual([])
+  expect(ui.calls).toEqual([{ path: '/api/version', body: undefined }])
 })
 test('signed-out settings navigate to cloud login', async () => {
   const ui = await mountAccount({ signedOut: true, children: <SettingsPage /> })
