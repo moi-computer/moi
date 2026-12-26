@@ -20,11 +20,11 @@ export function InvitationPage({ id }: InvitationPageProps) {
   const [, navigate] = useLocation()
   const settings = useAppSettings()
   const invitation = useInvitation(id)
-  const showOnboarding = settings.data?.showOnboarding
+  const onboardingPending = settings.data?.showOnboarding
   const remote = invitation.data?.remote
   const { join, isIdle, isPending, error, saveError } = useJoinWorkspace({
     remote,
-    completeOnboarding: showOnboarding,
+    onboardingPending,
     replace: true
   })
 
@@ -48,7 +48,7 @@ export function InvitationPage({ id }: InvitationPageProps) {
       className="max-w-72 gap-4 text-center text-foreground"
       footer={
         <SetupSkipButton disabled={isPending} onClick={() => navigate(homePath())}>
-          {showOnboarding ? undefined : 'Go to Home'}
+          {onboardingPending ? undefined : 'Go to Home'}
         </SetupSkipButton>
       }
     >

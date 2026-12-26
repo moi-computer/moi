@@ -85,14 +85,14 @@ async function acceptInvitation(id: string) {
 
 type JoinWorkspaceOptions = {
   remote?: RemoteWorkspaceTarget
-  completeOnboarding?: boolean
+  onboardingPending?: boolean
   replace?: boolean
   onError?: (error: Error) => void
 }
 
 export function useJoinWorkspace({
   remote,
-  completeOnboarding,
+  onboardingPending,
   replace,
   onError
 }: JoinWorkspaceOptions = {}) {
@@ -105,7 +105,7 @@ export function useJoinWorkspace({
     mutationFn: async (id: string) => {
       const target = remote ?? accepted.current.get(id) ?? (await acceptInvitation(id))
       accepted.current.set(id, target)
-      if (completeOnboarding) await save.mutateAsync({ showOnboarding: false })
+      if (onboardingPending) await save.mutateAsync({ showOnboarding: false })
       const localId = await ensureLocalWorkspace(client, target)
       return { localId, target }
     },
