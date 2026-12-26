@@ -24,13 +24,10 @@ export function AgentsSettings() {
           workspaceName={name?.trim() || undefined}
         />
       </div>
-      <section className="flex flex-col gap-2">
-        <h3 className="text-sm font-medium">In this workspace</h3>
-        {!agents ? (
-          <Spinner aria-label="Loading agents" />
-        ) : agents.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No agents connected to this workspace.</p>
-        ) : (
+      {!agents && <Spinner aria-label="Loading agents" />}
+      {agents && agents.length > 0 && (
+        <section className="flex flex-col gap-2">
+          <h3 className="text-sm font-medium">In this workspace</h3>
           <SettingsSection>
             {agents.map(agent => (
               <div key={agent.id} className="flex items-center gap-3 px-3.5 py-3">
@@ -48,8 +45,8 @@ export function AgentsSettings() {
               </div>
             ))}
           </SettingsSection>
-        )}
-      </section>
+        </section>
+      )}
     </SettingsPage>
   )
 }

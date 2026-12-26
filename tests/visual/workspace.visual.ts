@@ -1404,7 +1404,11 @@ test(
     await expect(remove).toBeVisible()
     await takeSnapshot('workspace agent options')
     await remove.click()
-    await expect(page.getByText('No agents connected to this workspace.')).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'In this workspace' })).toHaveCount(0)
+    await expect(page.getByText('To invite an agent', { exact: false })).toBeVisible()
+    await expect(
+      page.getByRole('dialog').getByRole('button', { name: 'Copy prompt' })
+    ).toBeVisible()
     expect(requests).toEqual(['DELETE'])
   },
   {
