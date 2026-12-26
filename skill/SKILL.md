@@ -529,12 +529,6 @@ needs another focused check. Do not search for repo tests by default. Run an exi
 `moi call-server-fn` only when the change touches the behavior it covers. If native-app inspection is
 unavailable, keep verification in the browser instead of retrying the unsupported tool.
 
-After the final successful checks, hand off the result according to the task:
-
-- After building or editing a widget, run `moi navigate 'moi:/overview'`.
-- After editing an existing view, run `moi navigate 'moi:/views/<view-id>'`.
-- After a pending view build, keep the current tab open.
-
 Use the chat's owning tab from the hidden context to decide whether a view link is useful.
 In a view's own chat, summarize the result without linking back to that same view. Include
 `moi:/views/<view-id>` links when replying from Overview or pointing to another view.
