@@ -1617,9 +1617,12 @@ test(
 )
 
 test(
-  'remote workspace access denied creates no reference and returns home',
+  'access lost immediately after accepting an invitation creates no reference and returns home',
   async page => {
     let registrations = 0
+    await page.route('**/cloud/api/invitations/invite/accept', route =>
+      route.fulfill({ json: { remote } })
+    )
     await page.route(`**${ownerBase}`, route =>
       route.fulfill({ status: 404, json: { error: 'Workspace not available' } })
     )
@@ -1628,7 +1631,8 @@ test(
       registrations++
       return route.fulfill({ json: remoteAnswers['/api/workspaces'][0] })
     })
-    await page.goto('/#/invitations/accepted')
+    await page.goto('/#/invitations/invite')
+    await page.getByRole('button', { name: 'Join workspace' }).click()
     await expect(
       page.getByRole('heading', {
         name: 'Workspace not found or you don’t have access',
@@ -1636,6 +1640,7 @@ test(
       })
     ).toBeVisible()
     await expect(page.getByRole('button', { name: 'Try again', exact: true })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Join workspace' })).toHaveCount(0)
     await takeSnapshot('workspace access denied')
     await page.getByRole('button', { name: 'Back to home', exact: true }).click()
     await expect(page.getByRole('heading', { name: 'Workspaces', exact: true })).toBeVisible()
@@ -1986,7 +1991,7 @@ test(
     await page.route(`**${ownerBase}`, route =>
       route.fulfill(
         unavailable
-          ? { status: 503, body: 'Owner unavailable' }
+          ? { status: 503, json: { code: 'WORKSPACE_UNAVAILABLE', error: 'Owner unavailable' } }
           : { json: remoteAnswers[ownerBase] }
       )
     )
@@ -2017,6 +2022,7 @@ test(
     await expect(page.getByText('Could not save settings')).toBeVisible()
     await page.goto('/?reload=1#/invitations/invite')
     await expect(page.getByText('Couldn’t open workspace')).toBeVisible()
+    await expect(page.getByText('Owner unavailable', { exact: true })).toBeVisible()
     expect(onboarding).toBe(false)
     unavailable = false
     await page.getByRole('button', { name: 'Try again' }).click()
@@ -2131,6 +2137,24 @@ test(
       '/api/workspaces/suggestions': [{ path: '/projects/notes', harnesses: ['claude-code'] }]
     }
   }
+)
+
+test(
+  'Home removes only the accepted invitation when workspace access is lost',
+  async page => {
+    await page.route('**/cloud/api/invitations/other/accept', route =>
+      route.fulfill({ json: { remote } })
+    )
+    await page.route(`**${ownerBase}`, route =>
+      route.fulfill({ status: 404, json: { error: 'Workspace not available' } })
+    )
+    await page.goto('/#/')
+    await page.getByRole('button', { name: 'Join', exact: true }).first().click()
+    await expect(page.getByText('Workspace not available', { exact: true })).toBeVisible()
+    await expect(page.getByText('Invited by Bob')).toHaveCount(0)
+    await expect(page.getByText('Invited by Alice')).toBeVisible()
+  },
+  { ...remoteOptions, api: invitationAnswers }
 )
 
 test(

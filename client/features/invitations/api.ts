@@ -7,7 +7,7 @@ import {
 } from '@tanstack/react-query'
 import { useCallback, useRef } from 'react'
 import { useLocation } from 'wouter'
-import { jsonRequest } from '@/client/api/http'
+import { isNotFound, jsonRequest } from '@/client/api/http'
 import { workspaceKeys } from '@/client/api/workspace-keys'
 import { CloudApiError, cloudRequest } from '@/client/features/account/api'
 import { useSaveAppSettings } from '@/client/features/app-settings/api'
@@ -85,14 +85,14 @@ async function acceptInvitation(id: string) {
 
 type JoinWorkspaceOptions = {
   remote?: RemoteWorkspaceTarget
-  showOnboarding?: boolean
+  completeOnboarding?: boolean
   replace?: boolean
   onError?: (error: Error) => void
 }
 
 export function useJoinWorkspace({
   remote,
-  showOnboarding,
+  completeOnboarding,
   replace,
   onError
 }: JoinWorkspaceOptions = {}) {
@@ -105,17 +105,16 @@ export function useJoinWorkspace({
     mutationFn: async (id: string) => {
       const target = remote ?? accepted.current.get(id) ?? (await acceptInvitation(id))
       accepted.current.set(id, target)
-      if (showOnboarding) await save.mutateAsync({ showOnboarding: false })
+      if (completeOnboarding) await save.mutateAsync({ showOnboarding: false })
       const localId = await ensureLocalWorkspace(client, target)
       return { localId, target }
     },
     onSettled: async (_, error, id) => {
-      if (error) {
-        if (!isMissingInvitation(error)) return
+      if (isMissingInvitation(error)) {
         const queryKey = invitationKey(id)
         await client.cancelQueries({ queryKey })
         client.setQueriesData({ queryKey }, { message: unavailableMessage })
-      }
+      } else if (error && !isNotFound(error)) return
       await removePendingInvitation(client, id)
     }
   })

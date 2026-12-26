@@ -2,6 +2,7 @@ import { IconMail } from '@tabler/icons-react'
 import { useEffect } from 'react'
 import { useLocation } from 'wouter'
 import { homePath } from '@/client/api/app-config'
+import { isNotFound } from '@/client/api/http'
 import {
   SetupError,
   SetupScreen,
@@ -23,7 +24,7 @@ export function InvitationPage({ id }: InvitationPageProps) {
   const remote = invitation.data?.remote
   const { join, isIdle, isPending, error, saveError } = useJoinWorkspace({
     remote,
-    showOnboarding,
+    completeOnboarding: showOnboarding,
     replace: true
   })
 
@@ -35,7 +36,7 @@ export function InvitationPage({ id }: InvitationPageProps) {
   if (settings.isPending || invitation.isPending) return <SetupStatus />
   if (settings.isError) return <SetupStatus error={settings.error} onRetry={settings.refetch} />
   if (saveError) return <SetupStatus error={saveError} onRetry={() => join(id)} />
-  if (remote) {
+  if (remote || isNotFound(error)) {
     if (error)
       return <WorkspaceOpenError error={error} retrying={isPending} onRetry={() => join(id)} />
     return <SetupStatus />
