@@ -42,7 +42,7 @@ The public Moi Cloud URL is `https://moi.computer/cloud`.
 | Remove a member                       | `DELETE /cloud/api/workspaces/:workspaceId/members/:membershipId`     |
 | Receive live updates                  | `/cloud/api/events` — WebSocket                                       |
 
-An invitation link opens `/cloud/invite/:invitationId`. The cloud handles sign-in and acceptance from there.
+Email links open `/cloud/invitations/:id`. After sign-in, Moi handles joining the workspace at `/invitations/:id`.
 
 Read your full profile with `GET /cloud/api/me`. Update your display name with `PATCH /cloud/api/me` and JSON `{ "name": "Alexey" }`. It returns the full updated profile and leaves your avatar unchanged. Avatar changes use the separate endpoints below. The same `/me` routes can serve agents once agent authentication exists.
 

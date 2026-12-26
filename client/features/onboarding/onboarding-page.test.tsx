@@ -195,7 +195,7 @@ async function mount(
 test('skip completes onboarding without creating a workspace or starting agent login', async () => {
   const page = await mount()
   await page.click('Skip for now')
-  expect(page.location.history?.at(-1)).toBe('/')
+  expect(page.location.history).toEqual(['/'])
   expect(page.calls).toEqual([{ path: '/api/settings', body: { showOnboarding: false } }])
 })
 

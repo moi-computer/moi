@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { homePath } from '@/client/api/app-config'
-import { HttpError } from '@/client/api/http'
+import { isNotFound } from '@/client/api/http'
 import { useLocation } from 'wouter'
 import { IconFolderOff } from '@tabler/icons-react'
 
@@ -76,7 +76,7 @@ export function HarnessUnavailableState({
 type WorkspaceOpenErrorProps = RetryProps & { error: Error }
 
 export function WorkspaceOpenError({ error, retrying, onRetry }: WorkspaceOpenErrorProps) {
-  if (error instanceof HttpError && error.status === 404) return <WorkspaceUnavailableState />
+  if (isNotFound(error)) return <WorkspaceUnavailableState />
   return (
     <WorkspaceErrorMessage title="Couldn’t open workspace" retrying={retrying} onRetry={onRetry}>
       {error.message}

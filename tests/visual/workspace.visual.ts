@@ -1284,7 +1284,9 @@ const REFERENCE_ID = 'remote-board'
 const referenceBase = `/api/workspaces/${REFERENCE_ID}`
 const ownerBase = '/api/workspaces/alice:owner-board'
 const remotePage = `/#/workspace/${REFERENCE_ID}`
+const remote = { user_id: 'alice', workspace_id: 'owner-board' }
 const remoteAnswers = {
+  '/cloud/api/invitations/accepted': { remote },
   '/api/startup': { config: { environment: 'cloud', demo: false } },
   '/cloud/api/me': sharingUser,
   '/api/workspaces': [
@@ -1292,7 +1294,7 @@ const remoteAnswers = {
       id: REFERENCE_ID,
       path: '/visitor',
       addedAt: '',
-      remote: { user_id: 'alice', workspace_id: 'owner-board' }
+      remote
     }
   ],
   [ownerBase]: {
@@ -1307,7 +1309,7 @@ const remoteAnswers = {
     apiBase: ownerBase,
     isRemote: true,
     version: 2,
-    remote: { user_id: 'alice', workspace_id: 'owner-board' },
+    remote,
     cwd: '/visitor',
     harness: 'claude-code'
   },
@@ -1563,41 +1565,64 @@ test(
 )
 
 test(
-  'remote workspace opening',
+  'reopening an accepted invitation waits for the owner',
   async page => {
-    await page.route(`**${ownerBase}`, () => new Promise(() => {}))
-    await page.goto('/#/workspace/alice:owner-board')
-    await expect(page.getByRole('status', { name: 'Loading', exact: true })).toBeVisible()
+    let checkingAccess = false
+    await page.route(`**${ownerBase}`, () => {
+      checkingAccess = true
+      return new Promise(() => {})
+    })
+    await page.goto('/#/invitations/accepted')
+    await page.waitUntil('checking workspace access', () => checkingAccess)
+    await expect(page.getByRole('status', { name: 'Loading setup' })).toBeVisible()
   },
   remoteOptions
 )
 test(
-  'remote workspace setup failure can be retried after access succeeds',
+  'Home retries opening the workspace without accepting the invitation twice',
   async page => {
     let attempts = 0
+    let accepted = 0
+    await page.route('**/cloud/api/invitations/invite/accept', route => {
+      accepted++
+      return route.fulfill({ json: { remote } })
+    })
     await page.route('**/api/workspaces', route => {
       if (route.request().method() !== 'POST') return route.fallback()
       attempts++
       return route.fulfill(
         attempts === 1
           ? { status: 503, body: 'Could not initialize workspace' }
-          : { json: { id: REFERENCE_ID, path: '/visitor', addedAt: '' } }
+          : { json: remoteAnswers['/api/workspaces'][0] }
       )
     })
-    await page.goto('/#/workspace/alice:owner-board')
+    await page.goto('/#/')
+    const join = page.getByRole('button', { name: 'Join', exact: true })
+    await join.click()
     await expect(page.getByText('Could not initialize workspace', { exact: false })).toBeVisible()
-    await takeSnapshot('workspace registration failed')
-    await page.getByRole('button', { name: 'Try again' }).click()
+    await join.click()
     await expect(page.getByRole('button', { name: 'Shared board menu', exact: true })).toBeVisible()
     expect(attempts).toBe(2)
+    expect(accepted).toBe(1)
   },
-  remoteOptions
+  {
+    ...remoteOptions,
+    api: {
+      ...remoteAnswers,
+      '/cloud/api/workspaces/invitations': {
+        invitations: [{ id: 'invite', workspaceName: 'Shared board', inviter: { name: 'Alice' } }]
+      }
+    }
+  }
 )
 
 test(
-  'remote workspace access denied creates no reference and returns home',
+  'access lost immediately after accepting an invitation creates no reference and returns home',
   async page => {
     let registrations = 0
+    await page.route('**/cloud/api/invitations/invite/accept', route =>
+      route.fulfill({ json: { remote } })
+    )
     await page.route(`**${ownerBase}`, route =>
       route.fulfill({ status: 404, json: { error: 'Workspace not available' } })
     )
@@ -1606,7 +1631,8 @@ test(
       registrations++
       return route.fulfill({ json: remoteAnswers['/api/workspaces'][0] })
     })
-    await page.goto('/#/workspace/alice:owner-board')
+    await page.goto('/#/invitations/invite')
+    await page.getByRole('button', { name: 'Join workspace' }).click()
     await expect(
       page.getByRole('heading', {
         name: 'Workspace not found or you don’t have access',
@@ -1614,6 +1640,7 @@ test(
       })
     ).toBeVisible()
     await expect(page.getByRole('button', { name: 'Try again', exact: true })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Join workspace' })).toHaveCount(0)
     await takeSnapshot('workspace access denied')
     await page.getByRole('button', { name: 'Back to home', exact: true }).click()
     await expect(page.getByRole('heading', { name: 'Workspaces', exact: true })).toBeVisible()
@@ -1774,11 +1801,7 @@ test(
     await page.route(`**${referenceBase}`, route =>
       route.fulfill({ json: { ...remoteAnswers[referenceBase], harness: 'codex' } })
     )
-    await page.route('**/api/workspaces', route => {
-      if (route.request().method() !== 'POST') return route.fallback()
-      return route.fulfill({ json: remoteAnswers['/api/workspaces'][0] })
-    })
-    await page.goto('/#/workspace/alice:owner-board')
+    await page.goto(remotePage)
     const setup = page.getByRole('region', { name: 'Workspace setup' })
     await expect(setup.getByRole('link', { name: 'Open ChatGPT' })).toBeVisible()
     await setup.getByRole('button', { name: 'Skip for now' }).click()
@@ -1866,7 +1889,7 @@ test(
           id: REFERENCE_ID,
           path: '/visitor',
           addedAt: '',
-          remote: { user_id: 'alice', workspace_id: 'owner-board' }
+          remote
         }
       ]
     }
@@ -1918,30 +1941,165 @@ test(
   remoteOptions
 )
 
+const invitationAnswers = {
+  ...remoteAnswers,
+  '/cloud/api/workspaces/invitations': {
+    invitations: [
+      {
+        id: 'other',
+        workspaceName: 'Another workspace',
+        inviter: { name: 'Bob', email: 'bob@example.com' }
+      },
+      {
+        id: 'invite',
+        workspaceName: 'Shared board',
+        inviter: { name: 'Alice', email: 'alice@example.com' }
+      }
+    ]
+  }
+}
+
+test(
+  'joining from email completes onboarding and retries opening without accepting again',
+  async page => {
+    let accepted = 0
+    let onboarding = true
+    let saveFailed = false
+    const saving = Promise.withResolvers<void>()
+    const save = Promise.withResolvers<void>()
+    await page.route('**/cloud/api/invitations/invite', route =>
+      accepted ? route.fulfill({ json: { remote } }) : route.fallback()
+    )
+    await page.route('**/api/settings', async route => {
+      if (route.request().method() === 'PATCH') {
+        expect(accepted).toBe(1)
+        if (!saveFailed) {
+          saving.resolve()
+          await save.promise
+          saveFailed = true
+          return route.fulfill({ status: 503, body: 'Could not save settings' })
+        }
+        onboarding = false
+      }
+      return route.fulfill({ json: { showOnboarding: onboarding } })
+    })
+    await page.route('**/cloud/api/invitations/invite/accept', route => {
+      accepted++
+      return route.fulfill({ json: { remote } })
+    })
+    let unavailable = true
+    await page.route(`**${ownerBase}`, route =>
+      route.fulfill(
+        unavailable
+          ? { status: 503, json: { code: 'WORKSPACE_UNAVAILABLE', error: 'Owner unavailable' } }
+          : { json: remoteAnswers[ownerBase] }
+      )
+    )
+    await page.route('**/api/workspaces', route =>
+      route.fulfill({
+        json:
+          route.request().method() === 'POST'
+            ? remoteAnswers['/api/workspaces'][0]
+            : remoteAnswers['/api/workspaces']
+      })
+    )
+    await page.goto('/#/invitations/invite')
+    await expect(
+      page.getByRole('heading', { name: 'alice@example.com invited you to Shared board' })
+    ).toBeVisible()
+    await expect(page.getByText('Another workspace')).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Skip for now' })).toBeVisible()
+    expect(accepted).toBe(0)
+    await takeSnapshot('workspace invitation before onboarding')
+    await page.getByRole('button', { name: 'Join workspace' }).click()
+    await saving.promise
+    try {
+      await expect(page.getByRole('button', { name: 'Joining…' })).toBeDisabled()
+      await expect(page.getByRole('button', { name: 'Skip for now' })).toBeDisabled()
+    } finally {
+      save.resolve()
+    }
+    await expect(page.getByText('Could not save settings')).toBeVisible()
+    await page.goto('/?reload=1#/invitations/invite')
+    await expect(page.getByText('Couldn’t open workspace')).toBeVisible()
+    await expect(page.getByText('Owner unavailable', { exact: true })).toBeVisible()
+    expect(onboarding).toBe(false)
+    unavailable = false
+    await page.getByRole('button', { name: 'Try again' }).click()
+    await expect(page.getByRole('button', { name: 'Shared board menu', exact: true })).toBeVisible()
+    expect(accepted).toBe(1)
+  },
+  { ...remoteOptions, api: invitationAnswers }
+)
+
+for (const onboarding of [true, false]) {
+  const action = onboarding ? 'Skip for now' : 'Go to Home'
+  test(
+    `invitation stays pending after ${action}`,
+    async page => {
+      await page.goto('/#/invitations/invite')
+      const skip = page.getByRole('button', { name: action })
+      await expect(skip).toBeVisible()
+      if (!onboarding) await takeSnapshot('workspace invitation after onboarding')
+      await skip.click()
+      if (onboarding)
+        await expect(page.getByRole('heading', { name: 'Choose your agent' })).toBeVisible()
+      else await expect(page.getByText('Invited by Alice')).toBeVisible()
+    },
+    { api: { ...invitationAnswers, '/api/settings': { showOnboarding: onboarding } } }
+  )
+}
+
+test(
+  'missing invitation never offers another workspace',
+  async page => {
+    await page.route('**/cloud/api/invitations/expired', route => route.fulfill({ status: 404 }))
+    await page.goto('/#/invitations/expired')
+    await expect(page.getByText('This invitation is no longer available')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Join workspace' })).toHaveCount(0)
+    await takeSnapshot('invitation unavailable')
+  },
+  { api: invitationAnswers }
+)
+
+test(
+  'revoked invitation stops offering Join when acceptance fails',
+  async page => {
+    await page.route('**/cloud/api/invitations/invite/accept', route =>
+      route.fulfill({ status: 404 })
+    )
+    await page.goto('/#/invitations/invite')
+    const join = page.getByRole('button', { name: 'Join workspace' })
+    await join.click()
+    await expect(page.getByText('This invitation is no longer available')).toBeVisible()
+    await expect(join).toHaveCount(0)
+  },
+  { api: invitationAnswers }
+)
+
 test(
   'accept invitation registers and opens the workspace',
   async page => {
     let accepted = false
     let registrations = 0
-    await page.route('**/cloud/api/workspaces/invitations', route =>
-      route.fulfill({
-        contentType: 'application/json',
-        body: JSON.stringify({
-          invitations: accepted
-            ? []
-            : [{ id: 'invite', workspaceName: 'Team notes', inviter: { name: 'Alice' } }]
-        })
+    let invitationReads = 0
+    await page.route('**/cloud/api/workspaces/invitations', route => {
+      invitationReads++
+      return route.fulfill({
+        json: {
+          invitations: [{ id: 'invite', workspaceName: 'Team notes', inviter: { name: 'Alice' } }]
+        }
       })
-    )
+    })
     await page.route('**/cloud/api/invitations/invite/accept', route => {
       accepted = true
       return route.fulfill({
-        json: { success: true, remote: { user_id: 'alice', workspace_id: 'owner-board' } }
+        json: { success: true, remote }
       })
     })
-    let checkedAccess = false
+    let ownerReads = 0
     await page.route(`**${ownerBase}`, route => {
-      checkedAccess = accepted
+      ownerReads++
       return route.fulfill(
         accepted
           ? { json: remoteAnswers[ownerBase] }
@@ -1953,12 +2111,13 @@ test(
         return route.fulfill({
           json: registrations ? remoteAnswers['/api/workspaces'] : API['/api/workspaces']
         })
-      expect(accepted && checkedAccess).toBe(true)
+      expect(accepted).toBe(true)
+      expect(ownerReads).toBe(1)
       registrations++
       return route.fulfill({ json: remoteAnswers['/api/workspaces'][0] })
     })
     await page.goto('/#/')
-    await expect(page.getByRole('button', { name: 'Add', exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Join', exact: true })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Suggestions', exact: true })).toBeVisible()
     await takeSnapshot('invitation below workspaces and above imports')
     const invitations = page.getByRole('button', { name: 'Invitations', exact: true })
@@ -1966,9 +2125,11 @@ test(
     await invitations.click()
     await expect(page.getByText('Invited by Alice')).not.toBeVisible()
     await invitations.click()
-    await page.getByRole('button', { name: 'Add', exact: true }).click()
+    await page.getByRole('button', { name: 'Join', exact: true }).click()
     await expect(page.getByRole('button', { name: 'Shared board menu', exact: true })).toBeVisible()
     expect(registrations).toBe(1)
+    expect(ownerReads).toBe(1)
+    expect(invitationReads).toBe(1)
   },
   {
     api: {
@@ -1979,20 +2140,43 @@ test(
 )
 
 test(
-  'invitation failure can be retried without leaving home',
+  'Home removes only the accepted invitation when workspace access is lost',
   async page => {
+    await page.route('**/cloud/api/invitations/other/accept', route =>
+      route.fulfill({ json: { remote } })
+    )
+    await page.route(`**${ownerBase}`, route =>
+      route.fulfill({ status: 404, json: { error: 'Workspace not available' } })
+    )
+    await page.goto('/#/')
+    await page.getByRole('button', { name: 'Join', exact: true }).first().click()
+    await expect(page.getByText('Workspace not available', { exact: true })).toBeVisible()
+    await expect(page.getByText('Invited by Bob')).toHaveCount(0)
+    await expect(page.getByText('Invited by Alice')).toBeVisible()
+  },
+  { ...remoteOptions, api: invitationAnswers }
+)
+
+test(
+  'Home keeps retryable invitations and removes revoked ones',
+  async page => {
+    let status = 503
     await page.route('**/cloud/api/invitations/invite/accept', route =>
       route.fulfill({
-        status: 503,
+        status,
         contentType: 'application/json',
         body: '{"error":"Could not accept invitation"}'
       })
     )
     await page.goto('/#/')
-    await page.getByRole('button', { name: 'Add', exact: true }).click()
-    const add = page.getByRole('button', { name: 'Add', exact: true })
+    const join = page.getByRole('button', { name: 'Join', exact: true })
+    await join.click()
     await expect(page.getByText('Could not accept invitation', { exact: true })).toBeVisible()
-    await expect(add).not.toBeDisabled()
+    await expect(join).not.toBeDisabled()
+    status = 404
+    await join.click()
+    await expect(join).toHaveCount(0)
+    await expect(page.getByText('Invited by Alice')).toHaveCount(0)
   },
   {
     api: {

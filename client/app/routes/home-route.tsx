@@ -7,7 +7,7 @@ import { HomePage } from '@/client/features/home/home-page'
 export function HomeRoute() {
   const onboarding = useOnboardingSettings()
   if (onboarding.loading) return null
-  if (onboarding.showOnboarding) return <Redirect to="/onboarding" />
+  if (onboarding.showOnboarding) return <Redirect to="/onboarding" replace />
   return (
     <SidebarLayout showWorkspaces={false}>
       <div className="min-h-0 flex-1 overflow-y-auto">

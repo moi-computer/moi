@@ -15,7 +15,7 @@ export function OnboardingPage() {
   const [destination, setDestination] = useState(homePath)
   const [harness, setHarness] = useState<LoginHarnessType>()
   if (onboarding.loading) return <SetupStatus />
-  if (!onboarding.showOnboarding) return <Redirect to={destination} />
+  if (!onboarding.showOnboarding) return <Redirect to={destination} replace />
 
   function finish(workspaceId?: string) {
     setDestination(workspaceId ? `/workspace/${workspaceId}/overview` : homePath())

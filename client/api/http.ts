@@ -1,3 +1,5 @@
+import { isRecord } from '@/lib/collab/protocol'
+
 export class HttpError extends Error {
   readonly status: number
   readonly machineState: string | null
@@ -13,8 +15,21 @@ export class HttpError extends Error {
   }
 }
 
+export function isNotFound(error: unknown) {
+  return error instanceof HttpError && error.status === 404
+}
+
+export function jsonErrorMessage(body: unknown) {
+  if (!isRecord(body)) return
+  return [body.error, body.message].find(
+    (value): value is string => typeof value === 'string' && value.trim().length > 0
+  )
+}
+
 async function errorFrom(response: Response, fallback: string) {
-  const detail = await response.text()
+  const detail = response.headers.get('content-type')?.includes('application/json')
+    ? jsonErrorMessage(await response.json().catch(() => undefined))
+    : await response.text()
   return new HttpError(response, detail || fallback)
 }
 

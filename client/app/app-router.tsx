@@ -1,4 +1,3 @@
-import { OnboardingRoute } from './routes/onboarding-route'
 import { Suspense, lazy } from 'react'
 
 import { Redirect, Route, Switch, useLocation } from 'wouter'
@@ -7,8 +6,10 @@ import { homePath } from '@/client/api/app-config'
 import { useClientEvent } from '@/client/runtime/use-client-events'
 import { useWorkspaceStateSync } from '@/client/features/workspace/workspace-state'
 
-import { SettingsRoute } from './routes/settings-route'
 import { HomeRoute } from './routes/home-route'
+import { InvitationRoute } from './routes/invitation-route'
+import { OnboardingRoute } from './routes/onboarding-route'
+import { SettingsRoute } from './routes/settings-route'
 import { WorkspaceRoute } from './routes/workspace-route'
 
 // Dev-only playground routes: colocated in features/dev and loaded as a
@@ -44,6 +45,9 @@ export function AppRouter() {
       <Route path="/dev/*?" component={DevLazy} />
       <Route path={homePath()} component={HomeRoute} />
       <Route path="/onboarding" component={OnboardingRoute} />
+      <Route path="/invitations/:id">
+        {params => <InvitationRoute key={params.id} id={params.id} />}
+      </Route>
       <Route path="/settings" component={SettingsRoute} />
       {/* The wildcard is the destination path (`views/orders`, `overview`, …) —
           the URL is the tab address, read downstream with `useParams`. This

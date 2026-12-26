@@ -1,5 +1,5 @@
 import { queryOptions } from '@tanstack/react-query'
-import { jsonRequest } from '@/client/api/http'
+import { jsonErrorMessage, jsonRequest } from '@/client/api/http'
 import { isRecord } from '@/lib/collab/protocol'
 import { parseIdentity } from '../identity/types'
 import { getIdentityRevision, setIdentity } from '../identity/store'
@@ -22,13 +22,8 @@ export async function cloudRequest(path: string, init?: RequestInit): Promise<Re
   const response = await fetch(`/cloud${path}`, { ...init, credentials: 'same-origin' })
   if (!response.ok) {
     const body: unknown = await response.json().catch(() => undefined)
-    const message = isRecord(body)
-      ? [body.error, body.message].find(
-          (value): value is string => typeof value === 'string' && value.trim().length > 0
-        )
-      : undefined
     throw new CloudApiError(
-      message ?? 'Couldn’t complete this request. Try again.',
+      jsonErrorMessage(body) ?? 'Couldn’t complete this request. Try again.',
       response.status,
       isRecord(body) && typeof body.code === 'string' ? body.code : undefined
     )

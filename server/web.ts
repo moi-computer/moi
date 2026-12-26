@@ -171,6 +171,7 @@ export const app = Bun.serve<WsData>({
     '/workspace/*': shell,
     '/settings': shell,
     '/onboarding': shell,
+    '/invitations/:id': shell,
 
     // Chat websocket — app-wide (one per client, not per workspace). Each chat
     // frame carries its own workspaceId.
