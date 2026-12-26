@@ -52,10 +52,10 @@ test('first assignment preserves the selected chat of a workspace without a harn
 test('switches in place and preserves metadata while resetting selections and pending builds', async () => {
   const ws = await registerWorkspace(root, { harness: 'claude-code', name: 'My workspace' })
   await updateWorkspaceState(ws, state => {
-    state.chatDefaults = { model: 'old-default', effort: 'high', speedMode: 'fast' }
+    state.chatSettings = { model: 'old-model', effort: 'high', speedMode: 'fast' }
     state.selected.overview = 'old'
     state.pinnedSessionId = 'old'
-    state.sessions.old = { config: { model: 'old-model' } }
+    state.sessions.old = { tabId: 'scratchpad' }
     state.pendingViews.view = {
       requirements: 'A dashboard',
       status: 'failed',
@@ -65,10 +65,10 @@ test('switches in place and preserves metadata while resetting selections and pe
   const next = await changeWorkspaceHarness(ws, 'codex')
   expect(next).toMatchObject({ id: ws.id, path: root, name: ws.name, harness: 'codex' })
   const state = await readWorkspaceState(ws)
-  expect(state.chatDefaults).toEqual({})
+  expect(state.chatSettings).toEqual({})
   expect(state.selected).toEqual({})
   expect(state.pinnedSessionId).toBeUndefined()
-  expect(state.sessions.old?.config?.model).toBe('old-model')
+  expect(state.sessions.old?.tabId).toBe('scratchpad')
   expect(state.pendingViews.view).toEqual({ requirements: 'A dashboard', status: 'draft' })
   await changeWorkspaceHarness(ws, 'claude-code')
   expect((await getWorkspace(ws.id))?.harness).toBe('claude-code')
@@ -132,7 +132,7 @@ test('restores selection when registration persistence fails', async () => {
   const registry = await import('./registry')
   const ws = await registerWorkspace(root, { harness: 'claude-code' })
   await updateWorkspaceState(ws, state => {
-    state.chatDefaults = { model: 'kept-model' }
+    state.chatSettings = { model: 'kept-model' }
     state.selected.overview = 'kept'
     state.pinnedSessionId = 'kept'
   })
@@ -143,7 +143,7 @@ test('restores selection when registration persistence fails', async () => {
     await expect(changeWorkspaceHarness(ws, 'codex')).rejects.toThrow('Disk failure')
     expect((await getWorkspace(ws.id))?.harness).toBe('claude-code')
     const state = await readWorkspaceState(ws)
-    expect(state.chatDefaults).toEqual({ model: 'kept-model' })
+    expect(state.chatSettings).toEqual({ model: 'kept-model' })
     expect(state.selected.overview).toBe('kept')
     expect(state.pinnedSessionId).toBe('kept')
   } finally {

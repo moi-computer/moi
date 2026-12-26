@@ -59,7 +59,7 @@ test('an update saves the whole state in one file and returns the change result'
   const result = await updateWorkspaceState(ws, state => {
     state.pinnedSessionId = 's1'
     state.selected.overview = 's1'
-    state.sessions.s1 = { config: { model: 'sonnet' } }
+    state.chatSettings = { model: 'sonnet' }
     return 'saved'
   })
   expect(result).toBe('saved')
@@ -69,7 +69,8 @@ test('an update saves the whole state in one file and returns the change result'
     revision: 1,
     pinnedSessionId: 's1',
     selected: { overview: 's1' },
-    sessions: { s1: { config: { model: 'sonnet' } } },
+    chatSettings: { model: 'sonnet' },
+    sessions: {},
     pendingViews: {}
   })
 })
@@ -156,9 +157,9 @@ test('an async change is refused', async () => {
   expect(existsSync(statePath())).toBe(false)
 })
 
-test('empty session entries and settings are left out of the file', async () => {
+test('empty session entries are left out of the file', async () => {
   await updateWorkspaceState(ws, state => {
-    state.sessions.s1 = { config: {}, tabId: undefined }
+    state.sessions.s1 = { tabId: undefined }
   })
   expect(existsSync(statePath())).toBe(false)
 })

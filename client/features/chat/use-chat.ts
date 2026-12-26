@@ -5,7 +5,7 @@ import { useQueryClient } from '@tanstack/react-query'
 
 import { HttpError } from '@/client/api/http'
 import { workspaceKeys } from '@/client/api/workspace-keys'
-import { useSessionState, useSessionView } from '@/client/features/chat/sessions/api'
+import { useSessionView } from '@/client/features/chat/sessions/api'
 import { useWorkspaceHarness } from '@/client/features/workspace/api'
 import { useSelectedSession } from '@/client/features/chat/sessions/use-selected-session'
 import {
@@ -72,16 +72,18 @@ export function useChat(address: WorkspaceTabAddress, enabled: boolean) {
 
   const viewQuery = useSessionView(workspaceId, selectedSessionId, enabled)
   const { refetch } = viewQuery
-  // Tab, settings and fork history, from the workspace state.
-  const defaults = useWorkspaceState(workspaceId).data?.chatDefaults
-  const session = useSessionState(workspaceId, selectedSessionId)
-  const { refetch: refetchSession } = session
+  const {
+    data: state,
+    error: stateError,
+    refetch: refetchWorkspace
+  } = useWorkspaceState(workspaceId)
+  const settings = state?.chatSettings
   const retryLoad = useCallback(async () => {
     await refetch()
-    await refetchSession()
-  }, [refetch, refetchSession])
-  const fork = session.data?.fork
-  const sessionReady = !selectedSessionId || session.data !== undefined
+    await refetchWorkspace()
+  }, [refetch, refetchWorkspace])
+  const fork = selectedSessionId ? state?.sessions[selectedSessionId]?.fork : undefined
+  const sessionReady = !selectedSessionId || state !== undefined
   let view = sessionReady ? (viewQuery.data ?? EMPTY) : EMPTY
   if (viewQuery.data && fork) view = visibleForkHistory(viewQuery.data, fork)
   const chatLoaded =
@@ -99,10 +101,6 @@ export function useChat(address: WorkspaceTabAddress, enabled: boolean) {
   // visible yet.
   const rootPreview = useLive(s => selectPreviews(s.previews, workspaceId, selectedSessionId).root)
   const previewTurn = useMemo(() => buildPreviewTurn(rootPreview), [rootPreview])
-
-  // The selected session's persisted model/effort. For a brand-new chat (no
-  // session yet) this is empty and `send` falls back to workspace defaults.
-  const sessionConfig = session.data?.config
 
   // The composer owns the workspace draft in the persisted UI store and hands
   // the text in, so a keystroke re-renders only the composer.
@@ -151,19 +149,6 @@ export function useChat(address: WorkspaceTabAddress, enabled: boolean) {
         prepared
       )
 
-      // Resolve the session/workspace choice against the catalog. Codex sends
-      // the picker's concrete model even for an implicit or stale selection;
-      // otherwise its config or resumed thread can choose a different model.
-      // Validate effort and Fast mode against that same resolved row.
-      const pickedModel = sessionConfig?.model ?? defaults?.model
-      const pickedEffort = sessionConfig?.effort ?? defaults?.effort
-      const pickedSpeedMode = sessionConfig?.speedMode ?? defaults?.speedMode
-      const { model, effort, speedMode, stream } = resolveChatRunOptions(
-        modelsData,
-        pickedModel,
-        pickedEffort,
-        pickedSpeedMode
-      )
       sendMessage({
         type: 'chat',
         workspaceId,
@@ -171,10 +156,7 @@ export function useChat(address: WorkspaceTabAddress, enabled: boolean) {
         sessionId: sid,
         isNew,
         optimisticId,
-        model,
-        effort,
-        speedMode,
-        stream,
+        ...resolveChatRunOptions(modelsData, settings),
         context: buildMoiContext(options),
         ...(attachments.length > 0 ? { attachments } : {})
       })
@@ -189,13 +171,8 @@ export function useChat(address: WorkspaceTabAddress, enabled: boolean) {
       selectedSessionId,
       workspaceId,
       qc,
-      defaults?.model,
-      defaults?.effort,
-      defaults?.speedMode,
+      settings,
       buildMoiContext,
-      sessionConfig?.model,
-      sessionConfig?.effort,
-      sessionConfig?.speedMode,
       selectSession,
       modelsData
     ]
@@ -222,7 +199,7 @@ export function useChat(address: WorkspaceTabAddress, enabled: boolean) {
     error,
     // The resume overlay handles machine-marked 503s.
     loadError:
-      [session.error, viewQuery.error].find(
+      [stateError, viewQuery.error].find(
         err => err && !(err instanceof HttpError && err.machineState)
       )?.message ?? null,
     retryLoad,

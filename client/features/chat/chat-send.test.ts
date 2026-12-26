@@ -22,7 +22,7 @@ import type {
   WorkspaceHarness,
   WorkspaceState
 } from '@/lib/types'
-import { resolveSelectedModel } from './composer/model-order'
+import { resolveSelectedModel } from '@/lib/chat-settings'
 
 const workspaceId = 'workspace-1'
 const sessionId = 'session-1'
@@ -151,7 +151,7 @@ describe('resolveChatRunOptions', () => {
   }
 
   test('keeps supported run options', () => {
-    expect(resolveChatRunOptions(models, 'sonnet', 'high')).toEqual({
+    expect(resolveChatRunOptions(models, { model: 'sonnet', effort: 'high' })).toEqual({
       model: 'sonnet',
       effort: 'high',
       speedMode: 'normal',
@@ -160,7 +160,7 @@ describe('resolveChatRunOptions', () => {
   })
 
   test('keeps the implicit effort unset', () => {
-    expect(resolveChatRunOptions(models, 'sonnet', undefined)).toEqual({
+    expect(resolveChatRunOptions(models, { model: 'sonnet' })).toEqual({
       model: 'sonnet',
       effort: undefined,
       speedMode: 'normal',
@@ -169,7 +169,7 @@ describe('resolveChatRunOptions', () => {
   })
 
   test('drops a stale model and keeps an effort it cannot validate', () => {
-    expect(resolveChatRunOptions(models, 'removed-model', 'medium')).toEqual({
+    expect(resolveChatRunOptions(models, { model: 'removed-model', effort: 'medium' })).toEqual({
       model: undefined,
       effort: 'medium',
       stream: true
@@ -177,7 +177,7 @@ describe('resolveChatRunOptions', () => {
   })
 
   test('drops an unsupported effort for a known model', () => {
-    expect(resolveChatRunOptions(models, 'sonnet', 'medium')).toEqual({
+    expect(resolveChatRunOptions(models, { model: 'sonnet', effort: 'medium' })).toEqual({
       model: 'sonnet',
       effort: undefined,
       speedMode: 'normal',
@@ -186,13 +186,17 @@ describe('resolveChatRunOptions', () => {
   })
 
   test('keeps enabled and explicitly disabled Fast mode for a supported model', () => {
-    expect(resolveChatRunOptions(models, 'sonnet', 'high', 'fast')).toEqual({
+    expect(
+      resolveChatRunOptions(models, { model: 'sonnet', effort: 'high', speedMode: 'fast' })
+    ).toEqual({
       model: 'sonnet',
       effort: 'high',
       speedMode: 'fast',
       stream: true
     })
-    expect(resolveChatRunOptions(models, 'sonnet', 'high', 'normal')).toEqual({
+    expect(
+      resolveChatRunOptions(models, { model: 'sonnet', effort: 'high', speedMode: 'normal' })
+    ).toEqual({
       model: 'sonnet',
       effort: 'high',
       speedMode: 'normal',
@@ -201,7 +205,9 @@ describe('resolveChatRunOptions', () => {
   })
 
   test('disables Fast mode for a known unsupported model without dropping the preference', () => {
-    expect(resolveChatRunOptions(models, 'haiku', 'high', 'fast')).toEqual({
+    expect(
+      resolveChatRunOptions(models, { model: 'haiku', effort: 'high', speedMode: 'fast' })
+    ).toEqual({
       model: 'haiku',
       effort: 'high',
       speedMode: 'normal',
@@ -210,7 +216,9 @@ describe('resolveChatRunOptions', () => {
   })
 
   test('keeps Fast mode for a stale model that the client cannot validate', () => {
-    expect(resolveChatRunOptions(models, 'removed-model', 'high', 'fast')).toEqual({
+    expect(
+      resolveChatRunOptions(models, { model: 'removed-model', effort: 'high', speedMode: 'fast' })
+    ).toEqual({
       model: undefined,
       effort: 'high',
       speedMode: 'fast',
@@ -219,7 +227,10 @@ describe('resolveChatRunOptions', () => {
   })
 
   test('uses normal when no Moi preference exists', () => {
-    expect(resolveChatRunOptions(models, 'sonnet', 'high')).toHaveProperty('speedMode', 'normal')
+    expect(resolveChatRunOptions(models, { model: 'sonnet', effort: 'high' })).toHaveProperty(
+      'speedMode',
+      'normal'
+    )
   })
 })
 
@@ -245,13 +256,24 @@ describe('Codex model selection', () => {
       ...catalog,
       models: catalog.models.map(model => ({ ...model, supportsUltrafastMode: true }))
     }
-    expect(resolveChatRunOptions(data, 'gpt-5.6-sol', 'low', 'ultrafast').speedMode).toBe(
-      'ultrafast'
-    )
-    expect(resolveChatRunOptions(catalog, 'gpt-5.6-sol', 'low', 'ultrafast').speedMode).toBe('fast')
-    expect(resolveChatRunOptions(catalog, 'gpt-5.6-luna', 'low', 'ultrafast').speedMode).toBe(
-      'normal'
-    )
+    expect(
+      resolveChatRunOptions(data, { model: 'gpt-5.6-sol', effort: 'low', speedMode: 'ultrafast' })
+        .speedMode
+    ).toBe('ultrafast')
+    expect(
+      resolveChatRunOptions(catalog, {
+        model: 'gpt-5.6-sol',
+        effort: 'low',
+        speedMode: 'ultrafast'
+      }).speedMode
+    ).toBe('fast')
+    expect(
+      resolveChatRunOptions(catalog, {
+        model: 'gpt-5.6-luna',
+        effort: 'low',
+        speedMode: 'ultrafast'
+      }).speedMode
+    ).toBe('normal')
   })
 
   test('sends the displayed Codex default and clears inherited tiers on unsupported models', () => {
@@ -261,21 +283,31 @@ describe('Codex model selection', () => {
         model.value === 'gpt-5.6-sol' ? { ...model, supportsUltrafastMode: true } : model
       )
     }
-    expect(resolveChatRunOptions(data, 'gpt-5.6-sol', 'low').speedMode).toBe('normal')
-    expect(resolveChatRunOptions(data, 'gpt-5.6-luna', 'low').speedMode).toBe('normal')
+    expect(resolveChatRunOptions(data, { model: 'gpt-5.6-sol', effort: 'low' }).speedMode).toBe(
+      'normal'
+    )
+    expect(resolveChatRunOptions(data, { model: 'gpt-5.6-luna', effort: 'low' }).speedMode).toBe(
+      'normal'
+    )
   })
 
   for (const pick of [undefined, 'default', 'gpt-6-astra', 'gpt-5.6-sol']) {
     test(`sends the displayed Sol model for ${pick ?? 'an implicit default'}`, () => {
       const displayed = resolveSelectedModel(catalog.models, pick)
-      const run = resolveChatRunOptions(catalog, pick, 'xhigh', 'fast')
+      const run = resolveChatRunOptions(catalog, {
+        model: pick,
+        effort: 'xhigh',
+        speedMode: 'fast'
+      })
       expect(displayed?.displayName).toBe('5.6 Sol')
       expect(run).toMatchObject({ model: displayed?.value, effort: 'xhigh', speedMode: 'fast' })
     })
   }
 
   test('an explicit choice overrides the configured default and validates its capabilities', () => {
-    expect(resolveChatRunOptions(catalog, 'gpt-5.6-luna', 'xhigh', 'fast')).toMatchObject({
+    expect(
+      resolveChatRunOptions(catalog, { model: 'gpt-5.6-luna', effort: 'xhigh', speedMode: 'fast' })
+    ).toMatchObject({
       model: 'gpt-5.6-luna',
       effort: undefined,
       speedMode: 'normal'
@@ -284,7 +316,7 @@ describe('Codex model selection', () => {
 
   test('an unavailable default uses the same first catalog row as the picker', () => {
     const data = { ...catalog, models: catalog.models.filter(model => model.value !== 'default') }
-    expect(resolveChatRunOptions(data, undefined, 'low').model).toBe('gpt-5.6-luna')
+    expect(resolveChatRunOptions(data, { effort: 'low' }).model).toBe('gpt-5.6-luna')
   })
 
   test('sends the native model id when it differs from the picker row id', () => {
@@ -292,11 +324,13 @@ describe('Codex model selection', () => {
       ...catalog,
       models: [{ value: 'catalog-sol', resolvedModel: 'gpt-5.6-sol', displayName: '5.6 Sol' }]
     }
-    expect(resolveChatRunOptions(data, 'catalog-sol', undefined).model).toBe('gpt-5.6-sol')
+    expect(resolveChatRunOptions(data, { model: 'catalog-sol' }).model).toBe('gpt-5.6-sol')
   })
 
   test('preserves an explicit choice while the catalog is loading', () => {
-    expect(resolveChatRunOptions(undefined, 'gpt-5.6-sol', 'low').model).toBe('gpt-5.6-sol')
+    expect(resolveChatRunOptions(undefined, { model: 'gpt-5.6-sol', effort: 'low' }).model).toBe(
+      'gpt-5.6-sol'
+    )
   })
 })
 

@@ -15,8 +15,7 @@
 // data dir, keyed by harness and workspace path (storeKey in ./scope.ts) then
 // session id, so one harness's archive never hides another's chat:
 //   { "<storeKey>": ["<sessionId>", …] }
-// Path (not registry id) is the key so the list survives re-registration, the
-// same choice server/sessions/config.ts makes.
+// Keying by path keeps the list intact when a workspace is registered again.
 import { mkdir, rename } from 'node:fs/promises'
 import { join } from 'node:path'
 
@@ -29,7 +28,7 @@ export const DEFAULT_ARCHIVED_SESSIONS_PATH = join(DATA_DIR, 'acp-archived-sessi
 
 let storePath = DEFAULT_ARCHIVED_SESSIONS_PATH
 
-// Test seam: point the store at a scratch file (mirrors setSessionConfigPath).
+// Test seam: point the store at a scratch file.
 export function setArchivedSessionsPath(path: string): void {
   storePath = path
 }

@@ -8,13 +8,13 @@ import type { ZodType } from 'zod'
 import type { MoiContext } from '@/lib/moi-context'
 import type { HarnessType } from '@/lib/harnesses'
 import type {
+  ChatSettings,
   HarnessAvailability,
   HarnessLogin,
   HarnessMetadata,
   McpServer,
   Model,
   SessionActivity,
-  SessionConfig,
   SessionSummary,
   StreamEvent,
   WorkspaceEntry
@@ -115,10 +115,8 @@ export type Harness = HarnessMetadata & {
   interrupt(workspaceId: string, sessionId: string): Promise<void>
   // Optional because some providers do not expose an archive operation.
   archiveSession?(ws: WorkspaceEntry, sessionId: string): Promise<void>
-  // Silent native fork, returning its durable child id. Apply sourceConfig at
-  // creation if the backend needs it there. The caller copies the full config
-  // to the child and passes it on the first send, before any work starts.
-  forkSession?(ws: WorkspaceEntry, sessionId: string, sourceConfig: SessionConfig): Promise<string>
+  // The fork and its first send use the same snapshot of the workspace settings.
+  forkSession?(ws: WorkspaceEntry, sessionId: string, options: ChatSettings): Promise<string>
   // Every session whose activity is not `idle`, across all workspaces (drives
   // the status snapshot and pending-view progress). Activity is mirrored
   // from the backend's native lifecycle signal, never derived by counting.

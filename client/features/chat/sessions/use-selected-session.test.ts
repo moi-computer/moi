@@ -33,15 +33,16 @@ describe('selected session', () => {
     expect(selectedSessionForTab(workspaceState(), 'overview')).toBeNull()
   })
 
-  test('a renamed chat keeps its tabs, pin, settings, fork children, and build', () => {
+  test('renaming a chat updates its references and preserves workspace chat settings', () => {
     const queryClient = new QueryClient()
     queryClient.setQueryData(
       workspaceKeys.state(WORKSPACE_ID),
       workspaceState({
         pinnedSessionId: 'temp',
         selected: { overview: 'temp', 'views/board': 'temp' },
+        chatSettings: { model: 'sonnet' },
         sessions: {
-          temp: { tabId: 'views/board', config: { model: 'sonnet' } },
+          temp: { tabId: 'views/board' },
           child: { fork: { fromSessionId: 'temp' } }
         },
         pendingViews: { board: { status: 'starting', requirements: '', buildSessionId: 'temp' } }
@@ -54,8 +55,9 @@ describe('selected session', () => {
       workspaceState({
         pinnedSessionId: 'real',
         selected: { overview: 'real', 'views/board': 'real' },
+        chatSettings: { model: 'sonnet' },
         sessions: {
-          real: { tabId: 'views/board', config: { model: 'sonnet' } },
+          real: { tabId: 'views/board' },
           child: { fork: { fromSessionId: 'real' } }
         },
         pendingViews: { board: { status: 'starting', requirements: '', buildSessionId: 'real' } }
