@@ -53,7 +53,7 @@ describe('Chat', () => {
   })
 
   test(
-    'new chat model defaults persist without a layout write',
+    'changing the chat model persists without a layout write',
     async page => {
       const state: WorkspaceState = {
         revision: 1,
@@ -61,17 +61,17 @@ describe('Chat', () => {
         selected: {},
         sessions: {},
         pendingViews: {},
-        chatDefaults: { model: 'sonnet' }
+        chatSettings: { model: 'sonnet' }
       }
       let settingsWrites = 0
       let layoutWrites = 0
       await page.route(`**/api/workspaces/${WORKSPACE}/state`, route =>
         route.fulfill({ json: state })
       )
-      await page.route(`**/api/workspaces/${WORKSPACE}/state/chat-defaults`, async route => {
+      await page.route(`**/api/workspaces/${WORKSPACE}/state/chat-settings`, async route => {
         expect(route.request().method()).toBe('PATCH')
         settingsWrites++
-        state.chatDefaults = { model: 'fable' }
+        state.chatSettings = { model: 'fable' }
         state.revision++
         return route.fulfill({ json: state })
       })
@@ -92,8 +92,65 @@ describe('Chat', () => {
   )
 
   test('effort picker', async page => {
+    const state: WorkspaceState = {
+      revision: 1,
+      openTabs: ['views/counter'],
+      selected: { overview: 'chat-states', 'views/counter': 'second' },
+      sessions: { second: { tabId: 'views/counter' } },
+      pendingViews: {},
+      chatSettings: { model: 'sonnet', effort: 'low', speedMode: 'fast' }
+    }
+    await page.route(`**/api/workspaces/${WORKSPACE}/views`, route =>
+      route.fulfill({ json: { views: [{ id: 'counter', status: 'compiled', title: 'Counter' }] } })
+    )
+    await page.route('**/views/counter/module*', route =>
+      route.fulfill({ contentType: 'text/javascript', body: 'export default () => "Counter view"' })
+    )
+    const turn = {
+      id: 'existing-turn',
+      role: 'user',
+      origin: { kind: 'user-input' },
+      parts: [{ type: 'text', text: 'Keep a running count' }]
+    }
+    await page.route('**/sessions/second/events', route =>
+      route.fulfill({ json: [{ kind: 'turn', turn }] })
+    )
+    await page.route(`**/api/workspaces/${WORKSPACE}/state`, route =>
+      route.fulfill({ json: state })
+    )
+    const changes = [{ model: 'opus' }, { effort: 'high' }, { speedMode: 'normal' as const }]
+    await page.route(`**/api/workspaces/${WORKSPACE}/state/chat-settings`, route => {
+      expect(route.request().method()).toBe('PATCH')
+      state.chatSettings = { ...state.chatSettings, ...changes.shift() }
+      state.revision++
+      route.fulfill({ json: state })
+    })
     await page.goto(WORKSPACE_PAGE)
+    await page.getByRole('button', { name: 'Model: Sonnet' }).click()
+    await page.getByRole('menuitemradio', { name: 'Opus' }).click()
+    await page.waitUntil('workspace model saved', () => state.revision === 2)
+    await page.getByRole('button', { name: 'Effort: Low' }).click()
+    // The middle of the five-step slider selects High.
+    await page.locator('[data-slot="slider"]').click()
+    await page.waitUntil('workspace effort saved', () => state.revision === 3)
+    await page.getByRole('button', { name: 'Disable fast mode' }).click()
+    await page.waitUntil('workspace speed saved', () => state.revision === 4)
+    // Reopen the workspace on a different view with its own chat.
+    await page.addInitScript(() => {
+      sessionStorage.setItem(
+        'moi:workspace-session',
+        JSON.stringify({
+          state: { workspaces: { northwind: { activeTab: 'views/counter', chatOpen: true } } },
+          version: 0
+        })
+      )
+    })
+    await page.goto(`/?reopen#/workspace/${WORKSPACE}`)
+    await expect(page.getByText('Counter view', { exact: true })).toBeVisible()
+    await expect(page.getByText('Keep a running count', { exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Model: Opus' })).toBeVisible()
     await page.getByRole('button', { name: 'Effort: High' }).click()
+    await expect(page.getByRole('button', { name: 'Enable fast mode' })).toBeVisible()
     await expect(page.getByRole('slider', { name: 'Reasoning effort' })).toBeVisible()
   })
 

@@ -1,7 +1,7 @@
-import type { SpeedMode } from '@/lib/types'
 import type {
   AttachmentInput,
   AttachmentOrigin,
+  ChatSettings,
   DrawingPurpose,
   MessageAttachment,
   TextAttachment,
@@ -17,7 +17,7 @@ import { changeWorkspaceStateCache } from '@/client/features/workspace/workspace
 import { attachmentKey, liveStore } from '@/client/features/chat/chat-store'
 import { useUiStore } from '@/client/store/ui'
 import type { StagedAttachment } from '@/client/features/chat/composer/attachments/types'
-import { resolveSpeedMode, resolveSelectedModel } from '@/client/features/chat/composer/model-order'
+import { resolveChatSettings } from '@/lib/chat-settings'
 import type { MoiUserMessageOptions } from '@/client/features/workspace/moi-context'
 import { STREAM_RESPONSES } from '@/client/lib/flags'
 import { formatChatTitle } from '@/lib/chat-title'
@@ -194,37 +194,11 @@ export function startOptimisticSession({
 
 export function resolveChatRunOptions(
   modelsData: WorkspaceHarness | undefined,
-  pickedModel: string | undefined,
-  pickedEffort: string | undefined,
-  pickedSpeedMode?: SpeedMode
-): { model?: string; effort?: string; speedMode?: SpeedMode; stream?: true } {
-  const models = modelsData?.models
-  const savedModel =
-    !pickedModel || !models || models.some(candidate => candidate.value === pickedModel)
-      ? pickedModel
-      : undefined
-  const modelInfo =
-    modelsData?.harness === 'codex'
-      ? resolveSelectedModel(modelsData.models, pickedModel)
-      : models?.find(candidate => candidate.value === (savedModel ?? 'default'))
-  // Omitting Codex's model inherits config.toml (or the resumed thread's
-  // model), which can be unavailable even though the picker shows a supported
-  // fallback. Always send the concrete model the Codex picker displays.
-  const model =
-    modelsData?.harness === 'codex' && modelInfo
-      ? (modelInfo.resolvedModel ?? modelInfo.value)
-      : savedModel
-  const effort =
-    pickedEffort && (!modelInfo || (modelInfo.supportedEffortLevels ?? []).includes(pickedEffort))
-      ? pickedEffort
-      : undefined
-  const speedMode = modelInfo ? resolveSpeedMode(modelInfo, pickedSpeedMode) : pickedSpeedMode
-  const stream = STREAM_RESPONSES && modelsData?.supportsStreaming ? true : undefined
+  settings: ChatSettings | undefined
+): ChatSettings & { stream?: true } {
   return {
-    model,
-    effort,
-    ...(speedMode !== undefined ? { speedMode } : {}),
-    stream
+    ...resolveChatSettings(modelsData, settings),
+    stream: STREAM_RESPONSES && modelsData?.supportsStreaming ? true : undefined
   }
 }
 

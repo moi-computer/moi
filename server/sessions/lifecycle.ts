@@ -4,9 +4,8 @@ import { renameBuildSession } from './pending-views'
 import { rememberSessionRename, renameSessionSelection } from './selected'
 import { renameSessionEntry } from './store'
 
-// A harness replaced the client's temporary id with its real one. The chat's
-// settings, the tabs and pin showing it, and any view it builds all move in
-// one write, so a crash cannot leave them pointing at different ids.
+// When a harness replaces a temporary chat id, update tabs, pins, forks and
+// pending views in one write so a crash cannot leave them pointing at different ids.
 export async function renameSessionReferences(ws: WorkspaceRef, from: string, to: string) {
   if (from === to) return
   rememberSessionRename(ws.id, from, to)

@@ -85,8 +85,7 @@ import {
   saveSelectedSession,
   unpinSession
 } from '../sessions/selected'
-import { saveSessionConfig } from '../sessions/config'
-import type { SessionConfigPatch } from '../sessions/config'
+import { saveChatSettings, type ChatSettingsPatch } from '../workspace-state/chat-settings'
 import { archiveWorkspaceSession } from '../sessions/archive'
 import { getWorkspaceState, updateWorkspaceState } from '../workspace-state'
 import { normalizeOpenTabs } from '@/lib/workspace-layout'
@@ -620,38 +619,33 @@ one.delete('/sessions/:sessionId/selection', personalWorkspace, async c => {
   return c.json(await getWorkspaceState(ws))
 })
 
-// Change run settings. Omitted fields stay; null clears one.
-one.on(
-  'PATCH',
-  ['/sessions/:sessionId/config', '/state/chat-defaults'],
-  personalWorkspace,
-  async c => {
-    const body = await c.req.json().catch(() => null)
-    if (typeof body !== 'object' || body === null) {
-      return c.text('Expected a JSON object', 400)
-    }
-    const patch: SessionConfigPatch = {}
-    const record = body as Record<string, unknown>
-    for (const key of ['model', 'effort'] as const) {
-      if (!(key in record)) continue
-      const value = record[key]
-      if (value !== null && typeof value !== 'string') {
-        return c.text(`${key} must be a string or null`, 400)
-      }
-      patch[key] = value
-    }
-    if ('speedMode' in record) {
-      const value = record.speedMode
-      if (value !== null && !isSpeedMode(value)) {
-        return c.text('speedMode must be "normal", "fast", "ultrafast", or null', 400)
-      }
-      patch.speedMode = value
-    }
-    const ws = c.get('ws')
-    await saveSessionConfig(ws, c.req.param('sessionId'), patch)
-    return c.json(await getWorkspaceState(ws))
+// Update personal chat settings for this workspace. Null clears a field.
+one.patch('/state/chat-settings', personalWorkspace, async c => {
+  const body = await c.req.json().catch(() => null)
+  if (typeof body !== 'object' || body === null) {
+    return c.text('Expected a JSON object', 400)
   }
-)
+  const patch: ChatSettingsPatch = {}
+  const record = body as Record<string, unknown>
+  for (const key of ['model', 'effort'] as const) {
+    if (!(key in record)) continue
+    const value = record[key]
+    if (value !== null && typeof value !== 'string') {
+      return c.text(`${key} must be a string or null`, 400)
+    }
+    patch[key] = value
+  }
+  if ('speedMode' in record) {
+    const value = record.speedMode
+    if (value !== null && !isSpeedMode(value)) {
+      return c.text('speedMode must be "normal", "fast", "ultrafast", or null', 400)
+    }
+    patch.speedMode = value
+  }
+  const ws = c.get('ws')
+  await saveChatSettings(ws, patch)
+  return c.json(await getWorkspaceState(ws))
+})
 
 one.post('/sessions/:sessionId/archive', personalWorkspace, async c => {
   const ws = c.get('ws')

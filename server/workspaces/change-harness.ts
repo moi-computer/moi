@@ -64,7 +64,7 @@ export async function changeWorkspaceHarness(
       throw new HarnessTransitionError('Wait for the agent to finish before changing it')
     const before = await updateWorkspaceState(current, state => {
       const before = structuredClone(state)
-      state.chatDefaults = {}
+      state.chatSettings = {}
       state.selected = {}
       delete state.pinnedSessionId
       for (const view of Object.values(state.pendingViews)) {

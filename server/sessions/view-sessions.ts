@@ -1,4 +1,5 @@
 import { sendWorkspaceMessage } from './send-message'
+import { resolveChatSettings } from '@/lib/chat-settings'
 import { IDENTITY_ICON_IDS } from '@/lib/identity-icons'
 import { viewBuildDirectives } from '@/lib/view-build-directives'
 import { viewTabId } from '@/lib/workspace-tabs'
@@ -6,10 +7,9 @@ import type { PendingView, WorkspaceEntry, WorkspaceTabId } from '@/lib/types'
 import { harnessFor } from '../harness/registry'
 import type { SendMessageInput } from '../harness/types'
 import { ForkUnsupportedError, inheritedHistoryBoundary } from '../harness/fork'
-import { updateWorkspaceState } from '../workspace-state'
+import { readWorkspaceState, updateWorkspaceState } from '../workspace-state'
 import { saveSelectedSession, resolveRenamedSession, selectSessionForTab } from './selected'
 import { setSessionTab, updateSessionEntry } from './store'
-import { getSessionConfig, saveSessionConfig } from './config'
 import {
   createPendingView,
   listPendingViews,
@@ -141,9 +141,11 @@ export async function createViewFromSession(
   let sessionId: string | undefined
   let view: PendingView | undefined
   try {
-    const sourceConfig = await getSessionConfig(ws, fromSessionId)
+    const { chatSettings } = await readWorkspaceState(ws)
+    const models = await harness.listModels(ws).catch(() => [])
+    const options = resolveChatSettings({ harness: harness.id, models }, chatSettings)
     try {
-      sessionId = await harness.forkSession?.(ws, fromSessionId, sourceConfig)
+      sessionId = await harness.forkSession?.(ws, fromSessionId, options)
     } catch (error) {
       if (!(error instanceof ForkUnsupportedError)) throw error
     }
@@ -159,14 +161,13 @@ export async function createViewFromSession(
           fork: { fromSessionId, ...inheritedHistoryBoundary(history) }
         })
     }
-    const config = await saveSessionConfig(ws, sessionId, sourceConfig)
     view = await createPendingView(ws, {
       status: 'starting',
       requirements: requirements.trim(),
       buildSessionId: sessionId
     })
     await attachSession(ws, viewTabId(view.id), sessionId)
-    await sendBuild(ws, view, sessionId, isNew, config)
+    await sendBuild(ws, view, sessionId, isNew, options)
     return {
       viewId: view.id,
       mode: 'handoff' as const,

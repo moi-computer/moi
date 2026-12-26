@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 
 import { resolveChatRunOptions } from '@/client/features/chat/chat-send'
-import { resolveSpeedMode } from '@/client/features/chat/composer/model-order'
+import { resolveSpeedMode } from '@/lib/chat-settings'
 import type { SpeedMode } from '@/lib/types'
 import { type CodexModel, codexModelsToModels, codexServiceTierForSpeedMode } from './adapter'
 
@@ -43,9 +43,7 @@ test.each(catalogs)('$name safely resolves a saved Ultrafast preference', ({ mod
   const models = codexModelsToModels([model], {})
   const run = resolveChatRunOptions(
     { harness: 'codex', availability: { status: 'available' }, models },
-    'model',
-    undefined,
-    'ultrafast'
+    { model: 'model', speedMode: 'ultrafast' }
   )
   expect(resolveSpeedMode(models[1], 'ultrafast')).toBe(expected)
   expect(run.speedMode).toBe(expected)
@@ -68,8 +66,10 @@ test.each(['fast', 'priority'])(
         models
       }
       expect(resolveSpeedMode(models[1], undefined)).toBe('normal')
-      expect(resolveChatRunOptions(agent, 'model', undefined).speedMode).toBe('normal')
-      expect(resolveChatRunOptions(agent, 'model', undefined, 'normal').speedMode).toBe('normal')
+      expect(resolveChatRunOptions(agent, { model: 'model' }).speedMode).toBe('normal')
+      expect(resolveChatRunOptions(agent, { model: 'model', speedMode: 'normal' }).speedMode).toBe(
+        'normal'
+      )
     }
   }
 )

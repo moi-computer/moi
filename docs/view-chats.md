@@ -67,11 +67,12 @@ only when the sending chat matches this ID.
 bundle reveals the compiled view, whose manifest config supplies its title/icon, and
 removes the pending record. There is no completion-time chat or tab reassignment.
 
-The same `state.json` holds chat attribution, fork provenance, and run settings, plus
-per-tab selections and the workspace pin. Submitting a view and renaming a chat each
+The same `state.json` holds chat attribution, fork provenance, per-tab selections and
+the workspace pin. Each turn uses the model, effort and speed from your workspace’s
+`chatSettings`, even when you switch chats or views. Submitting a view and renaming a chat each
 update it in one write. `GET /api/workspaces/:id/state` returns it; every write
 (`PUT`/`DELETE /sessions/:id/pin`, `PUT`/`DELETE /sessions/:id/selection`,
-`PATCH /sessions/:id/config`, `POST /sessions/:id/archive`) answers with the new state,
+`PATCH /state/chat-settings`, `POST /sessions/:id/archive`) answers with the new state,
 and every change is published as `personal-state:changed` with the whole state. A `revision`
 that goes up with each change lets clients drop an older copy that arrives late.
 With Collab enabled, unpinned selections are local to each browser tab. Until a

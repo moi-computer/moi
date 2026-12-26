@@ -65,7 +65,6 @@ import {
 import { harnessStore } from '../auth'
 import { debug } from '../../debug'
 import { broadcast } from '../../state'
-import { hasSessionConfig, saveSessionConfig } from '../../sessions/config'
 import { renameSessionReferences } from '../../sessions/lifecycle'
 
 export type AcpSpawnContext = {
@@ -697,14 +696,6 @@ async function sendOnProcess(
       })
       await applyNoPromptMode(client, config, realId)
       if (input.model) await setSessionModel(rec, input.model)
-      if (
-        input.model &&
-        !(await hasSessionConfig({ id: input.workspaceId, path: input.workspacePath }, realId))
-      ) {
-        await saveSessionConfig({ id: input.workspaceId, path: input.workspacePath }, realId, {
-          model: input.model
-        })
-      }
     } else {
       rec = await resumeSession(config, input)
       if (input.model && input.model !== rec.model) {

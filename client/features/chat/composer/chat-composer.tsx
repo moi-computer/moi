@@ -40,7 +40,6 @@ type ChatComposerProps = {
   onStop: () => void
   processing: boolean
   sessionId: string | null
-  modelSessionId: string | null
   availability: AgentAvailability
   chatReady: boolean
   annotation?: ComposerAnnotationControls
@@ -57,7 +56,6 @@ export function ChatComposer({
   onStop,
   processing,
   sessionId,
-  modelSessionId,
   availability,
   chatReady,
   annotation,
@@ -261,7 +259,7 @@ export function ChatComposer({
             </Tooltip>
           )}
         </div>
-        <ModelPicker sessionId={modelSessionId} />
+        <ModelPicker />
         {processing ? (
           <Tooltip>
             <TooltipTrigger

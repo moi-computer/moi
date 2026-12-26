@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import type { QueryClient } from '@tanstack/react-query'
 import { useCallback, useMemo } from 'react'
 
-import { jsonRequest, requestJson } from '@/client/api/http'
+import { requestJson } from '@/client/api/http'
 import { workspaceKeys } from '@/client/api/workspace-keys'
 import { sessionViewOptions } from '@/client/features/chat/sessions/session-view'
 import { usePinnedSession, useSelectedSession } from './use-selected-session'
@@ -15,14 +15,7 @@ import {
   useWorkspaceStateWrite,
   workspaceStateOptions
 } from '@/client/features/workspace/workspace-state'
-import type {
-  SessionConfig,
-  SessionInfo,
-  SessionSummary,
-  WorkspaceSessionState,
-  WorkspaceState,
-  WorkspaceTabId
-} from '@/lib/types'
+import type { SessionInfo, SessionSummary, WorkspaceState, WorkspaceTabId } from '@/lib/types'
 
 // The agent's chat list. Reading it makes the harness scan transcripts, so
 // mounts within 30 s reuse it; harness `sessions:changed` frames refetch it,
@@ -151,43 +144,5 @@ export function useSessionView(workspaceId: string, sessionId: string | null, en
   return useQuery({
     ...sessionViewOptions(workspaceId, sessionId ?? ''),
     enabled: enabled && Boolean(sessionId)
-  })
-}
-
-const NO_SESSION: WorkspaceSessionState = {}
-
-// Moi's record of one chat: tab, settings, fork history. Undefined until the
-// workspace state loads; a chat without a record reads as empty.
-export function useSessionState(workspaceId: string, sessionId: string | null) {
-  return useWorkspaceState(workspaceId, state =>
-    sessionId ? (state.sessions[sessionId] ?? NO_SESSION) : NO_SESSION
-  )
-}
-
-// null clears a setting; undefined leaves it unchanged.
-export type SessionConfigPatch = { [Key in keyof SessionConfig]?: SessionConfig[Key] | null }
-
-export function useSaveSessionConfig(workspaceId: string) {
-  return useWorkspaceStateWrite<{ sessionId?: string; patch: SessionConfigPatch }>(workspaceId, {
-    request: ({ sessionId, patch }) =>
-      requestJson<WorkspaceState>(
-        sessionId
-          ? `/api/workspaces/${workspaceId}/sessions/${encodeURIComponent(sessionId)}/config`
-          : `/api/workspaces/${workspaceId}/state/chat-defaults`,
-        jsonRequest('PATCH', patch),
-        'Failed to save chat settings'
-      ),
-    optimistic: (draft, { sessionId, patch }) => {
-      const session = sessionId ? (draft.sessions[sessionId] ??= {}) : undefined
-      const config: SessionConfig = { ...(session ? session.config : draft.chatDefaults) }
-      for (const key of ['model', 'effort', 'speedMode'] as const) {
-        const value = patch[key]
-        if (value === null) delete config[key]
-        else if (value !== undefined) Object.assign(config, { [key]: value })
-      }
-      if (session) session.config = config
-      else draft.chatDefaults = config
-    },
-    errorTitle: 'Couldn’t save chat settings'
   })
 }

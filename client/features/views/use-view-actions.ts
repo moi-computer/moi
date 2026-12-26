@@ -59,15 +59,7 @@ export function useViewActions() {
       attachments
     )
 
-    const state = getCachedWorkspaceState(queryClient, workspaceId)
-    const config = state?.sessions[sessionId]?.config
-    const defaults = state?.chatDefaults
-    const { model, effort, speedMode, stream } = resolveChatRunOptions(
-      modelData,
-      config?.model ?? defaults?.model,
-      config?.effort ?? defaults?.effort,
-      config?.speedMode ?? defaults?.speedMode
-    )
+    const settings = getCachedWorkspaceState(queryClient, workspaceId)?.chatSettings
 
     try {
       const result = await submitMutation.mutateAsync({
@@ -80,10 +72,7 @@ export function useViewActions() {
               attachments: prepared.attachments
             }
           : {}),
-        model,
-        effort,
-        speedMode,
-        stream
+        ...resolveChatRunOptions(modelData, settings)
       })
       moveChatDraft(workspaceId, sessionId, result.sessionId)
       renameSelectedSessionInCache(queryClient, workspaceId, sessionId, result.sessionId)

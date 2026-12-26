@@ -48,7 +48,6 @@ import { generateCodexSessionTitle, renameCodexSessionIfUnchanged } from './sess
 import { harnessStore } from '../auth'
 import { debug } from '../../debug'
 import { broadcast } from '../../state'
-import { hasSessionConfig, saveSessionConfig } from '../../sessions/config'
 import { renameSessionReferences } from '../../sessions/lifecycle'
 
 type CodexUserInputItem = { type: 'text'; text: string } | { type: 'image'; url: string }
@@ -970,16 +969,6 @@ async function sendMessage(
         sessionTitleSource
       })
       rec.model = started.model ?? input.model
-      if (
-        (input.model || input.effort || input.speedMode !== undefined) &&
-        !(await hasSessionConfig({ id: input.workspaceId, path: input.workspacePath }, realId))
-      ) {
-        await saveSessionConfig({ id: input.workspaceId, path: input.workspacePath }, realId, {
-          model: input.model,
-          effort: input.effort,
-          speedMode: input.speedMode
-        })
-      }
     } else {
       rec = await resumeSession({
         ...input,
