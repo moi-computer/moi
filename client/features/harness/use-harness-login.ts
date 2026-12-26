@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAppConfig } from '@/client/api/app-config'
 import {
@@ -6,10 +6,10 @@ import {
   startHarnessLogin,
   submitHarnessLoginCode,
   useHarnessStatus,
-  type LoginHarness
+  type LoginHarnessType
 } from './api'
 
-export function useHarnessLogin(harness: LoginHarness) {
+export function useHarnessLogin(harness: LoginHarnessType, autoStart = false) {
   const { environment, demo } = useAppConfig()
   const auth = useHarnessStatus(harness)
   const queryClient = useQueryClient()
@@ -45,7 +45,27 @@ export function useHarnessLogin(harness: LoginHarness) {
     availability?.status === 'unavailable' &&
     availability.code === 'not-installed'
   const checkError = auth.isError || availability?.status === 'unavailable'
-  const failure = action.error?.message ?? (login?.state === 'failed' ? login.reason : undefined)
+  // Settings already loaded the status. Decide once so a resumed attempt
+  // disappearing never triggers a new login or leaves a spinner behind.
+  const [startOnOpen] = useState(
+    () => autoStart && availability?.status === 'login-required' && !starting && !pending
+  )
+  const started = useRef(false)
+  const { mutate } = action
+  useEffect(() => {
+    if (!startOnOpen || started.current) return
+    started.current = true
+    mutate('start')
+  }, [startOnOpen, mutate])
+  const opening =
+    autoStart &&
+    !checkError &&
+    !pending &&
+    (starting || (startOnOpen && (action.isIdle || action.isPending)))
+  // The shared status can still contain a failure from a previous login.
+  const failure =
+    action.error?.message ??
+    (action.isSuccess && login?.state === 'failed' ? login.reason : undefined)
   // Keep the install button busy until the next screen's status has arrived.
   const installing =
     action.variables === 'install' &&
@@ -68,6 +88,7 @@ export function useHarnessLogin(harness: LoginHarness) {
     setManualLogin,
     pending,
     starting,
+    opening,
     waitingForBrowser,
     connected,
     action,

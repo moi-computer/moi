@@ -28,7 +28,7 @@ import { harnessLabel } from '@/client/lib/harness-presentation'
 import {
   useHarnessIconUrl,
   useHarnessStatus,
-  type LoginHarness
+  type LoginHarnessType
 } from '@/client/features/harness/api'
 import {
   createSetupMocks,
@@ -51,7 +51,7 @@ type SetupPreviewProps = {
   mocks: ReturnType<typeof createSetupMocks>
   client: QueryClient
   environment: AppEnvironment
-  harness: LoginHarness
+  harness: LoginHarnessType
   scenario: SetupScenario
 }
 

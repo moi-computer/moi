@@ -4,7 +4,7 @@ import type {
   HarnessLoginState,
   WorkspaceHarness
 } from '@/lib/types'
-import type { LoginHarness } from '@/client/features/harness/api'
+import type { LoginHarnessType } from '@/client/features/harness/api'
 
 export const PREVIEW_WORKSPACE_ID = 'setup-preview'
 export const MOCK_CODE_SIGN_IN_URL = 'https://example.invalid/moi-code-sign-in'
@@ -14,7 +14,7 @@ export type SetupScenario = (typeof SETUP_SCENARIOS)[number]
 
 export function createSetupMocks(
   environment: AppEnvironment,
-  harness: LoginHarness,
+  harness: LoginHarnessType,
   scenario: SetupScenario
 ) {
   let availability: HarnessAvailability =

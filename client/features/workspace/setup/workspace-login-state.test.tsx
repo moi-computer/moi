@@ -5,7 +5,7 @@ import { createRoot } from 'react-dom/client'
 import { parseHTML } from 'linkedom'
 import { renderToStaticMarkup } from 'react-dom/server'
 import * as config from '@/client/api/app-config'
-import type { HarnessStatus, LoginHarness } from '@/client/features/harness/api'
+import type { HarnessStatus, LoginHarnessType } from '@/client/features/harness/api'
 import { WorkspaceLoginState } from './workspace-login-state'
 
 let cfg: ReturnType<typeof spyOn<typeof config, 'useAppConfig'>>
@@ -15,7 +15,7 @@ beforeEach(() => {
 afterEach(() => cfg.mockRestore())
 
 function render(
-  harness: LoginHarness,
+  harness: LoginHarnessType,
   environment: 'local' | 'cloud',
   data?: HarnessStatus,
   checking = false
@@ -136,13 +136,13 @@ test('connected, failed, and loading states do not offer a misleading login', ()
   expect(loading).toContain('aria-label="Loading"')
 })
 
-test('failed and expired login attempts still allow starting again', () => {
+test('workspace opens without errors from previous login attempts', () => {
   for (const reason of ['Sign-in failed', 'Sign-in expired']) {
     const html = render('codex', 'cloud', {
       availability: signedOut,
       login: { state: 'failed', reason }
     })
-    expect(html).toContain(reason)
+    expect(html).not.toContain(reason)
     expect(html).toContain('Log in')
     expect(html).not.toContain('Cancel sign-in')
     expect(html).not.toContain('then come back to Moi')

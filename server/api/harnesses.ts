@@ -1,9 +1,12 @@
+import { isLoginHarness } from '@/lib/harness-types'
 import { Hono } from 'hono'
 
 import type { HarnessStatus, HarnessType } from '@/lib/types'
 
 import { loginShellPath } from '../harness/shell-path'
 import { installHarness } from '../harness/install'
+import { logoutHarness } from '../harness/logout'
+import { getAppConfig } from '../app-config'
 import { harnessStore } from '../harness/auth'
 import { allHarnesses, harnessFor, isRegisteredHarness } from '../harness/registry'
 
@@ -53,6 +56,22 @@ harnesses.post('/:type/auth/install', async c => {
     return c.json({ ok: true })
   } catch (error) {
     return c.text(error instanceof Error ? error.message : 'Could not install agent', 400)
+  }
+})
+
+harnesses.post('/:type/auth/logout', async c => {
+  const id = c.get('harnessType')
+  if (getAppConfig().demo || !isLoginHarness(id)) return c.text('Logout is unavailable', 403)
+  // The cloud proxy changes the request host. Require a same-origin browser
+  // request and a non-simple content type instead of comparing proxy URLs.
+  const site = c.req.header('Sec-Fetch-Site')
+  if ((site && site !== 'same-origin') || c.req.header('Content-Type') !== 'application/json')
+    return c.text('Invalid logout request', 403)
+  try {
+    await logoutHarness(id)
+    return c.json({ ok: true })
+  } catch {
+    return c.text('Couldn’t log out. Try again', 409)
   }
 })
 

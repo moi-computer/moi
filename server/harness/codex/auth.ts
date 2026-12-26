@@ -42,10 +42,10 @@ function isCodexAccountReadResponse(value: unknown): value is CodexAccountReadRe
   )
 }
 
-export function codexAccountReadiness(response: unknown): HarnessAvailability {
-  if (!isCodexAccountReadResponse(response)) return CODEX_AUTH_UNAVAILABLE
-
+export function codexAccountReadiness(response: CodexAccountReadResponse): HarnessAvailability {
   if (response.requiresOpenaiAuth && response.account === null) return CODEX_LOGIN_REQUIRED
+  if (response.requiresOpenaiAuth && response.account?.type === 'chatgpt')
+    return { status: 'available', canLogout: true }
   return CODEX_AVAILABLE
 }
 
@@ -64,19 +64,20 @@ export async function getCodexAuthReadiness(workspacePath?: string): Promise<Har
   const client = await getCodexClient(workspacePath)
   const outdated = codexOutdatedAvailability(client.cliVersion)
   if (outdated) return outdated
+  let usesExternalTokens = false
   try {
-    const account = await client.rpc<unknown>('account/read', { refreshToken: true })
-    const readiness = codexAccountReadiness(account)
+    const response = await client.rpc<unknown>('account/read', { refreshToken: true })
+    if (!isCodexAccountReadResponse(response)) return CODEX_AUTH_UNAVAILABLE
+    usesExternalTokens = response.account?.type === 'chatgptAuthTokens'
     if (
-      isCodexAccountReadResponse(account) &&
-      account.requiresOpenaiAuth &&
-      (account.account?.type === 'chatgpt' || account.account?.type === 'chatgptAuthTokens')
+      response.requiresOpenaiAuth &&
+      (response.account?.type === 'chatgpt' || usesExternalTokens)
     ) {
       // account/read can return cached identity even after token refresh fails.
       // Verify access without starting a turn or reading credentials.
       await client.rpc('account/rateLimits/read', { excludeResetCreditDetails: true })
     }
-    return readiness
+    return codexAccountReadiness(response)
   } catch (error) {
     // Account RPCs wrap HTTP failures in JSON-RPC errors, often with code -32603.
     if (
@@ -86,7 +87,7 @@ export async function getCodexAuthReadiness(workspacePath?: string): Promise<Har
           error.message
         ))
     ) {
-      return CODEX_LOGIN_REQUIRED
+      return usesExternalTokens ? CODEX_AUTH_UNAVAILABLE : CODEX_LOGIN_REQUIRED
     }
     throw error
   }

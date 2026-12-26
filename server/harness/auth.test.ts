@@ -1,4 +1,5 @@
 import { expect, mock, spyOn, test } from 'bun:test'
+import { holdTimers } from '@/lib/testing/held-timers'
 
 import type { HarnessAvailability, HarnessLogin, WorkspaceEntry } from '@/lib/types'
 
@@ -521,24 +522,74 @@ test('deadline cancels the provider process', async () => {
   }
 })
 
-test('does not confuse existing credentials with completion of a new login', async () => {
-  let finish = () => {}
-  const completed = new Promise<void>(resolve => {
-    finish = resolve
-  })
+test('existing credentials only complete login once the provider signals success', async () => {
+  const timers = holdTimers()
+  const done = Promise.withResolvers<void>()
   const store = createHarnessStore({
-    probe: async () => ({ status: 'available' }),
-    startLogin: async () => ({ id: 'attempt', url: 'https://example.com', completed }),
+    probe: async () => ({ status: 'available', canLogout: true }),
+    startLogin: async () => ({ ...instructions, completed: done.promise }),
     publish: () => {},
-    loginPollMs: 5
+    loginPollMs: 60_000
   })
   try {
     await store.startLogin('codex')
-    await Bun.sleep(20)
+    await timers.advance(60_000)
+    await until(() => store.current('codex')?.status === 'available')
     expect(store.getLogin('codex')?.state).toBe('pending')
-    finish()
+    done.resolve()
     await until(() => !store.getLogin('codex'))
+    expect(store.current('codex')).toEqual({ status: 'available', canLogout: true })
   } finally {
     store.shutdown()
+    timers.restore()
   }
+})
+
+test.each(['poll', 'status request'] as const)(
+  'completion during a %s rechecks immediately after the old probe finishes',
+  async source => {
+    const timers = holdTimers()
+    const done = Promise.withResolvers<void>()
+    const old = Promise.withResolvers<HarnessAvailability>()
+    let probes = 0
+    const store = createHarnessStore({
+      probe: async () => (++probes === 1 ? old.promise : { status: 'available' }),
+      startLogin: async () => ({ ...instructions, completed: done.promise }),
+      publish: () => {},
+      loginPollMs: 60_000
+    })
+    try {
+      await store.startLogin('codex')
+      if (source === 'poll') await timers.advance(60_000)
+      else void store.getAvailability('codex')
+      await until(() => probes === 1)
+      done.resolve()
+      await done.promise
+      old.resolve(signedOut)
+      await until(() => !store.getLogin('codex'), 500)
+      expect(probes).toBe(2)
+      expect(store.current('codex')).toEqual({ status: 'available' })
+    } finally {
+      store.shutdown()
+      timers.restore()
+    }
+  }
+)
+
+test('old account probes cannot replace the status after logout', async () => {
+  const old = Promise.withResolvers<HarnessAvailability>()
+  let checkingOld = true
+  const store = createHarnessStore({
+    probe: async () => (checkingOld ? old.promise : signedOut),
+    startLogin: async () => instructions,
+    publish: () => {}
+  })
+  const before = store.getAvailability('codex')
+  await Promise.resolve()
+  checkingOld = false
+  store.invalidateHarness('codex')
+  await store.refresh('codex')
+  old.resolve({ status: 'available', canLogout: true })
+  await before
+  expect(store.current('codex')).toEqual(signedOut)
 })

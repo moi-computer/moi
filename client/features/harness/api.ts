@@ -1,8 +1,8 @@
 import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { jsonRequest, requestJson, requestVoid } from '@/client/api/http'
-import { isAcpHarness } from '@/lib/harness-types'
+import { isAcpHarness, isLoginHarness } from '@/lib/harness-types'
 import { harnessPresentation } from '@/client/lib/harness-presentation'
-import type { HarnessStatuses, HarnessLogin, HarnessType } from '@/lib/types'
+import type { HarnessStatuses, HarnessLogin, HarnessType, LoginHarnessType } from '@/lib/types'
 
 export function startHarnessLogin(harness: HarnessType): Promise<HarnessLogin> {
   return requestJson(
@@ -12,9 +12,7 @@ export function startHarnessLogin(harness: HarnessType): Promise<HarnessLogin> {
   )
 }
 
-export type LoginHarness = 'claude-code' | 'codex'
-
-export type { HarnessStatus } from '@/lib/types'
+export type { HarnessStatus, LoginHarnessType } from '@/lib/types'
 
 const harnessStatusOptions = queryOptions({
   queryKey: ['harness-status'],
@@ -47,8 +45,22 @@ export function useRetryHarnessStatus() {
   })
 }
 
-export function useHarnessStatuses() {
-  return useQuery(harnessStatusOptions)
+type HarnessStatusOptions = Pick<
+  typeof harnessStatusOptions,
+  'retry' | 'refetchOnMount' | 'refetchOnWindowFocus' | 'refetchOnReconnect'
+>
+
+export function useHarnessStatuses(options?: HarnessStatusOptions) {
+  return useQuery({ ...harnessStatusOptions, ...options })
+}
+
+export function useHarnessLogout() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (harness: LoginHarnessType) =>
+      requestVoid(`/api/harnesses/${harness}/auth/logout`, jsonRequest('POST'), 'Couldn’t log out'),
+    onSettled: () => client.invalidateQueries({ queryKey: harnessStatusOptions.queryKey })
+  })
 }
 
 export function useHarnessIconUrl(workspaceHarness: HarnessType | null | undefined): string {
@@ -66,7 +78,7 @@ export function useHarnessIconUrl(workspaceHarness: HarnessType | null | undefin
 export function useHarnessStatus(harness: HarnessType | undefined) {
   return useQuery({
     ...harnessStatusOptions,
-    enabled: harness === 'claude-code' || harness === 'codex',
+    enabled: isLoginHarness(harness),
     select: statuses => (harness ? statuses[harness] : undefined)
   })
 }
@@ -78,6 +90,6 @@ export function submitHarnessLoginCode(harness: HarnessType, id: string, code: s
   )
 }
 
-export function installHarness(harness: LoginHarness) {
+export function installHarness(harness: LoginHarnessType) {
   return requestVoid(`/api/harnesses/${harness}/auth/install`, { method: 'POST' })
 }

@@ -1,11 +1,19 @@
-import type { AcpHarnessType, BuiltinHarnessType, HarnessType } from './types'
+import type { AcpHarnessType, BuiltinHarnessType, HarnessType, LoginHarnessType } from './types'
+
+export const LOGIN_HARNESSES = [
+  'claude-code',
+  'codex'
+] as const satisfies readonly LoginHarnessType[]
 
 export const HARNESS_ORDER = [
-  'claude-code',
-  'codex',
+  ...LOGIN_HARNESSES,
   'openclaw',
   'hermes'
 ] as const satisfies readonly BuiltinHarnessType[]
+
+export function isLoginHarness(harness: unknown): harness is LoginHarnessType {
+  return LOGIN_HARNESSES.some(id => id === harness)
+}
 
 // Display names, shared by the app and the CLI.
 export const BUILTIN_HARNESS_LABEL: Record<BuiltinHarnessType, string> = {
@@ -23,8 +31,8 @@ export function isAcpHarness(harness: unknown): harness is AcpHarnessType {
 // own their workspaces, which can only be imported.
 export function isSwitchableHarness(
   harness: unknown
-): harness is 'claude-code' | 'codex' | AcpHarnessType {
-  return harness === 'claude-code' || harness === 'codex' || isAcpHarness(harness)
+): harness is LoginHarnessType | AcpHarnessType {
+  return isLoginHarness(harness) || isAcpHarness(harness)
 }
 
 // Initial registration of a shared workspace supports only these two harnesses.

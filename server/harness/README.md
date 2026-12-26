@@ -261,6 +261,14 @@ other status is cached for 5 seconds, then re-checked before answering. Explicit
 code. The attempt ID rejects submissions from an older login. Startup reports
 `starting`; `pending` includes an attempt ID and sign-in URL.
 
+Settings shows **Log out** only when the CLI reports a personal login
+(`availability.canLogout`). API keys and externally managed credentials stay
+hidden. `POST /api/harnesses/:type/auth/logout` rechecks the login method,
+runs `claude auth logout` or `codex logout`, stops active sessions using the
+shared account, and refreshes its status. Sessions launched with their own
+workspace credentials keep running. Local installs share
+the terminal CLI's credentials. The Moi account stays signed in.
+
 During login, the server rechecks readiness until the provider confirms
 completion and readiness succeeds, or the attempt fails or reaches its
 ten-minute deadline. Shutdown cancels active attempts. Auth changes publish `harness:changed` once for all consumers. The client

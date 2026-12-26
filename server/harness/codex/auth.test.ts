@@ -34,8 +34,15 @@ test('verifies ChatGPT access even when account/read still returns a signed-in a
     expect(calls).toEqual(['account/read', 'account/rateLimits/read'])
     // Another metadata read cannot unlock revoked credentials.
     expect((await getCodexAuthReadiness()).status).toBe('login-required')
+    account = { account: { type: 'chatgptAuthTokens' }, requiresOpenaiAuth: true }
+    expect((await getCodexAuthReadiness()).status).toBe('unavailable')
     error = undefined
-    expect((await getCodexAuthReadiness()).status).toBe('available')
+    expect(await getCodexAuthReadiness()).toEqual({ status: 'available' })
+    account = {
+      account: { type: 'chatgpt', email: null, planType: 'plus' },
+      requiresOpenaiAuth: true
+    }
+    expect(await getCodexAuthReadiness()).toEqual({ status: 'available', canLogout: true })
 
     for (const failure of [
       new Error('request timed out'),
@@ -66,31 +73,39 @@ test('requires a Codex login for an unauthenticated OpenAI provider', () => {
   })
 })
 
-test('accepts a Codex account or a provider that does not require OpenAI auth', () => {
-  expect(
-    codexAccountReadiness({
-      account: { type: 'chatgpt', email: null, planType: 'plus' },
-      requiresOpenaiAuth: true
+test('only a personal ChatGPT account supports logout', () => {
+  expect(codexAccountReadiness({ account: { type: 'chatgpt' }, requiresOpenaiAuth: true })).toEqual(
+    { status: 'available', canLogout: true }
+  )
+  for (const type of ['apiKey', 'chatgptAuthTokens', 'other']) {
+    expect(codexAccountReadiness({ account: { type }, requiresOpenaiAuth: true })).toEqual({
+      status: 'available'
     })
-  ).toEqual({ status: 'available' })
+  }
   expect(codexAccountReadiness({ account: null, requiresOpenaiAuth: false })).toEqual({
     status: 'available'
   })
 })
 
-test('reports malformed Codex account responses as unavailable', () => {
+test('reports malformed Codex account responses as unavailable', async () => {
   const unavailable = {
     status: 'unavailable',
     reason: 'Could not check the ChatGPT login status'
   } as const
 
-  for (const response of [
-    null,
-    { requiresOpenaiAuth: true },
-    { account: 'unexpected', requiresOpenaiAuth: true },
-    { account: {}, requiresOpenaiAuth: true }
-  ]) {
-    expect(codexAccountReadiness(response)).toEqual(unavailable)
+  const getClient = spyOn(clientModule, 'getCodexClient')
+  try {
+    for (const response of [
+      null,
+      { requiresOpenaiAuth: true },
+      { account: 'unexpected', requiresOpenaiAuth: true },
+      { account: {}, requiresOpenaiAuth: true }
+    ]) {
+      getClient.mockResolvedValue({ rpc: async () => response } as unknown as CodexClient)
+      expect(await getCodexAuthReadiness()).toEqual(unavailable)
+    }
+  } finally {
+    getClient.mockRestore()
   }
 })
 
