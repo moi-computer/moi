@@ -4,6 +4,7 @@ import { HttpError } from '@/client/api/http'
 import { useLocation } from 'wouter'
 import { IconFolderOff } from '@tabler/icons-react'
 
+import { SetupError, SetupHeader } from '@/client/components/shared/setup-screen'
 import { Button } from '@/client/components/ui/button'
 import { useDeleteWorkspace } from '@/client/features/home/api'
 import type { HarnessAvailability } from '@/lib/types'
@@ -13,9 +14,7 @@ type RetryProps = {
   onRetry: () => void
 }
 
-type HarnessCheckFailedStateProps = RetryProps
-
-export function HarnessCheckFailedState(props: HarnessCheckFailedStateProps) {
+export function HarnessCheckFailedState(props: RetryProps) {
   return (
     <WorkspaceErrorMessage title="Could not check your agent" {...props}>
       Could not check this workspace’s agent. Try again.
@@ -32,7 +31,7 @@ export function WorkspaceFolderMissingState({ workspaceId }: WorkspaceFolderMiss
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-4 p-6 text-center">
       <IconFolderOff size={56} stroke={0.5} className="text-muted-foreground" aria-hidden />
-      <h1 className="font-medium">The workspace folder is missing</h1>
+      <SetupHeader title="The workspace folder is missing" />
       <Button
         variant="secondary"
         disabled={deleteWorkspace.isPending}
@@ -40,17 +39,13 @@ export function WorkspaceFolderMissingState({ workspaceId }: WorkspaceFolderMiss
       >
         {deleteWorkspace.isPending ? 'Deleting workspace…' : 'Delete workspace'}
       </Button>
-      {deleteWorkspace.error && (
-        <p role="alert" className="text-sm text-destructive">
-          {deleteWorkspace.error.message}
-        </p>
-      )}
+      {deleteWorkspace.error && <SetupError>{deleteWorkspace.error.message}</SetupError>}
     </div>
   )
 }
 
 type HarnessUnavailableStateProps = RetryProps & {
-  iconUrl: string
+  iconUrl?: string
   availability: Exclude<HarnessAvailability, { status: 'available' }>
 }
 
@@ -114,23 +109,16 @@ export function WorkspaceErrorMessage({
   children,
   retrying,
   onRetry,
-  actionLabel = 'Try again'
+  actionLabel
 }: WorkspaceErrorMessageProps) {
   return (
     <div className="flex flex-1 items-center justify-center p-6">
-      <div className="flex w-full max-w-md flex-col gap-6">
-        {iconUrl && <img src={iconUrl} alt="" className="size-10 self-center" />}
-        <h1 className="text-center text-xl font-medium">{title}</h1>
-        <div role="alert" className="flex flex-col items-center gap-4">
-          {children && (
-            <p className="text-sm wrap-anywhere whitespace-pre-wrap text-muted-foreground">
-              {children}
-            </p>
-          )}
-          <Button variant="secondary" disabled={retrying} onClick={onRetry}>
-            {actionLabel}
-          </Button>
-        </div>
+      <div className="w-full max-w-md">
+        <SetupError retrying={retrying} onRetry={onRetry} actionLabel={actionLabel}>
+          <SetupHeader title={title} iconUrl={iconUrl}>
+            {children && <p className="wrap-anywhere whitespace-pre-wrap">{children}</p>}
+          </SetupHeader>
+        </SetupError>
       </div>
     </div>
   )

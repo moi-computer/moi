@@ -72,10 +72,8 @@ describe('installBundledSkills', () => {
   })
 
   test('moi skill update restores changed guidance and a missing cheat sheet', async () => {
-    // Skills live under <workspace>/.claude/skills for the default backend —
-    // updateWorkspaceSkills re-derives that from the workspace root.
     await withTempDir(async workspace => {
-      const skillsDir = join(workspace, '.claude', 'skills')
+      const skillsDir = join(workspace, '.agents', 'skills')
       await installBundledSkills(skillsDir)
 
       // Simulate a locally changed skill and a missing cheat sheet.

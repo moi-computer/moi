@@ -12,7 +12,7 @@ import { join } from 'node:path'
 
 import { appendMoiContext, renderMoiContext } from '@/lib/moi-context'
 
-import type { AcpHarnessType, HarnessType } from '@/lib/types'
+import type { AcpHarnessType, HarnessType } from '@/lib/harnesses'
 
 import { setAppSettingsDir } from '../../app-settings'
 import { DATA_DIR } from '../../data-dir'

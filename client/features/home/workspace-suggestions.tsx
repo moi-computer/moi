@@ -1,12 +1,13 @@
+import type { HarnessType } from '@/lib/harnesses'
+import { useImportWorkspace } from '@/client/features/workspace/api'
+import { toast } from '@/client/components/ui/toast'
 import { IconPlus } from '@tabler/icons-react'
 import { useLocation } from 'wouter'
 
 import { Button } from '@/client/components/ui/button'
-import { AddWorkspaceDialog } from '@/client/features/workspace/add/add-workspace-dialog'
-import { useWorkspaceImport } from '@/client/features/workspace/add/use-workspace-import'
 import { workspaceDisplayName } from '@/client/features/workspace/workspace-display-name'
 import { harnessPresentation } from '@/client/lib/harness-presentation'
-import type { HarnessType } from '@/lib/types'
+import type { WorkspaceSuggestion } from '@/lib/types'
 import { useWorkspaceSuggestions } from './api'
 import { WorkspaceListRow, WorkspaceListSection } from './workspace-list-section'
 
@@ -14,46 +15,45 @@ export function WorkspaceSuggestions() {
   const suggestions = useWorkspaceSuggestions()
   const workspaces = suggestions.isSuccess ? suggestions.data : []
   const [, navigate] = useLocation()
-  const importFlow = useWorkspaceImport({
-    onSuccess: entry => navigate(`/workspace/${entry.id}`)
-  })
+  const add = useImportWorkspace()
+  function addSuggestion({ path, harnesses }: WorkspaceSuggestion) {
+    const owner = harnesses.find(id => id === 'hermes' || id === 'openclaw')
+    add.mutate(
+      { path, harness: owner },
+      {
+        onSuccess: entry => navigate(`/workspace/${entry.id}`),
+        onError: error => toast.add({ type: 'error', title: error.message })
+      }
+    )
+  }
 
+  if (!workspaces.length) return null
   return (
-    <>
-      {workspaces.length > 0 && (
-        <WorkspaceListSection title="Suggestions" defaultOpen={false}>
-          {workspaces.map(workspace => (
-            <WorkspaceListRow key={workspace.path}>
-              <SuggestionIcons harnesses={workspace.harnesses} />
-              <span className="shrink-0 text-sm font-medium text-foreground">
-                {workspaceDisplayName(workspace)}
-              </span>
-              <span
-                title={workspace.path}
-                className="min-w-0 flex-1 truncate text-xs text-muted-foreground"
-              >
-                {workspace.displayPath ?? workspace.path}
-              </span>
-              <Button variant="outline" size="sm" onClick={() => importFlow.startImport(workspace)}>
-                <IconPlus stroke={1.75} />
-                Add
-              </Button>
-            </WorkspaceListRow>
-          ))}
-        </WorkspaceListSection>
-      )}
-
-      {importFlow.workspace && (
-        <AddWorkspaceDialog
-          key={importFlow.workspace.path}
-          workspace={importFlow.workspace}
-          isPending={importFlow.isPending}
-          errorMessage={importFlow.error?.message}
-          onSubmit={importFlow.submit}
-          onClose={importFlow.reset}
-        />
-      )}
-    </>
+    <WorkspaceListSection title="Suggestions" defaultOpen={false}>
+      {workspaces.map(workspace => (
+        <WorkspaceListRow key={workspace.path}>
+          <SuggestionIcons harnesses={workspace.harnesses} />
+          <span className="shrink-0 text-sm font-medium text-foreground">
+            {workspaceDisplayName(workspace)}
+          </span>
+          <span
+            title={workspace.path}
+            className="min-w-0 flex-1 truncate text-xs text-muted-foreground"
+          >
+            {workspace.displayPath ?? workspace.path}
+          </span>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={add.isPending}
+            onClick={() => addSuggestion(workspace)}
+          >
+            <IconPlus stroke={1.75} />
+            Add
+          </Button>
+        </WorkspaceListRow>
+      ))}
+    </WorkspaceListSection>
   )
 }
 

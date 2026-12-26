@@ -16,7 +16,7 @@ import {
 } from '@/client/features/chat/connection/chat-connection'
 import { useWorkspaceHarness } from '@/client/features/workspace/api'
 import { workspaceKeys } from '@/client/api/workspace-keys'
-import type { HarnessType } from '@/lib/types'
+import type { HarnessType } from '@/lib/harnesses'
 import { useHarnessIconUrl, useHarnessStatus, useRetryHarnessStatus } from './api'
 
 let cleanup = async () => {}
@@ -52,8 +52,8 @@ function setup() {
 
 test('workspace rows only rerender when their selected harness icon changes', async () => {
   const { client, root } = setup()
-  const renderIcon = mock((iconUrl: string) => <span>{iconUrl}</span>)
-  type RowProps = { harness: HarnessType }
+  const renderIcon = mock((iconUrl?: string) => <span>{iconUrl}</span>)
+  type RowProps = { harness?: HarnessType }
   function Row({ harness }: RowProps) {
     return renderIcon(useHarnessIconUrl(harness))
   }
@@ -67,10 +67,11 @@ test('workspace rows only rerender when their selected harness icon changes', as
       <QueryClientProvider client={client}>
         <Row harness="acp:one" />
         <Row harness="acp:two" />
+        <Row />
       </QueryClientProvider>
     )
   })
-  expect(renderIcon.mock.calls).toEqual([['/one.svg'], ['/two.svg']])
+  expect(renderIcon.mock.calls).toEqual([['/one.svg'], ['/two.svg'], [undefined]])
   renderIcon.mockClear()
   await act(async () => {
     client.setQueryData(['harness-status'], {

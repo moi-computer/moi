@@ -1,7 +1,8 @@
-import { useEffect, useId, type ReactNode } from 'react'
-import { IconArrowRight } from '@tabler/icons-react'
+import { useEffect, useId } from 'react'
+import type { LoginHarnessType } from '@/lib/harnesses'
 import type { HarnessLogin } from '@/lib/types'
 import { cn } from '@/client/lib/cn'
+import { SetupError, SetupHeader } from '@/client/components/shared/setup-screen'
 import { Button, buttonVariants } from '@/client/components/ui/button'
 import { Textarea } from '@/client/components/ui/textarea'
 import { Spinner } from '@/client/components/ui/spinner'
@@ -9,62 +10,70 @@ import { harnessPresentation } from '@/client/lib/harness-presentation'
 import { LoginSteps, LoginStep } from './login-steps'
 import { DeviceLoginSteps } from './device-login-steps'
 import { useHarnessLogin } from './use-harness-login'
-import { useRetryHarnessStatus, type LoginHarnessType } from './api'
+import { useRetryHarnessStatus } from './api'
 
 type HarnessLoginPanelProps = {
   harness: LoginHarnessType
   onConnected: () => void
-  connectedContent?: ReactNode
-  autoStart?: boolean
 }
 
-export function HarnessLoginPanel({
-  harness,
-  onConnected,
-  connectedContent,
-  autoStart = false
-}: HarnessLoginPanelProps) {
+export function HarnessLoginPanel({ harness, onConnected }: HarnessLoginPanelProps) {
   const {
     auth,
     needsInstall,
+    install,
     installing,
     code,
     setCode,
     manualLogin,
     setManualLogin,
     pending,
-    starting,
     opening,
     waitingForBrowser,
     connected,
     action,
     checkError,
     failure
-  } = useHarnessLogin(harness, autoStart)
+  } = useHarnessLogin(harness)
   const retry = useRetryHarnessStatus()
   const { label: name, iconUrl } = harnessPresentation(harness, auth.data)
   useEffect(() => {
     if (connected) onConnected()
   }, [connected, onConnected])
-  if (auth.isPending || opening || (connected && !connectedContent)) {
+  if (auth.isPending || opening || connected) {
     return (
-      <div className="flex flex-1 items-center justify-center p-6">
+      <div className="flex items-center justify-center">
         <Spinner className="size-6 text-muted-foreground" stroke={1.5} />
       </div>
     )
   }
 
   function renderContent() {
-    if (checkError && !needsInstall && !installing) {
+    if (needsInstall || installing) {
       return (
-        <LoginCheckError
-          retrying={auth.isFetching || retry.isPending}
-          onRetry={() => retry.mutate()}
-        />
+        <>
+          <p className="text-sm text-muted-foreground">
+            {name} isn’t installed on your computer yet. Install it, then log in to get started.
+          </p>
+          <Button
+            className="mt-6 self-center"
+            disabled={installing}
+            onClick={() => install.mutate()}
+          >
+            {installing ? 'Installing…' : `Install ${name}`}
+          </Button>
+          {install.error && <SetupError className="mt-6">{install.error.message}</SetupError>}
+        </>
       )
     }
-    if (connected) return connectedContent
-    if (pending && !installing) {
+    if (checkError) {
+      return (
+        <SetupError retrying={auth.isFetching || retry.isPending} onRetry={() => retry.mutate()}>
+          Couldn’t check whether you’re logged in
+        </SetupError>
+      )
+    }
+    if (pending) {
       return (
         <PendingLoginState
           name={name}
@@ -80,53 +89,21 @@ export function HarnessLoginPanel({
       )
     }
     return (
-      <>
-        <p className="mt-2 text-center text-sm text-muted-foreground">
-          {needsInstall || installing
-            ? `${name} isn’t installed on your computer yet. Install it, then log in to get started.`
-            : 'Let’s log in and get your agent ready'}
-        </p>
-        <Button
-          className="mt-6 self-center"
-          disabled={installing || action.isPending || starting}
-          onClick={() => action.mutate(needsInstall ? 'install' : 'start')}
-        >
-          {installing ? 'Installing…' : needsInstall ? `Install ${name}` : 'Log in'}
-          {!needsInstall && !installing && <IconArrowRight stroke={1.75} data-icon="inline-end" />}
-        </Button>
-      </>
+      <SetupError retrying={action.isPending} onRetry={() => action.mutate('start')}>
+        {failure ?? 'Sign-in did not complete'}
+      </SetupError>
     )
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col items-center justify-center p-6 text-center">
-      <img src={iconUrl} alt="" className="mb-4 size-10" />
-      <h1 className="text-center text-xl font-medium">Set up {name}</h1>
+    <SetupHeader title={`Set up ${name}`} iconUrl={iconUrl}>
       <section className="flex w-full max-w-xs flex-col items-center" aria-label={name}>
         {renderContent()}
-        {failure && (
-          <p role="alert" className="mt-6 text-sm text-destructive">
-            {failure}
-          </p>
+        {pending && action.error && (
+          <SetupError className="mt-6">{action.error.message}</SetupError>
         )}
       </section>
-    </div>
-  )
-}
-
-type LoginCheckErrorProps = {
-  retrying: boolean
-  onRetry: () => void
-}
-
-function LoginCheckError({ retrying, onRetry }: LoginCheckErrorProps) {
-  return (
-    <div role="alert" className="mt-6 flex flex-col items-start gap-2">
-      <p>Couldn’t check whether you’re logged in</p>
-      <Button variant="secondary" disabled={retrying} onClick={onRetry}>
-        Try again
-      </Button>
-    </div>
+    </SetupHeader>
   )
 }
 
@@ -154,7 +131,7 @@ function PendingLoginState({
   onSubmit
 }: PendingLoginStateProps) {
   if (pending.userCode) {
-    return <DeviceLoginSteps code={pending.userCode} url={pending.url} className="mt-6" />
+    return <DeviceLoginSteps code={pending.userCode} url={pending.url} />
   }
 
   const showCodeForm = Boolean(pending.codeUrl && !waitingForBrowser)
@@ -164,7 +141,7 @@ function PendingLoginState({
 
   if (showCodeForm) {
     return (
-      <LoginSteps className="mt-6">
+      <LoginSteps>
         <LoginStep number={1}>
           <p>Log in to {name} to get your authorization code</p>
           <a
@@ -190,11 +167,11 @@ function PendingLoginState({
 
   return (
     <>
-      <p role="status" className="mt-6 text-sm text-muted-foreground">
+      <p role="status" className="text-sm text-muted-foreground">
         Log in in your browser, then come back to Moi
       </p>
       <a
-        className={cn(buttonVariants({ variant: 'secondary' }), 'mt-4')}
+        className={cn(buttonVariants({ variant: 'secondary' }), 'mt-6')}
         href={url}
         target="_blank"
         rel="noopener noreferrer"
@@ -202,7 +179,7 @@ function PendingLoginState({
         Open {name}
       </a>
       {waitingForBrowser && pending.codeUrl && (
-        <Button variant="ghost" onClick={onManualLogin} className="mt-4">
+        <Button variant="ghost" onClick={onManualLogin} className="mt-6">
           Having trouble logging in?
         </Button>
       )}

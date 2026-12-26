@@ -34,8 +34,7 @@ type PendingViewScreenProps = {
   chatOpen?: boolean
   workspaceId: string
   onEditingStart: () => void
-  onContinueInChat: () => void
-  onOpenChat: () => void
+  onOpenChat: () => boolean
   onDiscard: () => void
 }
 
@@ -49,7 +48,6 @@ export function PendingViewScreen({
   chatOpen = false,
   workspaceId,
   onEditingStart,
-  onContinueInChat,
   onOpenChat,
   onDiscard
 }: PendingViewScreenProps) {
@@ -62,8 +60,7 @@ export function PendingViewScreen({
       sketchSessionId ?? pendingView.buildSessionId ?? draftSessionId(viewTabId(pendingView.id)),
     source: viewTabId(pendingView.id),
     workspaceId,
-    onEditingStart,
-    onContinueInChat
+    onEditingStart
   })
 
   useImperativeHandle(
@@ -136,7 +133,7 @@ type PendingViewScreenSketchSurfaceProps = {
   sketch: ViewSketchController
   displayStatus: 'draft' | 'starting' | 'building' | 'waiting' | 'failed'
   onDiscard: () => void
-  onOpenChat: () => void
+  onOpenChat: () => boolean
 }
 
 function PendingViewScreenSketchSurface({
@@ -168,8 +165,10 @@ function PendingViewScreenSketchSurface({
             <DrawingToolbar
               controls={sketch.controls}
               title="Sketch the view"
-              busy={sketch.continuing}
-              onComplete={() => void sketch.continueInChat()}
+              busy={sketch.finishing}
+              onComplete={() => {
+                if (onOpenChat()) void sketch.finish()
+              }}
             />
           )}
         </DrawingLayer>

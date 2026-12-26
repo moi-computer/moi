@@ -1,4 +1,4 @@
-import { changeWorkspaceHarness } from './change-harness'
+import * as harness from './harness'
 import { initializeRemoteWorkspace } from '../remote/workspace'
 import { afterEach, beforeEach, expect, mock, spyOn, test } from 'bun:test'
 import { mkdir, mkdtemp, rm } from 'node:fs/promises'
@@ -29,6 +29,7 @@ beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'moi-remote-'))
   setRegistryPath(join(root, 'registry.json'))
   setWorkspaceStateRoot(join(root, 'state'))
+  spyOn(harness, 'chooseWorkspaceHarness').mockResolvedValue(undefined)
   spyOn(config, 'createdWorkspacesRoot').mockReturnValue(join(root, 'spaces'))
   spyOn(remote, 'fetchRemoteWorkspaces').mockResolvedValue(
     ['alice', 'bob'].map(id => ({
@@ -58,7 +59,8 @@ test('concurrent opens provision once and later opens leave the reference and sk
   expect(await Bun.file(skill).exists()).toBe(true)
   await Bun.write(skill, 'Personal skill version')
   await Bun.write(file, JSON.stringify({ version: 2, remote: target, layoutMode: 'fullscreen' }))
-  await syncRemoteWorkspaces(target)
+  spyOn(harness, 'chooseWorkspaceHarness').mockResolvedValue('claude-code')
+  expect(await syncRemoteWorkspaces(target)).toEqual(first)
   expect((await file.json()).layoutMode).toBe('fullscreen')
   expect(await Bun.file(skill).text()).toBe('Personal skill version')
   const other = await syncRemoteWorkspaces({ ...target, user_id: 'bob' })
@@ -66,20 +68,16 @@ test('concurrent opens provision once and later opens leave the reference and sk
   expect(other!.id).toBe('board-2')
   expect(await listWorkspaces()).toHaveLength(2)
 })
-test('a chosen agent is saved in the registry and never in the remote workspace reference', async () => {
-  const entry = await syncRemoteWorkspaces(target, 'codex')
-  expect(entry?.harness).toBe('codex')
+test('a remote workspace keeps the visitor’s ready agent in the local registry', async () => {
+  const choose = spyOn(harness, 'chooseWorkspaceHarness').mockResolvedValue('acp:demo')
+  const entry = await syncRemoteWorkspaces(target)
+  expect(entry?.harness).toBe('acp:demo')
   expect(await Bun.file(join(entry!.path, '.moi/.workspace.json')).json()).toEqual({
     version: 2,
     remote: target
   })
-})
-test('a first-open choice of the default agent is saved on a synced reference', async () => {
-  await syncRemoteWorkspaces()
-  const entry = (await listWorkspaces())[0]
-  expect(entry.harness).toBeUndefined()
-  await changeWorkspaceHarness(entry, 'claude-code')
-  expect((await syncRemoteWorkspaces(entry.remote))?.harness).toBe('claude-code')
+  choose.mockResolvedValue('claude-code')
+  expect((await syncRemoteWorkspaces(target))?.harness).toBe('acp:demo')
 })
 
 test('manual references are reused and malformed addresses create nothing', async () => {

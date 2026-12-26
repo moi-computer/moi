@@ -1,18 +1,12 @@
 import type { ReactNode } from 'react'
 import { IconCircleNumber1, IconCircleNumber2 } from '@tabler/icons-react'
-import { cn } from '@/client/lib/cn'
 
 type LoginStepsProps = {
   children: ReactNode
-  className?: string
 }
 
-export function LoginSteps({ children, className }: LoginStepsProps) {
-  return (
-    <ol className={cn('mx-auto grid w-full max-w-xs gap-6 text-center text-sm', className)}>
-      {children}
-    </ol>
-  )
+export function LoginSteps({ children }: LoginStepsProps) {
+  return <ol className="mx-auto mt-4 grid w-full max-w-xs gap-6 text-center text-sm">{children}</ol>
 }
 
 type LoginStepProps = {

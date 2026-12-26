@@ -1,3 +1,4 @@
+import { LOGIN_HARNESSES, type HarnessType, type LoginHarnessType } from '@/lib/harnesses'
 import { useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -7,6 +8,7 @@ import { memoryLocation } from 'wouter/memory-location'
 import { loadStartup } from '@/client/api/app-config'
 import { Button } from '@/client/components/ui/button'
 import { Input } from '@/client/components/ui/input'
+import { Tabs, TabsList, TabsTrigger } from '@/client/components/ui/tabs'
 import {
   Dialog,
   DialogContent,
@@ -21,17 +23,15 @@ import {
 } from '@/client/features/workspace/workspace-fallback-screen'
 import { WorkspaceLayoutContext } from '@/client/features/workspace/workspace-layout-context'
 import { createDefaultWorkspaceLayout } from '@/lib/workspace-layout'
-import { useWorkspaceSetup } from '@/client/features/workspace/setup/workspace-setup'
+import { HarnessSetup } from '@/client/features/harness/harness-setup'
+import { useWorkspaceReadiness } from '@/client/features/workspace/setup/use-workspace-readiness'
 import { WorkspaceWelcomeState } from '@/client/features/workspace/setup/workspace-welcome-state'
 import type { AppEnvironment } from '@/lib/types'
 import { harnessLabel } from '@/client/lib/harness-presentation'
-import {
-  useHarnessIconUrl,
-  useHarnessStatus,
-  type LoginHarnessType
-} from '@/client/features/harness/api'
+import { useHarnessIconUrl, useHarnessStatuses } from '@/client/features/harness/api'
 import {
   createSetupMocks,
+  isInstallScenario,
   MOCK_SIGN_IN_URL,
   MOCK_CODE_SIGN_IN_URL,
   PREVIEW_WORKSPACE_ID,
@@ -39,10 +39,15 @@ import {
 } from './workspace-setup-mocks'
 import type { SetupScenario } from './workspace-setup-mocks'
 
-const scenarioLabels: Record<SetupScenario, string> = {
-  welcome: 'Welcome',
-  login: 'Log in',
+const screenLabels: Record<SetupScenario, string> = {
+  picker: 'Choose agent',
   install: 'Install',
+  'install-error': 'Install failed',
+  login: 'Log in',
+  'login-error': 'Login failed',
+  'check-error': 'Status error',
+  unavailable: 'Unavailable',
+  welcome: 'Welcome',
   'missing-folder': 'Folder missing',
   loading: 'Loading'
 }
@@ -56,22 +61,24 @@ type SetupPreviewProps = {
 }
 
 function SetupPreview({ mocks, client, environment, harness, scenario }: SetupPreviewProps) {
-  const [provider, setProvider] = useState<'browser' | 'code' | 'closed'>()
+  const [provider, setProvider] = useState<'browser' | 'code' | 'closed'>('closed')
+  const [connected, setConnected] = useState<HarnessType>()
   const [deviceCode, setDeviceCode] = useState('')
   const [layout, setLayout] = useState(createDefaultWorkspaceLayout)
-  const auth = useHarnessStatus(harness)
-  const harnessIconUrl = useHarnessIconUrl(harness)
-  const pendingId = auth.data?.login?.state === 'pending' ? auth.data.login.id : undefined
-  // Both local harnesses open the browser automatically.
-  const providerPage = provider ?? (environment === 'local' && pendingId ? 'browser' : 'closed')
+  const { data: statuses } = useHarnessStatuses()
+  const pending = LOGIN_HARNESSES.find(id => statuses?.[id]?.login?.state === 'pending')
+  const activeHarness = connected ?? pending ?? harness
+  const harnessIconUrl = useHarnessIconUrl(activeHarness)
+  const screen = connected ? 'welcome' : pending ? 'login' : scenario
 
-  function restart(next: Record<string, string> = {}) {
-    const params = new URLSearchParams({ environment, harness, scenario, ...next })
-    window.location.assign(`?${params.toString()}`)
-  }
-  function update(action: () => void) {
-    action()
-    void client.invalidateQueries()
+  function restart(next: Record<string, string>) {
+    const params = new URLSearchParams({
+      environment,
+      harness: pending ?? harness,
+      scenario: screen,
+      ...next
+    })
+    window.location.assign(`?${params}${location.hash}`)
   }
 
   return (
@@ -85,46 +92,48 @@ function SetupPreview({ mocks, client, environment, harness, scenario }: SetupPr
         }
       }}
     >
-      <header className="flex shrink-0 flex-wrap items-center gap-3 border-b border-border p-3 text-sm">
-        <div className="flex flex-wrap gap-2" role="group" aria-label="Environment">
-          {(['local', 'cloud'] as const).map(value => (
-            <Button
-              key={value}
-              size="sm"
-              variant={environment === value ? 'default' : 'secondary'}
-              onClick={() =>
-                restart({
-                  environment: value,
-                  scenario: value === 'cloud' && scenario === 'install' ? 'login' : scenario
-                })
-              }
-            >
-              {value === 'local' ? 'Local' : 'Cloud'}
-            </Button>
-          ))}
+      <header className="flex shrink-0 flex-col gap-2 border-b border-border p-3 text-sm">
+        <div className="flex flex-wrap items-center gap-2">
+          <Tabs
+            value={environment}
+            onValueChange={value =>
+              restart({
+                environment: String(value),
+                scenario: value === 'cloud' && isInstallScenario(screen) ? 'login' : screen
+              })
+            }
+          >
+            <TabsList aria-label="Environment">
+              <TabsTrigger value="local">Local</TabsTrigger>
+              <TabsTrigger value="cloud">Cloud</TabsTrigger>
+            </TabsList>
+          </Tabs>
+          <Tabs value={activeHarness} onValueChange={value => restart({ harness: String(value) })}>
+            <TabsList aria-label="Agent">
+              {LOGIN_HARNESSES.map(value => (
+                <TabsTrigger key={value} value={value}>
+                  {harnessLabel(value)}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </Tabs>
         </div>
-        <div className="flex flex-wrap gap-2" role="group" aria-label="Agent">
-          {(['claude-code', 'codex'] as const).map(value => (
-            <Button
-              key={value}
-              size="sm"
-              variant={harness === value ? 'default' : 'secondary'}
-              onClick={() => restart({ harness: value })}
-            >
-              {harnessLabel(value)}
-            </Button>
-          ))}
-        </div>
-        <div className="flex flex-wrap gap-2" role="group" aria-label="Scenario">
+        <div className="flex flex-wrap gap-1" role="group" aria-label="Screen">
           {SETUP_SCENARIOS.map(value => (
             <Button
               key={value}
               size="sm"
-              variant={scenario === value ? 'default' : 'secondary'}
-              disabled={value === 'install' && environment === 'cloud'}
-              onClick={() => restart({ scenario: value })}
+              className="px-2"
+              aria-pressed={screen === value}
+              variant={screen === value ? 'default' : 'secondary'}
+              onClick={() =>
+                restart({
+                  scenario: value,
+                  environment: isInstallScenario(value) ? 'local' : environment
+                })
+              }
             >
-              {scenarioLabels[value]}
+              {screenLabels[value]}
             </Button>
           ))}
         </div>
@@ -143,29 +152,34 @@ function SetupPreview({ mocks, client, environment, harness, scenario }: SetupPr
         }}
       >
         <main className="flex min-h-0 flex-1 overflow-y-auto bg-muted">
-          {scenario === 'welcome' ? (
+          {screen === 'welcome' ? (
             <WorkspaceFallbackScreen showPanel>
               <WorkspaceWelcomeState name="My workspace" fallbackIconUrl={harnessIconUrl} />
             </WorkspaceFallbackScreen>
-          ) : scenario === 'loading' ? (
+          ) : screen === 'loading' ? (
             <WorkspaceFallbackScreen>
               <WorkspaceLoadingState />
             </WorkspaceFallbackScreen>
+          ) : screen === 'missing-folder' || screen === 'unavailable' ? (
+            <RecoveryPreview />
           ) : (
-            <SetupScreen />
+            <WorkspaceFallbackScreen showPanel>
+              <HarnessSetup
+                preselectedHarness={scenario === 'picker' ? undefined : harness}
+                onComplete={setConnected}
+                onSkip={() => restart({ scenario: 'welcome' })}
+              />
+            </WorkspaceFallbackScreen>
           )}
         </main>
       </WorkspaceLayoutContext>
-      <Dialog
-        open={providerPage !== 'closed'}
-        onOpenChange={open => !open && setProvider('closed')}
-      >
+      <Dialog open={provider !== 'closed'} onOpenChange={open => !open && setProvider('closed')}>
         <DialogContent>
           <DialogTitle>Mock sign-in page</DialogTitle>
           <DialogDescription>
             This simulates the agent’s browser sign-in. No credentials are needed.
           </DialogDescription>
-          {providerPage === 'code' ? (
+          {provider === 'code' ? (
             <>
               <p className="text-sm">
                 Copy this authorization code, close this dialog, and submit it in the login screen:
@@ -186,7 +200,8 @@ function SetupPreview({ mocks, client, environment, harness, scenario }: SetupPr
               <Button
                 disabled={environment === 'cloud' && deviceCode !== 'MOCK-1234'}
                 onClick={() => {
-                  update(mocks.complete)
+                  mocks.complete()
+                  void client.invalidateQueries()
                   setProvider('closed')
                 }}
               >
@@ -200,10 +215,15 @@ function SetupPreview({ mocks, client, environment, harness, scenario }: SetupPr
   )
 }
 
-function SetupScreen() {
+function RecoveryPreview() {
   const [path] = useLocation()
-  const { content, ready, showPanel } = useWorkspaceSetup()
-  if (ready) return null
+  const { content, showPanel, ready } = useWorkspaceReadiness()
+  if (ready)
+    return (
+      <WorkspaceFallbackScreen showPanel>
+        <WorkspaceWelcomeState name="My workspace" />
+      </WorkspaceFallbackScreen>
+    )
   return path === '/' ? (
     <div
       role="status"
@@ -218,9 +238,10 @@ function SetupScreen() {
 
 export async function mountSetupPreview(element: HTMLElement) {
   const params = new URLSearchParams(location.search)
-  const environment = params.get('environment') === 'cloud' ? 'cloud' : 'local'
   const harness = params.get('harness') === 'codex' ? 'codex' : 'claude-code'
-  const scenario = SETUP_SCENARIOS.find(value => value === params.get('scenario')) ?? 'welcome'
+  const scenario = SETUP_SCENARIOS.find(value => value === params.get('scenario')) ?? 'picker'
+  const environment =
+    params.get('environment') === 'cloud' && !isInstallScenario(scenario) ? 'cloud' : 'local'
   const mocks = createSetupMocks(environment, harness, scenario)
   // Scoped to this separate document. No fallback to the real fetch or socket.
   window.fetch = Object.assign(mocks.request, { preconnect: fetch.preconnect })

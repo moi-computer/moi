@@ -1,5 +1,4 @@
-import { isLoginHarness } from '@/lib/harness-types'
-import type { HarnessType } from '@/lib/types'
+import { isLoginHarness, type HarnessType } from '@/lib/harnesses'
 
 // Model and other runtime settings alone don't change the account.
 const credentialKeys = {

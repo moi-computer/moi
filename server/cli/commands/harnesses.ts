@@ -8,7 +8,7 @@ import * as p from '@clack/prompts'
 import { defineCommand } from 'citty'
 import { parse as parseShell } from 'shell-quote'
 
-import { BUILTIN_HARNESS_LABEL, HARNESS_ORDER, acpHarness } from '@/lib/harness-types'
+import { BUILTIN_HARNESS_LABEL, HARNESS_ORDER, acpHarness } from '@/lib/harnesses'
 
 import { isAgentCaller } from '../../agent-caller'
 import {

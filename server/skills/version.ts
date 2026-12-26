@@ -3,7 +3,8 @@
 // drives both the CLI status and the frontend's automatic update check.
 import { join } from 'node:path'
 
-import type { WorkspaceSkillStatus, HarnessType } from '@/lib/types'
+import type { HarnessType } from '@/lib/harnesses'
+import type { WorkspaceSkillStatus } from '@/lib/types'
 
 import { findWorkspaceForPath, liftToWorkspaceRoot, listWorkspaces } from '../workspaces/registry'
 import { bundledSkillDirectory } from './template'

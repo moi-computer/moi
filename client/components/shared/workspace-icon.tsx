@@ -9,77 +9,77 @@ import type { WorkspaceIcon as WorkspaceIconValue, WorkspaceLayout } from '@/lib
 type WorkspaceIconProps = {
   className?: string
   icon?: WorkspaceIconValue | { type: 'glyph'; value: 'dots'; background?: 'theme' }
-  // Image shown when the workspace has no icon of its own.
   fallbackIconUrl?: string
   workspaceTheme?: WorkspaceLayout['theme']
 }
 
-function renderIconContent(
-  icon: WorkspaceIconProps['icon'],
-  themed: boolean,
-  fallbackIconUrl?: string
-) {
-  switch (icon?.type) {
-    case 'emoji':
-      return (
-        <span
-          aria-hidden="true"
-          className={cn(
-            'flex size-full translate-y-[2cqi] items-center justify-center font-[Apple_Color_Emoji,Segoe_UI_Emoji,Noto_Color_Emoji,sans-serif] leading-none',
-            themed ? 'text-[60cqi]' : 'text-[85cqi]'
-          )}
-        >
-          {icon.value}
-        </span>
-      )
-    case 'upload':
-      return <img src={icon.value} alt="" className="size-full" />
-    case 'glyph': {
-      const Glyph = icon.value === 'dots' ? IconDots : resolveIdentityIcon(icon.value)
-      if (Glyph) {
-        return createElement(Glyph, {
-          'aria-hidden': true,
-          stroke: 1.75,
-          className: themed ? 'size-[70%]' : 'size-[95%] text-foreground'
-        })
-      }
-      // Fall through to the workspace’s fallback image.
-    }
-    default:
-      return fallbackIconUrl ? <img src={fallbackIconUrl} alt="" className="size-[95%]" /> : null
-  }
-}
-
-export function workspaceIconColors(
-  icon: WorkspaceIconProps['icon'],
-  theme: WorkspaceLayout['theme']
-) {
-  if (icon?.type !== 'upload' && icon?.background === 'theme') {
-    return resolveThemeColorOverrides(theme) ?? deriveThemeColors(DEFAULT_PRIMARY_COLOR)
-  }
-}
+const DEFAULT_ICON = { type: 'glyph', value: 'cube', background: 'theme' } as const
 
 export function WorkspaceIcon({
-  className,
   icon,
   fallbackIconUrl,
-  workspaceTheme
+  workspaceTheme,
+  className
 }: WorkspaceIconProps) {
-  const colors = workspaceIconColors(icon, workspaceTheme)
-  const themed = !!colors
+  const tile = cn('inline-flex shrink-0 items-center justify-center overflow-hidden', className)
+  if (icon?.type === 'upload' || (!icon && fallbackIconUrl)) {
+    return (
+      <span className={tile}>
+        <img
+          src={icon?.value ?? fallbackIconUrl}
+          alt=""
+          className={icon ? 'size-full' : 'size-[95%]'}
+        />
+      </span>
+    )
+  }
+
+  const { type, value, background } = icon ?? DEFAULT_ICON
+  const colors =
+    background === 'theme'
+      ? (resolveThemeColorOverrides(workspaceTheme) ?? deriveThemeColors(DEFAULT_PRIMARY_COLOR))
+      : undefined
+  const Glyph = type === 'glyph' && (value === 'dots' ? IconDots : resolveIdentityIcon(value))
+  const size = colors ? 17 : 23
+  const inset = (24 - size) / 2
 
   return (
     <span
       className={cn(
-        '@container inline-flex shrink-0 items-center justify-center overflow-hidden',
-        themed && 'shadow-[inset_0_0_1rem_rgba(255,255,255,0.3)]',
-        className
+        tile,
+        colors &&
+          'relative after:absolute after:inset-0 after:rounded-[inherit] after:shadow-[inset_0_0_1rem_rgba(255,255,255,0.3)]'
       )}
-      style={
-        colors ? { backgroundColor: colors.primary, color: colors.primaryForeground } : undefined
-      }
     >
-      {renderIconContent(icon, themed, fallbackIconUrl)}
+      <svg
+        aria-hidden="true"
+        className="size-full text-foreground"
+        width="48"
+        height="48"
+        viewBox="0 0 24 24"
+      >
+        {colors && <rect width="24" height="24" rx="5" fill={colors.primary} />}
+        {Glyph &&
+          createElement(Glyph, {
+            x: inset,
+            y: inset,
+            size,
+            stroke: 1.75,
+            color: colors?.primaryForeground
+          })}
+        {type === 'emoji' && (
+          <text
+            x="12"
+            y="12.5"
+            dominantBaseline="central"
+            textAnchor="middle"
+            fontSize={colors ? 15 : 20}
+            fontFamily="Apple Color Emoji, Segoe UI Emoji, Noto Color Emoji, sans-serif"
+          >
+            {value}
+          </text>
+        )}
+      </svg>
     </span>
   )
 }

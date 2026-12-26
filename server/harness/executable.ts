@@ -4,7 +4,8 @@ import { homedir } from 'node:os'
 import { delimiter, join, resolve } from 'node:path'
 
 import { harnessInstructionMessage } from '@/lib/harness-instructions'
-import type { BuiltinHarnessType, HarnessAvailability, HarnessInstallations } from '@/lib/types'
+import type { BuiltinHarnessType } from '@/lib/harnesses'
+import type { HarnessAvailability, HarnessInstallations } from '@/lib/types'
 
 import { cachedLoginShellPath, loginShellPath, mergeSearchPaths } from './shell-path'
 

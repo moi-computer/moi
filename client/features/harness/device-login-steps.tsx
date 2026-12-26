@@ -9,10 +9,9 @@ import { cn } from '@/client/lib/cn'
 type DeviceLoginStepsProps = {
   code: string
   url: string
-  className?: string
 }
 
-export function DeviceLoginSteps({ code, url, className }: DeviceLoginStepsProps) {
+export function DeviceLoginSteps({ code, url }: DeviceLoginStepsProps) {
   const [copied, setCopied] = useState(false)
 
   useEffect(() => {
@@ -29,7 +28,7 @@ export function DeviceLoginSteps({ code, url, className }: DeviceLoginStepsProps
   }
 
   return (
-    <LoginSteps className={className}>
+    <LoginSteps>
       <LoginStep number={1}>
         <p>Copy the one-time device code provided below</p>
         <div className="flex h-8 items-center gap-2 rounded-lg border border-input bg-accent pr-2 pl-3">

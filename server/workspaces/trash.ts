@@ -22,7 +22,7 @@ import {
 } from './registry'
 
 export async function stopWorkspaceActivity(ws: WorkspaceEntry) {
-  harnessFor(ws).stopWorkspace?.(ws.path)
+  if (ws.harness) harnessFor(ws).stopWorkspace?.(ws.path)
   await collabManager.stopWorkspace(ws.path)
 }
 

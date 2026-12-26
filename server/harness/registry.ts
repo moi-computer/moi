@@ -5,8 +5,16 @@
 //
 // Built-in harnesses are fixed. User-configured ACP harnesses (`acp:<id>`)
 // come from the harness list (./acp/harnesses.ts) and are built on first use.
-import { HARNESS_ORDER, acpHarnessId, acpHarness, isAcpHarness } from '@/lib/harness-types'
-import type { AcpHarnessType, BuiltinHarnessType, HarnessType, WorkspaceEntry } from '@/lib/types'
+import {
+  HARNESS_ORDER,
+  acpHarnessId,
+  acpHarness,
+  isAcpHarness,
+  type AcpHarnessType,
+  type BuiltinHarnessType,
+  type HarnessType
+} from '@/lib/harnesses'
+import type { WorkspaceEntry } from '@/lib/types'
 
 import { type AcpHarnessConfig, findAcpHarness, listAcpHarnesses } from './acp/harnesses'
 import { configuredAcpHarness, removedAcpHarness, retireAcpHarness } from './acp/harness'
@@ -52,16 +60,16 @@ function forgetRemoved(harness: AcpHarnessType): void {
   retiring.add(harness)
 }
 
-// An untyped registry entry is a Claude Code workspace (pre-typing legacy).
-export function harnessFor(ws: Pick<WorkspaceEntry, 'harness'> | HarnessType | undefined): Harness {
-  const harness = typeof ws === 'string' ? ws : ws?.harness
+export function harnessFor(ws: Pick<WorkspaceEntry, 'harness'> | HarnessType): Harness {
+  const harness = typeof ws === 'string' ? ws : ws.harness
   if (isAcpHarness(harness)) {
     const config = findAcpHarness(acpHarnessId(harness))
     if (config) return harnessForConfig(config)
     forgetRemoved(harness)
     return removedAcpHarness(harness)
   }
-  return harness && Object.hasOwn(builtins, harness) ? builtins[harness] : claudeCodeHarness
+  if (!harness || !Object.hasOwn(builtins, harness)) throw new Error('No agent configured')
+  return builtins[harness]
 }
 
 export function allHarnesses(): Harness[] {

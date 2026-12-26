@@ -5,6 +5,7 @@ import { viewIdFromTab } from '@/lib/workspace-tabs'
 import type { WorkspaceEntry } from '@/lib/types'
 import { getCollabReferencePath } from '../collab/config'
 import { getStoreReferencePath } from '../applets/store'
+import { workspaceHarnessAvailability } from '../workspaces/harness'
 import { harnessFor } from '../harness/registry'
 import type { SendMessageInput } from '../harness/types'
 import { getPinnedSession, saveSelectedSession, resolveRenamedSession } from './selected'
@@ -25,8 +26,10 @@ export async function sendWorkspaceMessage(
   try {
     const { getWorkspace } = await import('../workspaces/registry')
     const current = await getWorkspace(ws.id)
-    if (current && (current.harness ?? 'claude-code') !== (ws.harness ?? 'claude-code'))
+    if (current && current.harness !== ws.harness)
       throw new HarnessTransitionError('Agent changed. Start a new chat')
+    const availability = await workspaceHarnessAvailability(current ?? ws)
+    if (availability.status !== 'available') throw new HarnessTransitionError(availability.reason)
     const { prepareWorkspaceHarness } = await import('../workspaces/change-harness')
     await prepareWorkspaceHarness(ws)
     const { viewBuildId, ...message } = input

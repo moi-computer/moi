@@ -324,7 +324,7 @@ test('a ceremony that never lands fails at the deadline', async () => {
   await until(() => store.getLogin('claude-code')?.state === 'failed')
   expect(store.getLogin('claude-code')).toEqual({
     state: 'failed',
-    reason: 'Sign-in did not complete. Try again'
+    reason: 'Sign-in did not complete'
   })
 
   // A failed ceremony does not block a fresh start.

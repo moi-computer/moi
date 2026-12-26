@@ -9,6 +9,10 @@ import { WORKSPACE_RESOURCE_OPTIONS } from '@/client/api/query-options'
 import { workspaceKeys } from '@/client/api/workspace-keys'
 import { BROWSER_TAB_ID } from '@/client/lib/browser-tab-id'
 import { useWorkspaceEvent } from '@/client/runtime/use-client-events'
+import { useHarnessStatus, useRetryHarnessStatus } from '@/client/features/harness/api'
+import { useUiStore } from '@/client/store/ui'
+import type { HarnessType } from '@/lib/harnesses'
+import { workspaceApiBase, type RemoteWorkspaceTarget } from '@/lib/workspace-config'
 import type {
   WorkspaceEntry,
   WorkspaceHarness,
@@ -17,10 +21,8 @@ import type {
   WorkspaceLayoutPatch,
   WorkspaceSkillsStatus,
   WorkspaceSkillsUpdateFailure,
-  HarnessType
+  WorkspaceSuggestion
 } from '@/lib/types'
-
-export type { WorkspaceLayoutResponse } from '@/lib/types'
 
 // The workspace list and loader share one info query per API address.
 export function workspaceInfoOptions(apiBase: string) {
@@ -38,6 +40,81 @@ export function workspaceInfoOptions(apiBase: string) {
     staleTime: 60_000,
     retry: false
   }
+}
+
+export function upsertWorkspaceEntry(
+  entries: WorkspaceEntry[] | undefined,
+  entry: WorkspaceEntry
+): WorkspaceEntry[] {
+  const current = entries ?? []
+  const existing = current.findIndex(item => item.id === entry.id || item.path === entry.path)
+  if (existing === -1) return [entry, ...current]
+  return current.map((item, index) => (index === existing ? { ...item, ...entry } : item))
+}
+
+export function useImportWorkspace() {
+  const queryClient = useQueryClient()
+  return useMutation<WorkspaceEntry, Error, ImportWorkspaceInput>({
+    mutationFn: input =>
+      requestJson('/api/workspaces', jsonRequest('POST', input), 'Failed to add workspace'),
+    onSuccess: (entry, input) => {
+      // A remote reference holds no local project files to analyze.
+      if (!entry.remote) useUiStore.getState().markWorkspacePendingAnalysis(entry.id)
+      queryClient.setQueryData<WorkspaceEntry[]>(workspaceKeys.all, previous =>
+        upsertWorkspaceEntry(previous, entry)
+      )
+      queryClient.setQueryData<WorkspaceSuggestion[]>(workspaceKeys.suggestions, previous =>
+        (previous ?? []).filter(item => item.path !== input.path)
+      )
+    }
+  })
+}
+
+type ImportWorkspaceInput = {
+  path: string
+  harness?: HarnessType
+}
+
+type CreateWorkspaceInput = {
+  name?: string
+  harness?: HarnessType
+}
+
+export function useCreateWorkspace() {
+  const queryClient = useQueryClient()
+  return useMutation<WorkspaceEntry, Error, CreateWorkspaceInput>({
+    mutationFn: input =>
+      requestJson(
+        '/api/workspaces/create',
+        jsonRequest('POST', input),
+        'Failed to create workspace'
+      ),
+    onSuccess: entry => {
+      queryClient.setQueryData<WorkspaceEntry[]>(workspaceKeys.all, previous =>
+        upsertWorkspaceEntry(previous, entry)
+      )
+    }
+  })
+}
+
+export async function openRemoteWorkspace(client: QueryClient, remote: RemoteWorkspaceTarget) {
+  const owner = await client.fetchQuery({
+    ...workspaceInfoOptions(workspaceApiBase(remote.workspace_id, remote.user_id)),
+    staleTime: 0
+  })
+  if (owner.isRemote) throw new Error('The owner address points to another remote reference')
+  const entry = await requestJson<WorkspaceEntry>(
+    '/api/workspaces',
+    jsonRequest('POST', { remote }),
+    'Could not open shared workspace'
+  )
+  await client.cancelQueries({ queryKey: workspaceKeys.all, exact: true })
+  client.setQueryData<WorkspaceEntry[]>(
+    workspaceKeys.all,
+    entries => entries && upsertWorkspaceEntry(entries, entry)
+  )
+  void client.invalidateQueries({ queryKey: workspaceKeys.all, exact: true })
+  return entry
 }
 
 export function useWorkspaceLayout(workspaceId: string) {
@@ -97,6 +174,28 @@ export function useWorkspaceHarness(workspaceId: string) {
   })
 }
 
+export function useWorkspaceHarnessAvailability(workspaceId: string) {
+  const workspace = useWorkspaceHarness(workspaceId)
+  const { data } = workspace
+  const shared = useHarnessStatus(
+    data?.hasAuthOverrides || data?.isFolderMissing ? undefined : data?.harness
+  )
+  const retry = useRetryHarnessStatus()
+  const status = shared.isEnabled ? shared : workspace
+
+  return {
+    data,
+    availability: status.data?.availability,
+    isPending: workspace.isPending || status.isPending,
+    isFetching: workspace.isFetching || status.isFetching || retry.isPending,
+    isError: workspace.isError || status.isError || retry.isError,
+    refetch() {
+      if (shared.isEnabled && !workspace.isError) retry.mutate()
+      else void workspace.refetch()
+    }
+  }
+}
+
 export function useWorkspaceSkills(workspaceId: string) {
   return useQuery<WorkspaceSkillsStatus>({
     queryKey: workspaceKeys.skills(workspaceId),
@@ -105,7 +204,7 @@ export function useWorkspaceSkills(workspaceId: string) {
   })
 }
 
-export type WorkspaceSkillUpdateError = Error & {
+type WorkspaceSkillUpdateError = Error & {
   status?: WorkspaceSkillsStatus
 }
 
@@ -175,16 +274,28 @@ export function useSaveLayout(workspaceId: string) {
   })
 }
 
-export function useChangeWorkspaceHarness(workspaceId: string) {
+export function useChangeWorkspaceHarness(
+  workspaceId: string,
+  expected?: Pick<WorkspaceEntry, 'harness'>
+) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (harness: HarnessType) =>
       requestJson<WorkspaceEntry>(
         `/api/workspaces/${workspaceId}/harness`,
-        jsonRequest('PATCH', { harness })
+        jsonRequest('PATCH', { harness, expected })
       ),
+    onError: () => {
+      // The server may have just rejected a login that still looks ready here.
+      if (expected) return queryClient.invalidateQueries({ queryKey: ['harness-status'] })
+    },
     onSuccess: entry => {
-      void receiveWorkspaceHarness(queryClient, workspaceId, entry.harness ?? 'claude-code')
+      if (!entry.harness) return
+      const key = workspaceKeys.harness(workspaceId)
+      const current = queryClient.getQueryData<WorkspaceHarness>(key)
+      if (current?.harness === entry.harness && current.hasAuthOverrides)
+        return queryClient.invalidateQueries({ queryKey: key })
+      return receiveWorkspaceHarness(queryClient, workspaceId, entry.harness)
     }
   })
 }

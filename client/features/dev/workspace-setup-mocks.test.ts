@@ -57,6 +57,30 @@ for (const environment of ['local', 'cloud'] as const) {
   }
 }
 
+test('the mock picker starts login for the selected agent and only offers ACP locally', async () => {
+  const mocks = createSetupMocks('local', 'claude-code', 'picker')
+  const starting = mocks.request('/api/harnesses/codex/auth/login', { method: 'POST' })
+  await timers.advance(500)
+  await starting
+  const statuses = await (await mocks.request('/api/harnesses/status')).json()
+  expect(statuses.codex.login.state).toBe('pending')
+  expect(statuses['claude-code'].login).toBeUndefined()
+  expect(statuses['acp:gemini'].availability.status).toBe('available')
+  const cloud = createSetupMocks('cloud', 'codex', 'picker')
+  expect(await (await cloud.request('/api/harnesses/status')).json()).not.toHaveProperty(
+    'acp:gemini'
+  )
+})
+
+test('the install failure preview succeeds on retry', async () => {
+  const mocks = createSetupMocks('local', 'codex', 'install-error')
+  for (const ok of [false, true]) {
+    const install = mocks.request('/api/harnesses/codex/auth/install', { method: 'POST' })
+    await timers.advance(2000)
+    expect((await install).ok).toBe(ok)
+  }
+})
+
 test('unexpected requests and real workspace IDs cannot fall through to a server', async () => {
   const mocks = createSetupMocks('local', 'codex', 'welcome')
   for (const path of [

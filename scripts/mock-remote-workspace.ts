@@ -472,8 +472,8 @@ export function createMockRemoteProxy(
             res.end(await access.text())
             return
           }
-          if (input.harness !== undefined && !['claude-code', 'codex'].includes(input.harness)) {
-            res.writeHead(400).end('Unknown workspace type')
+          if (Object.keys(input).length !== 1) {
+            res.writeHead(400).end('Remote registration expects only remote')
             return
           }
           const folder = join(referencePath, auth.testId)
@@ -491,7 +491,7 @@ export function createMockRemoteProxy(
               origin: url.origin,
               'content-type': 'application/json'
             },
-            body: JSON.stringify({ path: folder, harness: input.harness }),
+            body: JSON.stringify({ path: folder }),
             redirect: 'manual'
           })
           let reply = await registration.text()

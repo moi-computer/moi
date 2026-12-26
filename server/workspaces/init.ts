@@ -7,7 +7,7 @@ import { loadWorkspaceFileConfig } from './layout'
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 
-import type { HarnessType } from '@/lib/types'
+import type { HarnessType } from '@/lib/harnesses'
 
 import { harnessFor } from '../harness/registry'
 import { createDependencyInstallLogPath, scaffoldMoiDir } from './scaffold'
@@ -15,10 +15,10 @@ import { installWorkspaceSkills } from '../skills/workspace'
 
 // Where each backend loads skills from — the harness owns the answer
 // (Claude Code: `.claude/skills/`; OpenClaw: `<workspace>/skills/`; Codex:
-// `.agents/skills/` per the Agent Skills standard). An untyped entry is
-// Claude Code.
+// `.agents/skills/` per the Agent Skills standard). Unassigned workspaces use the shared skill.
 export function skillsDirFor(workspaceRoot: string, harness?: HarnessType): string {
-  return harnessFor(harness).skillsDir?.(workspaceRoot) ?? join(workspaceRoot, '.claude', 'skills')
+  const dir = harness && harnessFor(harness).skillsDir?.(workspaceRoot)
+  return dir ?? join(workspaceRoot, '.agents', 'skills')
 }
 
 export type ProvisionResult = {

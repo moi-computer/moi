@@ -1,9 +1,10 @@
 import { pathHarnessAvailability } from './executable'
 // Login is global per harness. Workspace readiness is checked independently
 // using each workspace’s environment.
-import { isAcpHarness } from '@/lib/harness-types'
-import type { HarnessLoginState, HarnessAvailability, HarnessLogin, HarnessType } from '@/lib/types'
+import { isAcpHarness, type HarnessType } from '@/lib/harnesses'
+import type { HarnessLoginState, HarnessAvailability, HarnessLogin } from '@/lib/types'
 
+import { getAppSettings, setDefaultHarness } from '../app-settings'
 import { publishEvent } from '../events'
 import { harnessFor } from './registry'
 import type { HarnessWorkspace, HarnessLoginAttempt } from './types'
@@ -16,12 +17,13 @@ type HarnessTarget = HarnessType | HarnessWorkspace
 function entryKey(context: HarnessTarget): string {
   return typeof context === 'string'
     ? `default:${context}`
-    : `workspace:${context.id}\0${context.harness ?? 'claude-code'}`
+    : `workspace:${context.id}\0${context.harness ?? ''}`
 }
 
 export type HarnessStoreOptions = {
   probe: (ws: HarnessTarget) => Promise<HarnessAvailability>
   startLogin: (harness: HarnessType) => Promise<HarnessLoginAttempt>
+  onLogin?: (harness: HarnessType) => void
   publish: () => void
   availabilityTtlMs?: number
   loginPollMs?: number
@@ -46,8 +48,12 @@ type HarnessEntry = {
   login?: LoginCeremony
 }
 
+function probeLabel(ws: HarnessTarget) {
+  return typeof ws === 'string' ? ws : (ws.harness ?? ws.id)
+}
+
 function failedProbeAvailability(ws: HarnessTarget, err: unknown): HarnessAvailability {
-  console.error(`[harness-auth] availability probe failed for ${harnessFor(ws).id}`, err)
+  console.error(`[harness-auth] availability probe failed for ${probeLabel(ws)}`, err)
   return { status: 'unavailable', reason: 'Could not check agent availability' }
 }
 
@@ -114,7 +120,7 @@ export function createHarnessStore(options: HarnessStoreOptions) {
       const value = await probe(ws)
       if (!sameAvailability(value, previous)) options.publish()
     } catch (err) {
-      console.error(`[harness-auth] background probe failed for ${harnessFor(ws).id}`, err)
+      console.error(`[harness-auth] background probe failed for ${probeLabel(ws)}`, err)
     }
   }
 
@@ -181,6 +187,7 @@ export function createHarnessStore(options: HarnessStoreOptions) {
       }
       if (value.status === 'available' && (!login.attempt?.completed || login.completed)) {
         entry.login = undefined
+        options.onLogin?.(harness)
         options.publish()
         return
       }
@@ -188,7 +195,7 @@ export function createHarnessStore(options: HarnessStoreOptions) {
         // Keep the failed state so the connection panel can show it; the next
         // startLogin replaces it.
         stopLogin(login)
-        login.state = { state: 'failed', reason: 'Sign-in did not complete. Try again' }
+        login.state = { state: 'failed', reason: 'Sign-in did not complete' }
         options.publish()
         return
       }
@@ -235,7 +242,7 @@ export function createHarnessStore(options: HarnessStoreOptions) {
         () => {
           if (entry.login !== login) return
           stopLogin(login)
-          login.state = { state: 'failed', reason: 'Sign-in failed or expired. Try again' }
+          login.state = { state: 'failed', reason: 'Sign-in failed or expired' }
           void refresh(harness)
         }
       )
@@ -357,6 +364,9 @@ export const harnessStore = createHarnessStore({
     const start = harnessFor(harness).startLogin
     if (!start) throw new Error('This agent requires terminal sign-in')
     return start()
+  },
+  onLogin: harness => {
+    if (!getAppSettings().defaultHarness) setDefaultHarness(harness)
   },
   publish: () => publishEvent({ type: 'harness:changed' })
 })

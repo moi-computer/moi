@@ -1,4 +1,4 @@
-import { DEFAULT_VIEWPORT, expect, takeSnapshot } from '@uiverify/bun'
+import { DEFAULT_VIEWPORT, expect, type Page, takeSnapshot } from '@uiverify/bun'
 
 import type { IdentityHostApi } from '@/client/features/identity/host-api'
 import type { Identity } from '@/client/features/identity/types'
@@ -14,6 +14,11 @@ import { API, HARNESSES, suite, WORKSPACE } from './fixtures'
 
 const { describe, test } = suite(import.meta.path)
 const WORKSPACE_PAGE = `/#/workspace/${WORKSPACE}`
+
+const harnessesWithAcp = {
+  ...HARNESSES,
+  'acp:demo': { name: 'My agent', availability: { status: 'available' } }
+}
 
 const cloudMachineFixture = {
   api: {
@@ -156,7 +161,96 @@ test('floating chat keeps its open and closed state after reload', async page =>
   await expect(page.getByRole('button', { name: 'Close chat', exact: true })).toHaveCount(0)
 })
 
-test('new widget stages a removable instruction in the composer', async page => {
+test(
+  'a non-empty workspace offers installation for its missing agent on open',
+  async page => {
+    await page.goto(WORKSPACE_PAGE)
+    const setup = page.getByRole('region', { name: 'Workspace setup' })
+    await expect(setup.getByRole('button', { name: 'Install Claude' })).toBeVisible()
+    await takeSnapshot('install selected agent')
+    await setup.getByRole('button', { name: 'Skip for now' }).click()
+    await expect(setup).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Add agent' })).toBeVisible()
+  },
+  {
+    api: {
+      [`/api/workspaces/${WORKSPACE}/views`]: {
+        views: [{ id: 'counter', status: 'compiled', title: 'Counter' }]
+      },
+      '/api/harnesses/status': {
+        ...HARNESSES,
+        'claude-code': {
+          availability: { status: 'unavailable', code: 'not-installed', reason: 'Missing' }
+        }
+      }
+    }
+  }
+)
+
+test(
+  'a draft sketch stays editable when chat requires an agent',
+  async page => {
+    await page.addInitScript(() => {
+      sessionStorage.setItem(
+        'moi:workspace-session',
+        JSON.stringify({
+          state: { workspaces: { northwind: { activeTab: 'views/draft' } } },
+          version: 0
+        })
+      )
+    })
+    await page.goto(WORKSPACE_PAGE)
+    const setup = page.getByRole('region', { name: 'Workspace setup' })
+    await setup.getByRole('button', { name: 'Skip for now' }).click()
+    await page.getByLabel('Drawing area').click()
+    await page.getByRole('button', { name: 'Complete', exact: true }).click()
+    await setup.getByRole('button', { name: 'Skip for now' }).click()
+    const undo = page.getByRole('button', { name: 'Undo', exact: true })
+    await undo.click()
+    await expect(undo).toBeDisabled()
+  },
+  {
+    api: {
+      [`/api/workspaces/${WORKSPACE}/state`]: {
+        ...(API[`/api/workspaces/${WORKSPACE}/state`] as WorkspaceState),
+        openTabs: ['views/draft'],
+        pendingViews: { draft: { status: 'draft', requirements: '' } }
+      },
+      '/api/harnesses/status': {
+        ...HARNESSES,
+        'claude-code': {
+          availability: { status: 'login-required', reason: 'Signed out' },
+          login: { state: 'pending', id: 'login', url: 'https://example.invalid/login' }
+        }
+      }
+    }
+  }
+)
+
+test('new widget stages a removable instruction and the draft survives login expiry', async page => {
+  const expire = Promise.withResolvers<void>()
+  const reconnect = Promise.withResolvers<void>()
+  for (const [event, signal] of Object.entries({ expire, reconnect })) {
+    page.route('**/test/' + event, async route => {
+      await signal.promise
+      route.fulfill({ body: '' })
+    })
+  }
+  await page.addInitScript(() => {
+    for (const event of ['expire', 'reconnect']) {
+      void fetch('/test/' + event).then(() => window.dispatchEvent(new Event('visibilitychange')))
+    }
+  })
+  let signedIn = true
+  page.route('**/api/harnesses/status', route => {
+    if (signedIn) return route.fallback()
+    return route.fulfill({
+      json: {
+        ...HARNESSES,
+        'claude-code': { availability: { status: 'login-required', reason: 'Expired' } }
+      }
+    })
+  })
   const statePath = `/api/workspaces/${WORKSPACE}/state`
   const state = API[statePath] as WorkspaceState
   await page.route('**/sessions/*/selection', route =>
@@ -180,6 +274,15 @@ test('new widget stages a removable instruction in the composer', async page => 
   await create.click()
   await expect(chip).toHaveCount(1)
   await expect(composer).toHaveValue('A weekly reading list')
+
+  signedIn = false
+  expire.resolve()
+  await expect(page.getByRole('button', { name: 'Add agent' })).toBeVisible()
+  await expect(composer).toHaveCount(0)
+  signedIn = true
+  reconnect.resolve()
+  await expect(composer).toHaveValue('A weekly reading list')
+  await expect(chip).toBeVisible()
 })
 
 test(
@@ -286,7 +389,7 @@ describe('Workspace', () => {
     })
     await page.goto('/#/')
     await requested.promise
-    await expect(page.getByRole('status', { name: 'Loading onboarding' })).toHaveCount(0)
+    await expect(page.getByRole('status', { name: 'Loading setup' })).toHaveCount(0)
     await takeSnapshot('waiting for settings')
     settings.resolve()
     await expect(page.getByText('acme-store').first()).toBeVisible()
@@ -681,8 +784,28 @@ describe('Workspace', () => {
     async page => {
       await page.goto('/#/')
       await expect(page.getByRole('heading', { name: 'Choose your agent' })).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Skip for now' })).toBeVisible()
+      await expect(page.getByRole('button', { name: /My agent/ })).toBeVisible()
+      await takeSnapshot('agent picker')
+      await page.getByRole('button', { name: /Claude/ }).click()
+      await expect(page.getByRole('heading', { name: 'Choose a starting point' })).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Skip for now' })).toBeVisible()
+      await takeSnapshot('ideas step')
+      await page.route('**/api/onboarding/discover', route =>
+        route.fulfill({ json: { status: 'failed', error: 'Discovery failed' } })
+      )
+      await page.getByRole('button', { name: 'Find ideas' }).click()
+      await expect(page.getByText('We couldn’t find ideas this time')).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible()
+      await takeSnapshot('idea discovery failed')
     },
-    { api: { '/api/settings': { showOnboarding: true, autoUpdateSkills: false } } }
+    {
+      viewports: { desktop: { width: 943, height: 708 }, mobile: { width: 390, height: 844 } },
+      api: {
+        '/api/settings': { showOnboarding: true, autoUpdateSkills: false },
+        '/api/harnesses/status': harnessesWithAcp
+      }
+    }
   )
 
   test(
@@ -716,6 +839,56 @@ describe('Workspace', () => {
         [`/api/workspaces/${WORKSPACE}`]: {
           ...(API[`/api/workspaces/${WORKSPACE}`] as WorkspaceLayoutResponse),
           icon: { type: 'glyph', value: 'book', background: 'theme' }
+        }
+      }
+    }
+  )
+
+  test('workspace credentials can be retried independently of a ready shared account', async page => {
+    const path = `/api/workspaces/${WORKSPACE}/harness`
+    let ready = false
+    let writes = 0
+    await page.route(`**${path}*`, route => {
+      if (route.request().method() === 'PATCH') writes++
+      return route.fulfill({
+        json: {
+          harness: 'claude-code',
+          hasAuthOverrides: true,
+          availability: ready
+            ? { status: 'available' }
+            : { status: 'login-required', reason: 'Signed out' },
+          models: []
+        }
+      })
+    })
+    await page.goto(WORKSPACE_PAGE)
+    const setup = page.getByRole('region', { name: 'Workspace setup' })
+    await expect(setup.getByText('Environment in workspace settings')).toBeVisible()
+    await expect(setup.getByRole('button', { name: 'Skip for now' })).toBeVisible()
+    await takeSnapshot('workspace credentials')
+    ready = true
+    await setup.getByRole('button', { name: 'Try again' }).click()
+    await expect(setup).toHaveCount(0)
+    await expect(page.getByPlaceholder('Do anything').first()).toBeVisible()
+    expect(writes).toBe(0)
+  })
+
+  test(
+    'demo agent can be retried without signing in',
+    async page => {
+      await page.goto(WORKSPACE_PAGE)
+      await expect(
+        page.getByRole('heading', { name: 'The demo agent is unavailable' })
+      ).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Log in' })).toHaveCount(0)
+    },
+    {
+      api: {
+        '/api/startup': { config: { environment: 'cloud', demo: true } },
+        '/api/harnesses/status': {
+          ...HARNESSES,
+          'claude-code': { availability: { status: 'login-required', reason: 'Sign in' } }
         }
       }
     }
@@ -826,62 +999,48 @@ describe('Workspace', () => {
     await page.getByRole('button', { name: 'New', exact: true }).click()
     await expect(page.getByRole('dialog')).toBeVisible()
     await takeSnapshot()
-    await page.getByRole('textbox', { name: 'Workspace name' }).fill('Project notes')
-    await page.getByRole('button', { name: 'Continue', exact: true }).click()
-    await expect(page.getByRole('button', { name: /Claude/ })).toHaveAttribute(
-      'aria-pressed',
-      'true'
-    )
-    await takeSnapshot('workspace agent')
+    const name = page.getByRole('textbox', { name: 'Workspace name' })
+    const close = page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true })
+    const response = Promise.withResolvers<void>()
+    await name.fill('Project notes')
+    await page.route('**/api/workspaces/create', async route => {
+      expect(route.request().method()).toBe('POST')
+      await response.promise
+      return route.fulfill({ status: 400, body: 'Could not create workspace' })
+    })
+    // Keep the center of the backdrop outside the dialog for both clicks.
+    await page.addStyleTag({ content: '[data-slot="dialog-overlay"] { width: 10% }' })
+    const backdrop = page.locator('[data-slot="dialog-overlay"]')
+    try {
+      await page.getByRole('button', { name: 'Create workspace', exact: true }).click()
+      await expect(name).toBeDisabled()
+      await expect(close).toHaveCount(0)
+      await backdrop.click()
+    } finally {
+      response.resolve()
+    }
+    await expect(page.getByText('Could not create workspace')).toBeVisible()
+    await expect(close).toBeVisible()
+    await backdrop.click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
   })
 
   test(
-    'new workspace lists ACP agents',
+    'import opens the workspace without an agent picker',
     async page => {
-      await page.goto('/#/')
-      await page.getByRole('button', { name: 'New', exact: true }).click()
-      await page.getByRole('textbox', { name: 'Workspace name' }).fill('Project notes')
-      await page.getByRole('button', { name: 'Continue', exact: true }).click()
-      const cline = page.getByRole('button', { name: /Cline.*ACP agent/ })
-      await expect(cline).toBeVisible()
-      await takeSnapshot('workspace agent with ACP agents')
-      await cline.click()
-      await page.getByRole('button', { name: 'Back', exact: true }).click()
-      await page.getByRole('button', { name: 'Continue', exact: true }).click()
-      await expect(cline).toHaveAttribute('aria-pressed', 'true')
-    },
-    {
-      viewports: { '': DEFAULT_VIEWPORT, narrow: { width: 390, height: 844 } },
-      api: {
-        '/api/harnesses/status': {
-          ...HARNESSES,
-          'acp:cline': { availability: { status: 'available' }, name: 'Cline' },
-          'acp:amp-acp': { availability: { status: 'available' }, name: 'Amp' },
-          // Wraps to two lines on narrow cards.
-          'acp:opencode': {
-            availability: { status: 'available' },
-            name: 'OpenCode (legacy ID)'
-          }
-        }
-      }
-    }
-  )
-
-  test(
-    'import preselects a detected connected agent',
-    async page => {
+      await page.route('**/api/workspaces', route => {
+        if (route.request().method() !== 'POST') return route.fallback()
+        return route.fulfill({ json: { id: WORKSPACE, path: '/projects/notes', addedAt: '' } })
+      })
       await page.goto('/#/')
       const suggestions = page.getByRole('button', { name: 'Suggestions', exact: true })
       await expect(suggestions).toHaveAttribute('aria-expanded', 'false')
       await suggestions.click()
       await expect(page.getByLabel('ChatGPT', { exact: true }).locator('img')).toBeVisible()
       await page.getByRole('button', { name: 'Add', exact: true }).click()
-      const dialog = page.getByRole('dialog', { name: 'Import notes' })
-      await expect(dialog.getByRole('button', { name: /ChatGPT/ })).toHaveAttribute(
-        'aria-pressed',
-        'true'
-      )
-      await takeSnapshot('import agent')
+      await expect(
+        page.getByRole('button', { name: WORKSPACE + ' menu', exact: true })
+      ).toBeVisible()
     },
     { api: { '/api/workspaces/suggestions': [{ path: '/projects/notes', harnesses: ['codex'] }] } }
   )
@@ -1445,7 +1604,7 @@ test(
     await page.route('**/api/workspaces', route => {
       if (route.request().method() !== 'POST') return route.fallback()
       registrations++
-      return route.fulfill({ json: { id: REFERENCE_ID, path: '/visitor', addedAt: '' } })
+      return route.fulfill({ json: remoteAnswers['/api/workspaces'][0] })
     })
     await page.goto('/#/workspace/alice:owner-board')
     await expect(
@@ -1463,73 +1622,199 @@ test(
   remoteOptions
 )
 
+async function mockUnassignedWorkspace(page: Page, agent: string) {
+  let harness: string | undefined
+  await page.route(`**${referenceBase}`, route =>
+    route.fulfill({ json: { ...remoteAnswers[referenceBase], harness } })
+  )
+  await page.route(`**${referenceBase}/harness`, route => {
+    if (route.request().method() === 'PATCH') {
+      harness = agent
+      return route.fulfill({ json: { id: REFERENCE_ID, harness } })
+    }
+    const availability = harness
+      ? { status: 'available' }
+      : { status: 'login-required', reason: 'Choose agent' }
+    return route.fulfill({ json: { harness, availability, models: [] } })
+  })
+}
+
 test(
-  'opening a synced reference by local ID asks for an agent only until one is saved',
+  'an empty workspace waits for the saved default before showing Add agent',
   async page => {
-    let chosen: string | undefined
-    await page.route(`**${referenceBase}`, route =>
-      route.fulfill({ json: { ...remoteAnswers[referenceBase], harness: chosen } })
-    )
-    await page.route(`**${referenceBase}/harness`, route => {
-      if (route.request().method() !== 'PATCH') return route.fallback()
-      chosen = 'claude-code'
-      return route.fulfill({ json: { id: REFERENCE_ID, harness: chosen } })
+    await mockUnassignedWorkspace(page, 'acp:demo')
+    const release = Promise.withResolvers<void>()
+    let checking = false
+    await page.route('**/api/harnesses/status', async route => {
+      checking = true
+      await release.promise
+      return route.fulfill({ json: harnessesWithAcp })
     })
-    await page.goto(remotePage)
-    const picker = page.getByRole('dialog', { name: 'Add shared workspace' })
-    await picker.getByRole('button', { name: /Claude/ }).click()
-    await picker.getByRole('button', { name: 'Add workspace', exact: true }).click()
-    const menu = page.getByRole('button', { name: 'Shared board menu', exact: true })
-    await expect(menu).toBeVisible()
-    await page.route('**/api/workspaces', route =>
-      route.request().method() === 'POST'
-        ? route.fulfill({ json: { id: REFERENCE_ID } })
-        : route.fallback()
-    )
-    await page.goto('/#/workspace/alice:owner-board')
-    await expect(menu).toBeVisible()
-    await expect(picker).toHaveCount(0)
+    const addAgent = page.getByRole('button', { name: 'Add agent' })
+    try {
+      await page.goto(remotePage)
+      await page.waitUntil('agent status requested', () => checking)
+      await expect(page.getByRole('main').getByRole('status', { name: 'Loading' })).toBeVisible()
+      await expect(addAgent).toHaveCount(0)
+    } finally {
+      release.resolve()
+    }
+    await addAgent.click()
+    await expect(page.getByPlaceholder('Do anything').first()).toBeVisible()
+    await expect(page.getByRole('region', { name: 'Workspace setup' })).toHaveCount(0)
   },
-  remoteOptions
+  {
+    ...remoteOptions,
+    api: {
+      ...remoteAnswers,
+      '/api/settings': { showOnboarding: false, defaultHarness: 'acp:demo' }
+    }
+  }
 )
 
 test(
-  'remote workspace opens before asking for the chosen agent login',
+  'a signed-out default opens login on workspace entry and can be skipped',
   async page => {
-    let chosen: string | undefined
-    await page.route(`**${referenceBase}`, route =>
-      route.fulfill({ json: { ...remoteAnswers[referenceBase], harness: chosen } })
-    )
-    await page.route(`**${referenceBase}/harness`, route => {
-      if (route.request().method() !== 'PATCH') return route.fallback()
-      chosen = 'codex'
-      return route.fulfill({ json: { id: REFERENCE_ID, harness: chosen } })
+    await mockUnassignedWorkspace(page, 'codex')
+    const login = { id: 'login', url: 'https://example.invalid/login', userCode: 'TEST-123' }
+    let started = false
+    await page.route('**/api/harnesses/codex/auth/login', route => {
+      started = true
+      return route.fulfill({ json: login })
     })
+    await page.route('**/api/harnesses/status', route =>
+      route.fulfill({
+        json: {
+          ...HARNESSES,
+          codex: {
+            availability: { status: 'login-required', reason: 'Signed out' },
+            login: started ? { ...login, state: 'pending' } : undefined
+          }
+        }
+      })
+    )
+    await page.goto(remotePage)
+    const setup = page.getByRole('region', { name: 'Workspace setup' })
+    await expect(setup.getByRole('link', { name: 'Open ChatGPT' })).toBeVisible()
+    await setup.getByRole('button', { name: 'Skip for now' }).click()
+    await expect(setup).toHaveCount(0)
+    await page.getByRole('button', { name: 'Add agent' }).click()
+    await expect(setup.getByRole('link', { name: 'Open ChatGPT' })).toBeVisible()
+  },
+  {
+    ...remoteOptions,
+    api: {
+      ...remoteAnswers,
+      '/api/settings': { showOnboarding: false, defaultHarness: 'codex' },
+      [`${ownerBase}/views`]: { views: [{ id: 'counter', status: 'compiled', title: 'Counter' }] }
+    }
+  }
+)
+
+test(
+  'an empty synced workspace offers agent setup on open and can connect after skipping',
+  async page => {
+    await mockUnassignedWorkspace(page, 'claude-code')
+    await page.goto(remotePage)
+    const setup = page.getByRole('region', { name: 'Workspace setup' })
+    await expect(setup.getByRole('heading', { name: 'Choose your agent' })).toBeVisible()
+    await expect(setup.getByRole('button', { name: /My agent/ })).toHaveCount(0)
+    await expect(setup.getByRole('button', { name: 'Close' })).toHaveCount(0)
+    await takeSnapshot('choose agent from workspace')
+    await setup.getByRole('button', { name: 'Skip for now' }).click()
+    await expect(setup).toHaveCount(0)
+    const addAgent = page.getByRole('button', { name: 'Add agent' })
+    await expect(addAgent).toBeVisible()
+    const menu = page.getByRole('button', { name: 'Shared board menu', exact: true })
+    await expect(
+      page.locator(`aside a[href="/workspace/${REFERENCE_ID}"] svg.tabler-icon-cube`)
+    ).toBeVisible()
+    await expect(menu.locator('svg.tabler-icon-cube')).toBeVisible()
+    await expect(page.locator('link[rel="icon"][href*="tabler-icon-cube"]')).toBeAttached()
+    await takeSnapshot('shared workspace without chat')
+    await page.getByRole('button', { name: 'New widget', exact: true }).click()
+    await expect(setup.getByRole('heading', { name: 'Choose your agent' })).toBeVisible()
+    await setup.getByRole('button', { name: 'Skip for now' }).click()
+    await addAgent.click()
+    await expect(setup.getByRole('heading', { name: 'Choose your agent' })).toBeVisible()
+    await page.getByRole('button', { name: /Claude.*Anthropic/ }).click()
+    await expect(page.getByPlaceholder('Do anything').first()).toBeVisible()
+    await expect(menu.locator('img')).toBeVisible()
+    await expect(page.locator('link[rel="icon"][href*="claude"]')).toBeAttached()
+    await expect(page.getByRole('button', { name: 'Remove New widget', exact: true })).toHaveCount(
+      0
+    )
+  },
+  { ...remoteOptions, api: { ...remoteAnswers, '/api/harnesses/status': harnessesWithAcp } }
+)
+
+test(
+  'remote workspace offers dismissible setup before creating a view',
+  async page => {
+    let starts = 0
+    let signedIn = false
+    const login = { id: 'mock', url: 'https://example.invalid/login', userCode: 'MOCK-1234' }
+    await page.route('**/api/harnesses/codex/auth/login', route => {
+      starts++
+      return route.fulfill({ json: login })
+    })
+    await page.route('**/api/harnesses/status', route =>
+      route.fulfill({
+        json: {
+          ...HARNESSES,
+          codex: signedIn
+            ? HARNESSES.codex
+            : {
+                availability: { status: 'login-required', reason: 'Log in to ChatGPT' },
+                login: starts ? { state: 'pending', ...login } : undefined
+              }
+        }
+      })
+    )
+    await page.route(`**${referenceBase}`, route =>
+      route.fulfill({ json: { ...remoteAnswers[referenceBase], harness: 'codex' } })
+    )
     await page.route('**/api/workspaces', route => {
       if (route.request().method() !== 'POST') return route.fallback()
-      return route.fulfill({ json: { id: REFERENCE_ID, path: '/visitor', addedAt: '' } })
+      return route.fulfill({ json: remoteAnswers['/api/workspaces'][0] })
     })
     await page.goto('/#/workspace/alice:owner-board')
-    const picker = page.getByRole('dialog', { name: 'Add shared workspace' })
-    await picker.getByRole('button', { name: /ChatGPT/ }).click()
-    await takeSnapshot('choose an agent on first open')
-    await picker.getByRole('button', { name: 'Add workspace', exact: true }).click()
-    await expect(page.getByRole('heading', { name: 'Set up ChatGPT' })).toBeVisible()
-    await takeSnapshot('sign in after opening a remote workspace')
+    const setup = page.getByRole('region', { name: 'Workspace setup' })
+    await expect(setup.getByRole('link', { name: 'Open ChatGPT' })).toBeVisible()
+    await setup.getByRole('button', { name: 'Skip for now' }).click()
+    await expect(page.getByRole('button', { name: 'Add agent' })).toBeVisible()
+    await takeSnapshot('add agent in the workspace header')
+    await page.getByRole('button', { name: 'Create tab' }).click()
+    await page.getByRole('menuitem', { name: 'New view' }).click()
+    await expect(setup.getByRole('link', { name: 'Open ChatGPT' })).toBeVisible()
+    await expect(setup.getByRole('heading', { name: 'Choose your agent' })).toHaveCount(0)
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(page.getByRole('link', { name: 'Home', exact: true })).toBeVisible()
+    expect(starts).toBe(1)
+    await takeSnapshot('sign in from workspace')
+    await setup.getByRole('button', { name: 'Skip for now' }).click()
+    await expect(setup).toHaveCount(0)
+    const addAgent = page.getByRole('button', { name: 'Add agent' })
+    await addAgent.click()
+    await expect(setup.getByRole('link', { name: 'Open ChatGPT' })).toBeVisible()
+    expect(starts).toBe(1)
+    signedIn = true
+    await expect(setup).toHaveCount(0)
+    await expect(addAgent).toHaveCount(0)
   },
   {
     ...remoteOptions,
     viewports: { '': DEFAULT_VIEWPORT, narrow: { width: 390, height: 844 } },
     api: {
       ...remoteAnswers,
+      '/api/settings': { showOnboarding: false, defaultHarness: 'claude-code' },
+      [`${ownerBase}/views`]: {
+        views: [{ id: 'counter', status: 'compiled', title: 'Counter' }]
+      },
       [`${referenceBase}/harness`]: {
         harness: 'codex',
         availability: { status: 'available' },
         models: []
-      },
-      '/api/harnesses/status': {
-        ...HARNESSES,
-        codex: { availability: { status: 'login-required', reason: 'Log in to ChatGPT' } }
       }
     }
   }
@@ -1670,7 +1955,7 @@ test(
         })
       expect(accepted && checkedAccess).toBe(true)
       registrations++
-      return route.fulfill({ json: { id: REFERENCE_ID, path: '/visitor', addedAt: '' } })
+      return route.fulfill({ json: remoteAnswers['/api/workspaces'][0] })
     })
     await page.goto('/#/')
     await expect(page.getByRole('button', { name: 'Add', exact: true })).toBeVisible()
@@ -1682,11 +1967,6 @@ test(
     await expect(page.getByText('Invited by Alice')).not.toBeVisible()
     await invitations.click()
     await page.getByRole('button', { name: 'Add', exact: true }).click()
-    const dialog = page.getByRole('dialog', { name: 'Add shared workspace' })
-    await expect(dialog.getByText('Choose an agent for Team notes')).toBeVisible()
-    expect(accepted).toBe(false)
-    await dialog.getByRole('button', { name: /Claude/ }).click()
-    await dialog.getByRole('button', { name: 'Add workspace', exact: true }).click()
     await expect(page.getByRole('button', { name: 'Shared board menu', exact: true })).toBeVisible()
     expect(registrations).toBe(1)
   },
@@ -1710,16 +1990,13 @@ test(
     )
     await page.goto('/#/')
     await page.getByRole('button', { name: 'Add', exact: true }).click()
-    const dialog = page.getByRole('dialog', { name: 'Add shared workspace' })
-    await dialog.getByRole('button', { name: /Claude/ }).click()
-    const add = dialog.getByRole('button', { name: 'Add workspace', exact: true })
-    await add.click()
+    const add = page.getByRole('button', { name: 'Add', exact: true })
     await expect(page.getByText('Could not accept invitation', { exact: true })).toBeVisible()
     await expect(add).not.toBeDisabled()
   },
   {
     api: {
-      '/api/startup': { config: { environment: 'cloud', demo: false } },
+      ...cloudMachineFixture.api,
       '/cloud/api/workspaces/invitations': {
         invitations: [{ id: 'invite', workspaceName: 'Team notes', inviter: { name: 'Alice' } }]
       }

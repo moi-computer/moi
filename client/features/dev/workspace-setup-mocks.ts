@@ -4,27 +4,47 @@ import type {
   HarnessLoginState,
   WorkspaceHarness
 } from '@/lib/types'
-import type { LoginHarnessType } from '@/client/features/harness/api'
+import { LOGIN_HARNESSES, type LoginHarnessType } from '@/lib/harnesses'
 
 export const PREVIEW_WORKSPACE_ID = 'setup-preview'
 export const MOCK_CODE_SIGN_IN_URL = 'https://example.invalid/moi-code-sign-in'
 export const MOCK_SIGN_IN_URL = 'https://example.invalid/moi-sign-in'
-export const SETUP_SCENARIOS = ['welcome', 'install', 'login', 'missing-folder', 'loading'] as const
+export const SETUP_SCENARIOS = [
+  'picker',
+  'install',
+  'install-error',
+  'login',
+  'login-error',
+  'check-error',
+  'unavailable',
+  'welcome',
+  'missing-folder',
+  'loading'
+] as const
 export type SetupScenario = (typeof SETUP_SCENARIOS)[number]
+
+export function isInstallScenario(scenario: SetupScenario) {
+  return scenario === 'install' || scenario === 'install-error'
+}
 
 export function createSetupMocks(
   environment: AppEnvironment,
-  harness: LoginHarnessType,
+  initialHarness: LoginHarnessType,
   scenario: SetupScenario
 ) {
-  let availability: HarnessAvailability =
-    scenario === 'install'
-      ? {
-          status: 'unavailable',
-          code: 'not-installed',
-          reason: 'This agent is not installed. Install it, then try again.'
-        }
-      : { status: 'login-required', reason: 'Sign in to continue.' }
+  let harness = initialHarness
+  const signedOut = { status: 'login-required', reason: 'Sign in to continue' } as const
+  let availability: HarnessAvailability = signedOut
+  if (isInstallScenario(scenario))
+    availability = {
+      status: 'unavailable',
+      code: 'not-installed',
+      reason: 'Agent is not installed'
+    }
+  if (scenario === 'check-error' || scenario === 'unavailable')
+    availability = { status: 'unavailable', reason: 'Couldn’t reach the agent on this device' }
+  let failInstall = scenario === 'install-error'
+  let failLogin = scenario === 'login-error'
   let login: HarnessLoginState | undefined
   const missingFolder = scenario === 'missing-folder'
 
@@ -51,7 +71,7 @@ export function createSetupMocks(
       return new Response(null, { status: 204 })
     if (path === `/api/workspaces/${PREVIEW_WORKSPACE_ID}/harness` && method === 'GET') {
       return Response.json({
-        harness: harness,
+        harness,
         availability,
         models: [],
         supportsStreaming: true,
@@ -59,19 +79,45 @@ export function createSetupMocks(
         isFolderMissing: missingFolder
       } satisfies WorkspaceHarness)
     }
+    if (path === '/api/harnesses/status' && method === 'GET') {
+      if (
+        url.searchParams.has('refresh') &&
+        (scenario === 'check-error' || scenario === 'unavailable')
+      )
+        complete()
+      return Response.json({
+        'claude-code': { availability: signedOut },
+        codex: { availability: signedOut },
+        ...(environment === 'local' && {
+          'acp:gemini': { name: 'Gemini CLI', availability: { status: 'available' } }
+        }),
+        [harness]: { availability, login }
+      })
+    }
+    if (scenario === 'picker' && method === 'POST') {
+      const selected = LOGIN_HARNESSES.find(id => path === `/api/harnesses/${id}/auth/login`)
+      if (selected) harness = selected
+    }
     const authPath = `/api/harnesses/${harness}/auth`
-    if (path === '/api/harnesses/status' && method === 'GET')
-      return Response.json({ [harness]: { availability, login } })
     if (path === `${authPath}/install` && method === 'POST') {
       if (environment !== 'local')
         return new Response('Installation is local only', { status: 400 })
       await new Promise(resolve => setTimeout(resolve, 2000))
-      availability = { status: 'login-required', reason: 'Log in to continue' }
+      if (failInstall) {
+        failInstall = false
+        return new Response('Installation failed or timed out. Try again.', { status: 400 })
+      }
+      availability = signedOut
       return Response.json({ ok: true })
     }
     if (path === `${authPath}/login` && method === 'POST') {
       login = { state: 'starting' }
       await new Promise(resolve => setTimeout(resolve, 500))
+      if (failLogin) {
+        failLogin = false
+        login = undefined
+        return new Response('Sign-in failed or expired', { status: 500 })
+      }
       login = {
         state: 'pending',
         id: 'mock-login',

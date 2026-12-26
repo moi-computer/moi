@@ -1,14 +1,15 @@
 import { initializeRemoteWorkspace } from '../../remote/workspace'
 import { loadWorkspaceFileConfig } from '../../workspaces/layout'
 import { parseRemoteWorkspaceAddress } from '@/lib/workspace-config'
-import type { HarnessType, WorkspaceEntry } from '@/lib/types'
+import type { HarnessType } from '@/lib/harnesses'
+import type { WorkspaceEntry } from '@/lib/types'
 import { defineCommand } from 'citty'
 import { existsSync } from 'node:fs'
 import { join, resolve } from 'path'
 import { PORT } from '../../constants'
 import type { DetectedAgent } from '../../harness/detect'
-import { agentBindingFor, detectHarness, harnessLabel } from '../../harness/detect'
-import { isRegisteredHarness, registeredHarnessIds } from '../../harness/registry'
+import { agentBindingFor, detectWorkspaceOwner, harnessLabel } from '../../harness/detect'
+import { allHarnesses, isRegisteredHarness, registeredHarnessIds } from '../../harness/registry'
 import { openBrowser } from '../../open-browser'
 import {
   assertWorkspaceIdAvailable,
@@ -23,16 +24,17 @@ import { provisionWorkspace, skillsDirFor } from '../../workspaces/init'
 import { isServerRunning, registerViaControl, waitForServer } from '../control'
 import pc from '../pc'
 import { spawnServer } from '../server'
-import { keyValue } from '../ui'
+import { chooseWorkspaceHarness } from '../../workspaces/harness'
 
-// `moi init`'s harness decision: an explicit `--harness` wins, otherwise
-// auto-detection (harness/detect.ts). Exits when neither settles it — silently
-// defaulting to Claude Code would install skills into `.claude/skills/` for an
-// agent that reads from somewhere else entirely, which fails later and quietly.
+// The CLI owns its own probes. A Codex app-server would otherwise keep init alive.
+function closeHarnesses() {
+  for (const harness of allHarnesses()) harness.shutdown?.()
+}
+
 async function resolveInitHarness(
   target: string,
   requested: string | undefined
-): Promise<{ harness: HarnessType; agent: DetectedAgent | null }> {
+): Promise<{ harness?: HarnessType; agent: DetectedAgent | null }> {
   if (requested !== undefined) {
     const value = requested.trim()
     if (!isRegisteredHarness(value)) {
@@ -68,7 +70,8 @@ async function resolveInitHarness(
   // to refresh skills.
   const known = (await listWorkspaces()).find(e => e.path === target)
   if (known) {
-    const harness = known.harness ?? 'claude-code'
+    const { harness } = known
+    if (!harness) return { agent: null }
     console.log(
       '\n' + pc.dim('  Already registered — initializing for ') + pc.bold(harnessLabel(harness))
     )
@@ -85,33 +88,21 @@ async function resolveInitHarness(
     }
   }
 
-  const detected = await detectHarness(target)
-  if (detected) {
+  const owner = await detectWorkspaceOwner(target)
+  if (owner) {
     console.log(
       '\n' +
         pc.yellow('◆') +
         ' Detected ' +
-        detected.reason +
+        owner.reason +
         ' — initializing for ' +
-        pc.bold(harnessLabel(detected.harness)) +
+        pc.bold(harnessLabel(owner.harness)) +
         '.'
     )
-    return { harness: detected.harness, agent: detected.agent ?? null }
+    return { harness: owner.harness, agent: owner.agent }
   }
 
-  console.error('\n' + pc.red('✗') + ' No agent harness detected in ' + pc.bold(target))
-  console.error(
-    pc.dim('  Looked for a Hermes profile, an OpenClaw agent, and Codex or Claude Code history.\n')
-  )
-  console.error('  Pick one:\n')
-  console.error(
-    keyValue(
-      registeredHarnessIds().map(t => [pc.bold('moi init --harness=' + t), harnessLabel(t)]),
-      '    '
-    )
-  )
-  console.error()
-  process.exit(1)
+  return { harness: await chooseWorkspaceHarness(target), agent: null }
 }
 
 export const init = defineCommand({
@@ -129,7 +120,10 @@ export const init = defineCommand({
     },
     harness: {
       type: 'string',
-      description: 'Agent harness: ' + registeredHarnessIds().join(', ') + ' (default: auto-detect)'
+      description:
+        'Agent harness: ' +
+        registeredHarnessIds().join(', ') +
+        ' (uses your default agent for new folders)'
     },
     web: {
       type: 'boolean',
@@ -204,7 +198,7 @@ export const init = defineCommand({
         const result = await initializeRemoteWorkspace(
           target,
           parseRemoteWorkspaceAddress(args.remote)
-        )
+        ).finally(closeHarnesses)
         if (args.json) {
           console.log(JSON.stringify(result))
           return
@@ -230,11 +224,9 @@ export const init = defineCommand({
         process.exitCode = 1
         return
       }
-      // Which backend this workspace is for has to be settled before
-      // provisioning: each harness reads skills from a different directory, and
-      // agent-owned ones (OpenClaw, Hermes) need their agent metadata on the
-      // registry entry — same as `moi <provider> init`.
-      const { harness, agent } = await resolveInitHarness(target, args.harness)
+      const { harness, agent } = await resolveInitHarness(target, args.harness).finally(
+        closeHarnesses
+      )
 
       // Provision: bundled skills + the `.moi/` bootstrap (widgets dir +
       // package.json + bun install). An existing `.moi/` is left untouched.
@@ -257,7 +249,7 @@ export const init = defineCommand({
       // Always register the workspace in the persistent registry
       entry = await registerWorkspace(target, {
         ...(args.id ? { id: args.id } : {}),
-        harness: harness,
+        harness,
         ...(agent
           ? {
               name: agent.name,
@@ -268,14 +260,13 @@ export const init = defineCommand({
           : {})
       })
 
-      console.log(pc.green('✓') + ' Initialized ' + pc.bold(target) + pc.dim(' (' + harness + ')'))
       console.log(
-        '  Skills installed to ' +
-          pc.dim(skillsDir) +
-          ' — ask ' +
-          (harness === 'claude-code' ? 'Claude' : 'your agent') +
-          ' to build a widget or a view to get started\n'
+        pc.green('✓') +
+          ' Initialized ' +
+          pc.bold(target) +
+          pc.dim(' (' + (harness ?? 'no agent') + ')')
       )
+      console.log('  Skills installed to ' + pc.dim(skillsDir))
     }
 
     // If --web and server not running, start it (stay alive as wrapper)

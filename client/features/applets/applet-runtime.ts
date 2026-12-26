@@ -22,12 +22,7 @@ import {
   MAX_TEXT_ATTACHMENT_CHARS,
   snapshotTextAttachment
 } from '@/lib/moi-attachments'
-import type {
-  AppletBridge as SharedAppletBridge,
-  AppletKind,
-  AttachmentInput,
-  AttachmentOrigin
-} from '@/lib/types'
+import type { AppletBridge, AppletKind, AttachmentInput, AttachmentOrigin } from '@/lib/types'
 import type { AppletContext } from '@/lib/moi-context'
 import { isWorkspaceAttachmentPath, MAX_UPLOAD_BYTES } from '@/lib/message-attachments'
 import { useEffect } from 'react'
@@ -41,7 +36,7 @@ import { useLatestRef } from '@/client/lib/use-latest-ref'
 import { isParamsRecord } from '@/lib/workspace-tabs'
 import { resolveUrl } from '@/lib/navigation'
 
-type HostAppletBridge = SharedAppletBridge & {
+type HostAppletBridge = AppletBridge & {
   readonly collab: AppletCollabApi | undefined
   // The workspace's remote stores; absent once the runtime is disposed.
   readonly storeHub: StoreHub | undefined
@@ -62,7 +57,7 @@ export type AppletChatMessage = {
 }
 
 // Events a workspace runtime emits — already validated, typed for host code.
-export type AppletEvents = {
+type AppletEvents = {
   addChatAttachment: (attachment: AttachmentInput & AttachmentOrigin) => void
   navigate: (href: string) => void
   // A message for the workspace's active chat, sent as if the user typed
@@ -80,6 +75,7 @@ const CHAT_LIMITS = { cooldownMs: 2_000, windowMs: 60_000, maxPerWindow: 10, max
 
 function createRuntime(workspaceId: string) {
   const emitter = createNanoEvents<AppletEvents>()
+  let requireHarness: (() => boolean) | undefined
   // Keyed by `${source}\0${text}` — same applet, same message.
   const chatLimiter = createRateLimiter(CHAT_LIMITS)
 
@@ -120,6 +116,13 @@ function createRuntime(workspaceId: string) {
   }
 
   return {
+    // Check before taking attachments or counting a message against the cooldown.
+    guardHarnessActions(guard: () => boolean) {
+      requireHarness = guard
+      return () => {
+        if (requireHarness === guard) requireHarness = undefined
+      }
+    },
     on<K extends keyof AppletEvents>(event: K, cb: AppletEvents[K]) {
       return emitter.on(event, cb)
     },
@@ -139,7 +142,7 @@ function createRuntime(workspaceId: string) {
           return alive ? storeHub(workspaceId) : undefined
         },
         addChatAttachment(input) {
-          if (!alive) return
+          if (!alive || requireHarness?.() === false) return
           try {
             const attachment = snapshotAttachmentInput(input, source)
             emitter.emit('addChatAttachment', attachment)
@@ -162,7 +165,7 @@ function createRuntime(workspaceId: string) {
           return resolveUrl(url, { workspaceId, base, apiBase: getWorkspaceApiBase(workspaceId) })
         },
         sendChatMessage(input, legacyContext) {
-          if (!alive) return
+          if (!alive || requireHarness?.() === false) return
           try {
             // Runtime compatibility for older bundles. Both forms use the same
             // attachment validation and send path; only the object API is public.
@@ -288,7 +291,7 @@ export function useAppletEvent<K extends keyof AppletEvents>(
 // The shape of the host wiring every bundle entry re-exports (see the entry
 // plugin in server/applets/build-applet.ts).
 type BridgeModule = {
-  __attachBridge?: (bridge: Partial<SharedAppletBridge>) => void
+  __attachBridge?: (bridge: Partial<AppletBridge>) => void
 }
 
 // Live connections keyed by applet cache key (`${segment}/${workspaceId}/${name}`)

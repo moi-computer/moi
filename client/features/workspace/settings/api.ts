@@ -3,9 +3,13 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { jsonRequest, requestJson, requestVoid } from '@/client/api/http'
 import { WORKSPACE_RESOURCE_OPTIONS } from '@/client/api/query-options'
 import { workspaceKeys } from '@/client/api/workspace-keys'
-import type { WorkspaceLayoutResponse } from '@/client/features/workspace/api'
 import { BROWSER_TAB_ID } from '@/client/lib/browser-tab-id'
-import type { WorkspaceEntry, WorkspaceEnvView, WorkspaceIcon } from '@/lib/types'
+import type {
+  WorkspaceEntry,
+  WorkspaceEnvView,
+  WorkspaceIcon,
+  WorkspaceLayoutResponse
+} from '@/lib/types'
 
 export function useWorkspaceEnv(workspaceId: string) {
   return useQuery<WorkspaceEnvView>({

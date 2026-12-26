@@ -1,6 +1,6 @@
 import { seedWorkspaceInfo } from '@/client/features/workspace/workspace-test-utils'
 import { queryClient as appQueryClient } from '@/client/api/query-client'
-import { afterEach, describe, expect, spyOn, test } from 'bun:test'
+import { afterEach, describe, expect, mock, spyOn, test } from 'bun:test'
 import { act, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { parseHTML } from 'linkedom'
@@ -154,11 +154,13 @@ function mountNavigation(
   )
   const eventsSpy = spyOn(workspaceEvents, 'useClientEvent').mockImplementation(() => {})
 
+  const requireHarness = mock(() => true)
   function Probe() {
     const [revealed, setRevealed] = useState(false)
     const { activeTab, tabsState, setTabs, onNavigationClick, navigateToTab } =
       useWorkspaceNavigation({
         views: [{ id: 'orders', status: 'compiled', title: 'Orders' }],
+        requireHarness,
         onOpenChat: () => setRevealed(true)
       })
     return (
@@ -224,7 +226,6 @@ function mountNavigation(
           setLayout: patch => setLayout(current => ({ ...current, ...patch })),
           name: null,
           cwd: null,
-          harness: null,
           workspaceId: 'abc',
           apiBase: remote ? '/api/workspaces/alice:board' : '/api/workspaces/abc',
           isRemote: remote,
@@ -286,6 +287,7 @@ function mountNavigation(
     document,
     window,
     waitForNavigation,
+    requireHarness,
     waitForReveal,
     queryClient,
     fetchSpy,
@@ -300,6 +302,20 @@ function mountNavigation(
 }
 
 describe('mounted chat links', () => {
+  test('a blocked chat link preserves the current tab, pin and selection', async () => {
+    const fixture = mountNavigation('overview?filter=a')
+    fixture.requireHarness.mockReturnValue(false)
+    await fixture.render()
+    await fixture.navigate('moi:/chats/source')
+    expect(fixture.requireHarness).toHaveBeenCalledTimes(1)
+    expect(fixture.window.location.pathname + fixture.window.location.search).toBe(
+      '/prefix/workspace/abc/overview?filter=a'
+    )
+    expect(fixture.writes()).toEqual([])
+    expect(fixture.cachedState()?.pinnedSessionId).toBe('other')
+    expect(fixture.cachedState()?.selected.overview).toBe('previous')
+  })
+
   test.each(['overview', 'scratchpad?after=1'])(
     'a route change to %s cancels a pending chat lookup',
     async path => {

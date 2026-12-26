@@ -1,8 +1,8 @@
 import type { NavigationRequest } from './navigation'
+import type { HarnessType } from './harnesses'
 import type {
   AppSettings,
   CompiledView,
-  HarnessType,
   WidgetInfo,
   ScratchpadOpMessage,
   WorkspaceOpenRequestMessage,

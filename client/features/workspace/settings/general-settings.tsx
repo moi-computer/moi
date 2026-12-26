@@ -31,8 +31,8 @@ import { useLive } from '@/client/features/chat/chat-store'
 
 import { useHarnessIconUrl, useHarnessStatuses } from '@/client/features/harness/api'
 import { useChangeWorkspaceHarness } from '@/client/features/workspace/api'
-import { isSwitchableHarness } from '@/lib/harness-types'
-import { getSwitchableHarnessOptions } from '../add/workspace-agent-options'
+import { isSwitchableHarness } from '@/lib/harnesses'
+import { getSwitchableHarnessOptions } from './workspace-harness-options'
 import { useSaveWorkspaceName } from './api'
 import { SettingsPage, SettingsRow, SettingsSection } from './settings-layout'
 import { WorkspaceIconPicker } from './workspace-icon-picker'
@@ -220,11 +220,10 @@ function WorkspaceActionRow() {
 
 function WorkspaceHarnessSetting() {
   const { demo } = useAppConfig()
-  const { workspaceId, harness } = useWorkspaceLayoutCtx()
-  const current = harness ?? 'claude-code'
+  const { workspaceId, harness: current } = useWorkspaceLayoutCtx()
   const change = useChangeWorkspaceHarness(workspaceId)
   const statuses = useHarnessStatuses().data
-  const selected = harnessPresentation(current, statuses?.[current])
+  const selected = current && harnessPresentation(current, statuses?.[current])
   const options = getSwitchableHarnessOptions(current, statuses)
   const active = useLive(state =>
     Object.entries(state.activity).some(
@@ -233,7 +232,7 @@ function WorkspaceHarnessSetting() {
   )
   const reason = demo
     ? 'Changing agents is unavailable in the demo'
-    : !isSwitchableHarness(current)
+    : current && !isSwitchableHarness(current)
       ? 'This workspace belongs to its agent and cannot use another agent'
       : active
         ? 'Wait for the agent to finish before changing it'
@@ -252,8 +251,8 @@ function WorkspaceHarnessSetting() {
                   disabled={Boolean(reason) || change.isPending}
                   aria-label="Agent"
                 >
-                  <img src={selected.iconUrl} alt="" className="size-4 shrink-0" />
-                  {selected.label}
+                  {selected && <img src={selected.iconUrl} alt="" className="size-4 shrink-0" />}
+                  {selected?.label ?? 'Choose agent'}
                   <IconChevronDown stroke={1.5} />
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="min-w-44">

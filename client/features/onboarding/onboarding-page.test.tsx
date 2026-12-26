@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider, notifyManager } from '@tanstack/react
 import { Router } from 'wouter'
 import { memoryLocation } from 'wouter/memory-location'
 import * as config from '@/client/api/app-config'
+import type { HarnessAvailability } from '@/lib/types'
 import { OnboardingPage } from './onboarding-page'
 
 let cleanup = async () => {}
@@ -83,7 +84,12 @@ async function mount(
                   : { status: connected ? 'available' : 'login-required' }
             })
           const status = await response.json()
-          return Response.json({ 'claude-code': status, codex: status })
+          return Response.json({
+            'claude-code': status,
+            codex: status,
+            'acp:demo': { name: 'Demo', availability: { status: 'available' } },
+            'acp:missing': { name: 'Missing', availability: { status: 'unavailable' } }
+          })
         }
         if (path === '/api/onboarding/discover' && discoveryResponse) return discoveryResponse()
         if (path === '/api/onboarding/discover')
@@ -186,14 +192,37 @@ async function mount(
   }
 }
 
-test('agent selection and connection are required; building opens the workspace automatically', async () => {
+test('skip completes onboarding without creating a workspace or starting agent login', async () => {
+  const page = await mount()
+  await page.click('Skip for now')
+  expect(page.location.history?.at(-1)).toBe('/')
+  expect(page.calls).toEqual([{ path: '/api/settings', body: { showOnboarding: false } }])
+})
+
+test('a ready local ACP agent starts the first workspace without login or idea discovery', async () => {
+  const page = await mount(true, true)
+  expect(page.document.body.textContent).not.toContain('Missing')
+  await page.click('DemoACP agent')
+  expect(page.calls).toEqual([
+    { path: '/api/workspaces/create', body: { harness: 'acp:demo' } },
+    { path: '/api/settings', body: { showOnboarding: false } }
+  ])
+  expect(page.location.history?.at(-1)).toBe('/workspace/empty-workspace/overview')
+})
+
+test('choosing a local ACP agent opens Home when workspaces already exist', async () => {
+  const page = await mount(true, true, true, false, undefined, undefined, {
+    workspaces: () => Response.json([{ id: 'existing' }])
+  })
+  await page.click('DemoACP agent')
+  expect(page.calls).toEqual([{ path: '/api/settings', body: { showOnboarding: false } }])
+  expect(page.location.history?.at(-1)).toBe('/')
+})
+
+test('building with the selected agent opens the workspace automatically', async () => {
   const page = await mount()
   expect(page.document.body.textContent).toContain('Choose your agent')
-  expect(
-    [...page.document.querySelectorAll('button')].some(
-      button => button.textContent === 'Skip onboarding'
-    )
-  ).toBe(false)
+  expect(page.document.body.textContent).not.toContain('Demo')
   expect(
     [...page.document.querySelectorAll('button')].some(button => button.textContent === 'Log in')
   ).toBe(false)
@@ -230,7 +259,7 @@ for (const [agent, type] of [
   test(`skip the onboarding creates an empty ${type} workspace and opens Overview`, async () => {
     const page = await mount()
     await page.click(agent!)
-    await page.click('Skip onboarding')
+    await page.click('Skip for now')
     expect(page.location.history?.at(-1)).toBe('/workspace/empty-workspace/overview')
     expect(page.calls).toEqual([
       { path: '/api/workspaces/create', body: { harness: type } },
@@ -254,7 +283,7 @@ test('skipping with existing workspaces completes onboarding and returns home', 
   })
   await page.click('ChatGPTOpenAI')
   await page.click('Find ideas')
-  await page.click('Skip onboarding')
+  await page.click('Skip for now')
   expect(page.location.history?.at(-1)).toBe('/')
   expect(page.calls.some(call => call.path === '/api/onboarding/cancel')).toBe(true)
   expect(page.calls.some(call => call.path === '/api/workspaces/create')).toBe(false)
@@ -272,32 +301,26 @@ test('a failed workspace lookup keeps onboarding open and can be retried', async
         : Response.json([{ id: 'existing-workspace' }])
   })
   await page.click('ChatGPTOpenAI')
-  await page.click('Skip onboarding')
+  await page.click('Skip for now')
   expect(page.document.querySelector('[role="alert"]')?.textContent).toBe(
     'Could not load workspaces'
   )
   expect(page.location.history?.at(-1)).toBe('/onboarding')
   expect(page.calls).toHaveLength(0)
-  await page.click('Skip onboarding')
+  await page.click('Skip for now')
   expect(page.location.history?.at(-1)).toBe('/')
   expect(page.calls).toEqual([{ path: '/api/settings', body: { showOnboarding: false } }])
 })
-test('choosing a signed-out agent starts login immediately without Skip or Switch', async () => {
+test('choosing a signed-out agent starts login immediately and still allows skipping', async () => {
   const page = await mount(true, false, false)
   await page.click('ClaudeAnthropic')
   expect(page.calls.map(call => call.path)).toEqual(['/api/harnesses/claude-code/auth/login'])
-  expect(
-    [...page.document.querySelectorAll('button')].some(
-      button => button.textContent === 'Skip onboarding'
-    )
-  ).toBe(false)
   expect(page.document.body.textContent).toContain('Set up Claude')
-  expect(
-    [...page.document.querySelectorAll('button')].some(
-      button => button.textContent === 'Switch agent'
-    )
-  ).toBe(false)
+  await page.click('Skip for now')
+  expect(page.location.history?.at(-1)).toBe('/')
+  expect(page.calls.at(-1)).toEqual({ path: '/api/settings', body: { showOnboarding: false } })
 })
+
 test('completed visits redirect home and local installs show onboarding', async () => {
   const page = await mount(false)
   expect(page.location.history?.at(-1)).toBe('/')
@@ -384,7 +407,7 @@ test('discovery shows reported progress and can be cancelled to skip the onboard
       button => button.textContent === 'Find ideas'
     )
   ).toBe(false)
-  await page.click('Skip onboarding')
+  await page.click('Skip for now')
   expect(page.calls.some(call => call.path === '/api/onboarding/cancel')).toBe(true)
   expect(page.location.history?.at(-1)).toBe('/workspace/empty-workspace/overview')
 })
@@ -395,7 +418,7 @@ test('starting from scratch blocks other actions until creation finishes', async
     create: () => pending.promise
   })
   await page.click('ChatGPTOpenAI')
-  await page.click('Skip onboarding')
+  await page.click('Skip for now')
   expect([...page.document.querySelectorAll('button')].every(button => button.disabled)).toBe(true)
   await page.click('Creating workspace…')
   expect(page.calls.filter(call => call.path === '/api/workspaces/create')).toHaveLength(1)
@@ -417,12 +440,12 @@ test('empty workspace creation failure keeps onboarding open and can be retried'
         : Response.json({ id: 'empty-workspace' })
   })
   await page.click('ClaudeAnthropic')
-  await page.click('Skip onboarding')
+  await page.click('Skip for now')
   expect(page.document.querySelector('[role="alert"]')?.textContent).toBe(
     'Could not create workspace'
   )
   expect(page.calls.some(call => call.path === '/api/settings')).toBe(false)
-  await page.click('Skip onboarding')
+  await page.click('Skip for now')
   expect(page.location.history?.at(-1)).toBe('/workspace/empty-workspace/overview')
 })
 
@@ -435,9 +458,9 @@ test('retrying onboarding completion reuses the empty workspace', async () => {
         : Response.json({ showOnboarding: false })
   })
   await page.click('ClaudeAnthropic')
-  await page.click('Skip onboarding')
+  await page.click('Skip for now')
   expect(page.document.querySelector('[role="alert"]')?.textContent).toBe('Could not save settings')
-  await page.click('Skip onboarding')
+  await page.click('Skip for now')
   expect(page.calls.filter(call => call.path === '/api/workspaces/create')).toHaveLength(1)
   expect(page.location.history?.at(-1)).toBe('/workspace/empty-workspace/overview')
 })
@@ -484,6 +507,29 @@ test('a missing local agent installs and starts login with one click', async () 
   expect(page.document.body.textContent).toContain('Open ChatGPT')
   expect(page.calls.filter(call => call.path.endsWith('/auth/login'))).toHaveLength(1)
   expect(page.calls.filter(call => call.path.endsWith('/auth/install'))).toHaveLength(1)
+})
+
+test('after installation, login waits for a successful status check', async () => {
+  let availability: HarnessAvailability = {
+    status: 'unavailable',
+    code: 'not-installed',
+    reason: 'Missing'
+  }
+  const page = await mount(true, true, false, false, undefined, undefined, {
+    install: async () => {
+      availability = { status: 'unavailable', reason: 'Offline' }
+      return Response.json({ ok: true })
+    },
+    auth: () => Response.json({ availability })
+  })
+  await page.click('ChatGPTOpenAI')
+  await page.click('Install ChatGPT')
+  expect(page.document.body.textContent).toContain('Couldn’t check whether you’re logged in')
+  expect(page.calls.some(call => call.path.endsWith('/auth/login'))).toBe(false)
+
+  availability = { status: 'login-required', reason: 'Signed out' }
+  await page.click('Try again')
+  expect(page.calls.filter(call => call.path.endsWith('/auth/login'))).toHaveLength(1)
 })
 
 test('a failed status check after installation does not start login', async () => {

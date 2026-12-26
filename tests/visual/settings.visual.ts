@@ -1,21 +1,40 @@
 import { expect, takeSnapshot } from '@uiverify/bun'
+import type { HarnessLoginState } from '@/lib/types'
 
 import { HARNESSES, suite, WORKSPACE } from './fixtures'
 
 const { describe, test } = suite(import.meta.path)
 
 describe('Settings', () => {
-  test('app', async page => {
-    await page.goto('/#/settings')
-    await expect(page.getByText('Moi 0.12.0')).toBeVisible()
-    await expect(page.getByText('Updated')).toHaveCount(0)
-    await expect(page.getByText('Ready', { exact: true })).toHaveCount(2)
-    await takeSnapshot('ready agents')
+  test(
+    'app',
+    async page => {
+      await page.goto('/#/settings')
+      await expect(page.getByText('Moi 0.12.0')).toBeVisible()
+      await expect(page.getByText('Updated')).toHaveCount(0)
+      await expect(page.getByText('Default', { exact: true })).toHaveCount(1)
+      await takeSnapshot('default agent and other available agents')
 
-    await page.getByRole('button', { name: 'More options for Claude' }).click()
-    await expect(page.getByRole('menuitem', { name: 'Log out' })).toBeVisible()
-    await takeSnapshot('agent actions')
-  })
+      await page.getByRole('button', { name: 'More options for Claude' }).click()
+      await expect(page.getByRole('menuitem', { name: 'Make default' })).toBeVisible()
+      await expect(page.getByRole('menuitem', { name: 'Log out' })).toBeVisible()
+      await takeSnapshot('agent actions')
+    },
+    {
+      viewports: { desktop: { width: 1280, height: 800 }, mobile: { width: 390, height: 844 } },
+      api: {
+        '/api/settings': {
+          showOnboarding: false,
+          autoUpdateSkills: false,
+          defaultHarness: 'codex'
+        },
+        '/api/harnesses/status': {
+          ...HARNESSES,
+          'acp:gemini': { name: 'Gemini CLI', availability: { status: 'available' } }
+        }
+      }
+    }
+  )
 
   test('agents loading', async page => {
     const statuses = Promise.withResolvers<void>()
@@ -38,16 +57,21 @@ describe('Settings', () => {
     'harness login',
     async page => {
       let starts = 0
+      let loginState: HarnessLoginState | undefined
       const instructions = { id: 'login', url: 'https://example.invalid/chatgpt' }
       page.route('**/api/harnesses/codex/auth/login', route => {
         expect(route.request().method()).toBe('POST')
         starts++
+        loginState =
+          starts === 1
+            ? { state: 'failed', reason: 'Sign-in failed or expired' }
+            : { state: 'pending', ...instructions }
         route.fulfill({ json: instructions })
       })
       page.route('**/api/harnesses/status', route => {
         const codex = {
           availability: { status: 'login-required', reason: 'Signed out' },
-          login: starts ? { state: 'pending', ...instructions } : undefined
+          login: loginState
         }
         route.fulfill({ json: { ...HARNESSES, codex } })
       })
@@ -59,7 +83,11 @@ describe('Settings', () => {
       await expect(page.getByText('Ready', { exact: true })).toBeVisible()
       await takeSnapshot('harnesses with one provider logged out')
       await setup.click()
+      await expect(dialog.getByText('Sign-in failed or expired')).toBeVisible()
+      await takeSnapshot('expired ChatGPT login')
+      await dialog.getByRole('button', { name: 'Try again' }).click()
       await expect(link).toBeVisible()
+      expect(starts).toBe(2)
       await takeSnapshot('ChatGPT login from settings')
 
       // A fresh document closes the dialog but keeps the provider's pending login.
@@ -68,10 +96,23 @@ describe('Settings', () => {
       await expect(dialog).toHaveCount(0)
       await setup.click()
       await expect(link).toBeVisible()
-      expect(starts).toBe(1)
+      expect(starts).toBe(2)
+      await dialog.getByRole('button', { name: 'Skip for now' }).click()
+      await expect(setup).toBeVisible()
+      await expect(dialog).toHaveCount(0)
+      await page.getByRole('button', { name: 'More options for Claude' }).click()
+      await expect(page.getByRole('menuitem', { name: 'Make default' })).toBeVisible()
+      await takeSnapshot('only ready agent with a signed-out default')
     },
     {
-      viewports: { desktop: { width: 1280, height: 800 }, mobile: { width: 390, height: 844 } }
+      viewports: { desktop: { width: 1280, height: 800 }, mobile: { width: 390, height: 844 } },
+      api: {
+        '/api/settings': {
+          showOnboarding: false,
+          autoUpdateSkills: false,
+          defaultHarness: 'codex'
+        }
+      }
     }
   )
 

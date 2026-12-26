@@ -1,4 +1,4 @@
-// Claude Code vocabulary — also the default when a call carries no provider.
+// Claude Code vocabulary.
 import type { ToolCall } from '@/lib/types'
 
 import { shellBrief } from './shell'

@@ -1,7 +1,8 @@
 import { useEffect } from 'react'
 import { matchQuery, useQueryClient, type QueryClient, type Query } from '@tanstack/react-query'
 import { useClientEvent } from '@/client/runtime/use-client-events'
-import type { WorkspaceLayoutResponse, HarnessType } from '@/lib/types'
+import type { HarnessType } from '@/lib/harnesses'
+import type { WorkspaceLayoutResponse } from '@/lib/types'
 import { workspaceKeys } from '@/client/api/workspace-keys'
 import { liveStore } from '@/client/features/chat/chat-store'
 import { changeWorkspaceStateCache } from './workspace-state'
@@ -12,13 +13,28 @@ export async function receiveWorkspaceHarness(
   harness: HarnessType
 ) {
   const cached = queryClient.getQueryData<WorkspaceLayoutResponse>(workspaceKeys.layout(id))
-  let previous = cached ? (cached.harness ?? 'claude-code') : undefined
+  let previous = cached?.harness
   try {
     const key = `moi:workspace-harness:${id}`
     previous = (sessionStorage.getItem(key) as HarnessType | null) ?? previous
     sessionStorage.setItem(key, harness)
   } catch {
     /* Cached layout still detects live changes when storage is unavailable. */
+  }
+  if (cached && !cached.harness) {
+    // First assignment keeps the existing drafts, selections and pinned chat.
+    const queryKey = workspaceKeys.layout(id)
+    void queryClient.cancelQueries({ queryKey, exact: true })
+    queryClient.setQueryData(queryKey, { ...cached, harness })
+    await Promise.all(
+      [
+        workspaceKeys.harness(id),
+        workspaceKeys.mcp(id),
+        workspaceKeys.sessions(id),
+        workspaceKeys.all
+      ].map(queryKey => queryClient.invalidateQueries({ queryKey, exact: true }))
+    )
+    return
   }
   if (!previous || previous === harness) return
 
@@ -67,7 +83,7 @@ export async function receiveWorkspaceHarness(
   ])
 }
 
-export function useWorkspaceHarnessChanges(id: string, harness: HarnessType | null) {
+export function useWorkspaceHarnessChanges(id: string, harness?: HarnessType) {
   const queryClient = useQueryClient()
   useEffect(() => {
     if (harness) void receiveWorkspaceHarness(queryClient, id, harness)

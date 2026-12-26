@@ -1,4 +1,5 @@
 import { Mutex } from 'async-mutex'
+import { chooseWorkspaceHarness } from './harness'
 import { getAppConfig } from '../app-config'
 import {
   parseRemoteWorkspaceTarget,
@@ -6,8 +7,8 @@ import {
   workspaceAddress,
   type RemoteWorkspaceTarget
 } from '@/lib/workspace-config'
-import type { HarnessType, WorkspaceEntry } from '@/lib/types'
-import { getWorkspace, listWorkspaces, updateWorkspaceHarness } from './registry'
+import type { WorkspaceEntry } from '@/lib/types'
+import { getWorkspace, listWorkspaces } from './registry'
 import { createRemoteWorkspaceReference } from './remote-workspace-reference'
 import { publishEvent } from '../events'
 import { CloudSignInRequired, fetchRemoteWorkspaces, leave } from '../remote/client'
@@ -17,16 +18,12 @@ const syncLock = new Mutex()
 
 // Opening and scheduled sync share the lock. A first open queued behind an
 // older sync gets a fresh membership list if its reference is still missing.
-export async function syncRemoteWorkspaces(remote?: RemoteWorkspaceTarget, harness?: HarnessType) {
+export async function syncRemoteWorkspaces(remote?: RemoteWorkspaceTarget) {
   const requested = remote && parseRemoteWorkspaceTarget(remote)
   return syncLock.runExclusive(async () => {
     const registered = await listWorkspaces()
     const existing = requested && registered.find(ws => sameRemoteWorkspace(ws.remote, requested))
-    if (existing) {
-      if (!harness || existing.harness) return existing
-      await updateWorkspaceHarness(existing.id, harness)
-      return { ...existing, harness }
-    }
+    if (existing) return existing
 
     const available = new Map<string, RemoteWorkspaceTarget>()
     for (const { id, owner } of await fetchRemoteWorkspaces()) {
@@ -43,12 +40,11 @@ export async function syncRemoteWorkspaces(remote?: RemoteWorkspaceTarget, harne
     await purgeRevokedReferences(revoked)
 
     let opened: WorkspaceEntry | undefined
+    const harness = missing.size ? await chooseWorkspaceHarness() : undefined
     for (const target of missing.values()) {
       const opening = requested && sameRemoteWorkspace(target, requested)
       try {
-        const entry = await createRemoteWorkspaceReference(target, {
-          harness: opening ? harness : undefined
-        })
+        const entry = await createRemoteWorkspaceReference(target, { harness })
         publishEvent({ type: 'workspaces-list:changed' })
         if (opening) opened = entry
       } catch (error) {

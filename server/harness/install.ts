@@ -1,7 +1,6 @@
-import { isLoginHarness } from '@/lib/harness-types'
+import { isLoginHarness, type HarnessType } from '@/lib/harnesses'
 import { HARNESS_INSTRUCTIONS } from '@/lib/harness-instructions'
 import { getAppConfig } from '../app-config'
-import type { HarnessType } from '@/lib/types'
 import { detectInstalledHarnesses } from './executable'
 
 const installations = new Map<HarnessType, Promise<void>>()

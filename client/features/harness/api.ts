@@ -1,8 +1,13 @@
 import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { jsonRequest, requestJson, requestVoid } from '@/client/api/http'
-import { isAcpHarness, isLoginHarness } from '@/lib/harness-types'
+import {
+  isAcpHarness,
+  isLoginHarness,
+  type LoginHarnessType,
+  type HarnessType
+} from '@/lib/harnesses'
 import { harnessPresentation } from '@/client/lib/harness-presentation'
-import type { HarnessStatuses, HarnessLogin, HarnessType, LoginHarnessType } from '@/lib/types'
+import type { HarnessStatuses, HarnessLogin } from '@/lib/types'
 
 export function startHarnessLogin(harness: HarnessType): Promise<HarnessLogin> {
   return requestJson(
@@ -11,8 +16,6 @@ export function startHarnessLogin(harness: HarnessType): Promise<HarnessLogin> {
     'Could not start sign-in'
   )
 }
-
-export type { HarnessStatus, LoginHarnessType } from '@/lib/types'
 
 const harnessStatusOptions = queryOptions({
   queryKey: ['harness-status'],
@@ -47,7 +50,7 @@ export function useRetryHarnessStatus() {
 
 type HarnessStatusOptions = Pick<
   typeof harnessStatusOptions,
-  'retry' | 'refetchOnMount' | 'refetchOnWindowFocus' | 'refetchOnReconnect'
+  'enabled' | 'retry' | 'refetchOnMount' | 'refetchOnWindowFocus' | 'refetchOnReconnect'
 >
 
 export function useHarnessStatuses(options?: HarnessStatusOptions) {
@@ -63,16 +66,15 @@ export function useHarnessLogout() {
   })
 }
 
-export function useHarnessIconUrl(workspaceHarness: HarnessType | null | undefined): string {
-  const harness = workspaceHarness ?? 'claude-code'
+export function useHarnessIconUrl(harness?: HarnessType) {
   const { data: iconUrl } = useQuery({
     ...harnessStatusOptions,
     enabled: isAcpHarness(harness),
     // Icon consumers don't need their own login polling timers.
     refetchInterval: false,
-    select: statuses => statuses[harness]?.iconUrl
+    select: statuses => (harness ? statuses[harness]?.iconUrl : undefined)
   })
-  return iconUrl ?? harnessPresentation(harness).iconUrl
+  return harness ? (iconUrl ?? harnessPresentation(harness).iconUrl) : undefined
 }
 
 export function useHarnessStatus(harness: HarnessType | undefined) {

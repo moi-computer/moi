@@ -14,9 +14,9 @@ test('workspace icon paints themed glyphs with primary foreground', () => {
     />
   )
 
-  expect(html).toContain(`background-color:${COLOR_THEMES.rose.primary}`)
+  expect(html).toContain(`fill="${COLOR_THEMES.rose.primary}"`)
   expect(html).toContain(
-    `color:${deriveThemeColors(COLOR_THEMES.rose.primary ?? DEFAULT_PRIMARY_COLOR).primaryForeground}`
+    `stroke="${deriveThemeColors(COLOR_THEMES.rose.primary ?? DEFAULT_PRIMARY_COLOR).primaryForeground}"`
   )
   expect(html).toContain('<svg')
 })
@@ -49,10 +49,9 @@ test('renders a chosen glyph or emoji without falling back to the provider image
   expect(emoji).not.toContain('<img')
 })
 
-test('workspace icon scopes the default primary instead of inheriting another workspace', () => {
-  const html = renderToStaticMarkup(
-    <WorkspaceIcon icon={{ type: 'glyph', value: 'rocket', background: 'theme' }} />
-  )
+test('workspaces without an icon or harness use the cube with the default theme', () => {
+  const html = renderToStaticMarkup(<WorkspaceIcon />)
 
-  expect(html).toContain(`background-color:${DEFAULT_PRIMARY_COLOR}`)
+  expect(html).toContain('tabler-icon-cube')
+  expect(html).toContain(`fill="${DEFAULT_PRIMARY_COLOR}"`)
 })

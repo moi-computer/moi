@@ -1,12 +1,13 @@
-import { isLoginHarness } from '@/lib/harness-types'
+import { isLoginHarness, type HarnessType } from '@/lib/harnesses'
 import { Hono } from 'hono'
 
-import type { HarnessStatus, HarnessType } from '@/lib/types'
+import type { HarnessStatus } from '@/lib/types'
 
 import { loginShellPath } from '../harness/shell-path'
 import { installHarness } from '../harness/install'
 import { logoutHarness } from '../harness/logout'
 import { getAppConfig } from '../app-config'
+import { ensureDefaultHarness } from '../harness/default'
 import { harnessStore } from '../harness/auth'
 import { allHarnesses, harnessFor, isRegisteredHarness } from '../harness/registry'
 
@@ -22,16 +23,13 @@ harnesses.get('/status', async c => {
   )
   // Read the answers together once every agent has one: a background re-check
   // may have replaced an answer while a slower agent was still being probed.
-  const statuses = entries.map(({ id, name, iconUrl }, i) => [
-    id,
-    {
-      name,
-      iconUrl,
-      availability: harnessStore.current(id) ?? checked[i]!,
-      login: harnessStore.getLogin(id)
-    } satisfies HarnessStatus
-  ])
-  return c.json(Object.fromEntries(statuses))
+  const statuses: Partial<Record<HarnessType, HarnessStatus>> = {}
+  for (const [i, { id, name, iconUrl }] of entries.entries()) {
+    const availability = harnessStore.current(id) ?? checked[i]!
+    statuses[id] = { name, iconUrl, availability, login: harnessStore.getLogin(id) }
+  }
+  await ensureDefaultHarness({ checkedIds: Object.keys(statuses) })
+  return c.json(statuses)
 })
 
 harnesses.use('/:type/*', async (c, next) => {
