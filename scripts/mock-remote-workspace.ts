@@ -47,6 +47,20 @@ const initialMembers: WorkspaceMember[] = [
     membershipId: 'member-review-bot'
   },
   {
+    id: 'chatgpt',
+    type: 'agent',
+    name: 'Scout',
+    client: 'chatgpt',
+    membershipId: 'member-chatgpt'
+  },
+  {
+    id: 'claude',
+    type: 'agent',
+    name: 'Sage',
+    client: 'claude',
+    membershipId: 'member-claude'
+  },
+  {
     id: 'research-bot',
     type: 'agent',
     name: 'Jamie’s Grok',

@@ -407,7 +407,7 @@ test('visitor can accept, open and leave the mock workspace', async () => {
   })
   expect(
     (await (await request('/cloud/api/workspaces/alice:owner-board/members')).json()).members
-  ).toHaveLength(9)
+  ).toHaveLength(11)
   await request('/api/workspaces/other:board')
   expect(forwarded).toContain('/api/workspaces/other:board')
   const redirect = await request('/redirect')
@@ -628,6 +628,8 @@ test('mock membership supports invites, revocation and removal while keeping the
     'jamie',
     'launch-bot',
     'review-bot',
+    'chatgpt',
+    'claude',
     'research-bot',
     'instinct',
     'muse',
@@ -655,6 +657,8 @@ test('mock membership supports invites, revocation and removal while keeping the
     'alice',
     'launch-bot',
     'review-bot',
+    'chatgpt',
+    'claude',
     'research-bot',
     'instinct',
     'muse',
@@ -744,6 +748,8 @@ test('mock members join the initial page and every bootstrap snapshot', async ()
     'jamie',
     'launch-bot',
     'review-bot',
+    'chatgpt',
+    'claude',
     'research-bot',
     'instinct',
     'muse',
@@ -768,6 +774,8 @@ test('mock members join the initial page and every bootstrap snapshot', async ()
     'alice',
     'jamie',
     'review-bot',
+    'chatgpt',
+    'claude',
     'research-bot',
     'instinct',
     'muse',
@@ -792,7 +800,7 @@ test('mock membership mutations notify connected browsers', async () => {
     await request('/cloud/api/invitations/mock-owner-invite/accept', { method: 'POST' })
     expect(new TextDecoder().decode((await reader.read()).value)).toContain('data: updated')
     const snapshot = await (await request('/mock/snapshot')).json()
-    expect(snapshot.workspaces[0].members).toHaveLength(9)
+    expect(snapshot.workspaces[0].members).toHaveLength(11)
   } finally {
     abort.abort()
     reader.releaseLock()

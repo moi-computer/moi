@@ -1234,6 +1234,11 @@ test(
       settings.getByRole('heading', { name: 'In this workspace', exact: true })
     ).toBeVisible()
     await expect(settings.getByText('Peach', { exact: true })).toBeVisible()
+    await expect(settings.getByText('Claude', { exact: true })).toBeVisible()
+    await expect(settings.getByText('ChatGPT', { exact: true })).toBeVisible()
+    await expect(settings.locator('[aria-label="Pip"] img')).toBeVisible()
+    await expect(settings.locator('[aria-label="Cleo"] img')).toBeVisible()
+    await takeSnapshot('connected agent client names and logos')
     await settings.getByRole('button', { name: 'Close' }).click()
     const invitation = Promise.withResolvers<void>()
     await page.route('**/agent-invitations', async route => {
@@ -1266,8 +1271,8 @@ test(
         id: WORKSPACE,
         members: [
           sharingUser,
-          { id: 'pip', type: 'agent', name: 'Pip', client: 'dot' },
-          { id: 'cleo', type: 'agent', name: 'Cleo', client: 'duet' },
+          { id: 'pip', type: 'agent', name: 'Pip', client: 'claude' },
+          { id: 'cleo', type: 'agent', name: 'Cleo', client: 'chatgpt' },
           { id: 'peach', type: 'agent', name: 'Peach', client: 'muse' },
           { id: 'frankie', type: 'agent', name: 'Frankie', client: 'instinct' },
           { id: 'shipmate', type: 'agent', name: 'Shipmate', client: 'town-assistant' },
