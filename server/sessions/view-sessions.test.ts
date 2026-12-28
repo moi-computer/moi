@@ -10,7 +10,7 @@ import {
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { WorkspaceEntry, WorkspaceTabId } from '@/lib/types'
+import type { ChatSettings, WorkspaceEntry, WorkspaceTabId } from '@/lib/types'
 import { renderMoiContext } from '@/lib/moi-context'
 import { allHarnesses, harnessFor } from '../harness/registry'
 import type { SendMessageInput } from '../harness/types'
@@ -35,13 +35,14 @@ import {
   unpinSession
 } from './selected'
 import { renameSessionReferences } from './lifecycle'
-import { getSessionConfig, saveSessionConfig } from './config'
+import { saveChatSettings } from '../workspace-state/chat-settings'
 import { setEventServer } from '../events'
 import { getClientFrameLog } from '../harness/debug'
 const harness = harnessFor('codex')
 const original = {
   forkSession: harness.forkSession,
   sendMessage: harness.sendMessage,
+  listModels: harness.listModels,
   listSessions: harness.listSessions,
   sessionEvents: harness.sessionEvents,
   activeSessions: harness.activeSessions,
@@ -77,6 +78,7 @@ beforeEach(async () => {
     archived.push(sessionId)
   }
   setEventServer({ publish: (_topic, text) => events.push(JSON.parse(text)) })
+  harness.listModels = async () => []
   harness.listSessions = async () => [{ sessionId: 'source', summary: 'Source', lastModified: 1 }]
   harness.activeSessions = () => [{ workspaceId: ws.id, sessionId: 'source', activity: 'running' }]
   harness.forkSession = async () => {
@@ -407,41 +409,61 @@ test('native rename preserves the execution reference and attached selection', a
   expect((await getPendingView(ws, result.viewId))?.buildSessionId).toBe('native')
   expect(await selectedIn(`views/${result.viewId}`)).toBe('native')
 })
+test('a Codex view fork and its first message use the concrete model and supported options', async () => {
+  await saveChatSettings(ws, { model: 'picker-id', effort: 'high', speedMode: 'ultrafast' })
+  harness.listModels = async () => [
+    { value: 'picker-id', displayName: 'Model', resolvedModel: 'wire-id', supportsFastMode: true }
+  ]
+  const expected: ChatSettings = { model: 'wire-id', effort: undefined, speedMode: 'fast' }
+  harness.forkSession = async (_ws, _sourceId, options) => {
+    expect(options).toEqual(expected)
+    return 'child'
+  }
+  await createViewFromSession(ws, 'source', 'Build cards')
+  expect(sent[0]).toMatchObject(expected)
+})
 test.each(allHarnesses().map(harness => harness.id))(
-  '%s handoff inherits source settings through native fork or fresh fallback',
+  '%s handoff uses the same workspace settings for the fork and first send',
   async id => {
     const target = harnessFor(id)
     const original = {
       forkSession: target.forkSession,
       sendMessage: target.sendMessage,
+      listModels: target.listModels,
       listSessions: target.listSessions,
       sessionEvents: target.sessionEvents,
       activeSessions: target.activeSessions
     }
-    const config = { model: 'model', effort: 'high', speedMode: 'normal' as const }
+    const settings: ChatSettings = { model: 'model', effort: 'high', speedMode: 'fast' }
+    const options: ChatSettings = { ...settings, speedMode: 'normal' }
     const workspace = { ...ws, harness: id, agentId: 'agent' }
-    await saveSessionConfig(ws, 'source', config)
+    await saveChatSettings(ws, settings)
+    target.listModels = async () => [
+      { value: 'model', displayName: 'Model', supportedEffortLevels: ['high'] }
+    ]
     target.listSessions = harness.listSessions
     target.activeSessions = harness.activeSessions
     target.sessionEvents = async () => []
     target.sendMessage = async input => {
-      expect(await getSessionConfig(ws, input.sessionId)).toEqual(config)
       sent.push(input)
     }
     target.forkSession = original.forkSession
-      ? async (_ws, sourceId, sourceConfig) => {
+      ? async (_ws, sourceId, forkOptions) => {
           expect(sourceId).toBe('source')
-          expect(sourceConfig).toEqual(config)
-          // A later source edit must not change the settings of this fork.
-          await saveSessionConfig(ws, sourceId, { model: 'other', effort: 'low' })
+          expect(forkOptions).toEqual(options)
+          // The next chat can change settings while this fork is in flight.
+          await saveChatSettings(ws, { model: 'other', effort: 'low' })
           return 'child'
         }
       : undefined
     try {
       const result = await createViewFromSession(workspace, 'source', 'Build cards')
-      expect(await getSessionConfig(ws, result.sessionId!)).toEqual(config)
+      expect(await getSessionEntry(ws, result.sessionId!)).not.toHaveProperty('config')
+      expect((await readWorkspaceState(ws)).chatSettings?.model).toBe(
+        original.forkSession ? 'other' : 'model'
+      )
       expect(sent).toHaveLength(1)
-      expect(sent[0]).toMatchObject({ ...config, isNew: !original.forkSession })
+      expect(sent[0]).toMatchObject({ ...options, isNew: !original.forkSession })
     } finally {
       Object.assign(target, original)
     }

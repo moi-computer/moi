@@ -83,20 +83,19 @@ test('changing chat settings keeps the chat’s tab and fork history', async () 
   }
   await updateSessionEntry(workspace, 'child', entry)
   const patch = (body: unknown) =>
-    api.request(`/api/workspaces/${workspace.id}/sessions/child/config`, {
+    api.request(`/api/workspaces/${workspace.id}/state/chat-settings`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body)
     })
   const saved = await patch({ model: 'sonnet', speedMode: 'normal' })
   expect(saved.status).toBe(200)
-  expect((await saved.json()).sessions.child).toEqual({
-    ...entry,
-    config: { model: 'sonnet', speedMode: 'normal' }
-  })
+  const state = await saved.json()
+  expect(state.sessions.child).toEqual(entry)
+  expect(state.chatSettings).toEqual({ model: 'sonnet', speedMode: 'normal' })
   const ultrafast = await patch({ speedMode: 'ultrafast' })
   expect(ultrafast.status).toBe(200)
-  expect((await ultrafast.json()).sessions.child.config.speedMode).toBe('ultrafast')
+  expect((await ultrafast.json()).chatSettings.speedMode).toBe('ultrafast')
   expect((await patch({ speedMode: 'turbo' })).status).toBe(400)
   expect((await (await patch({ model: null, speedMode: null })).json()).sessions.child).toEqual(
     entry

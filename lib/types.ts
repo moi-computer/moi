@@ -295,10 +295,8 @@ export type SessionSummary = {
 // Missing speed mode behaves as normal.
 export type SpeedMode = 'normal' | 'fast' | 'ultrafast'
 
-// Per-chat agent settings, overriding the workspace defaults in
-// `.moi/.workspace.json`. A chat reopens with the model/effort/speed mode it
-// last ran with; a brand-new chat is seeded from the workspace defaults.
-export type SessionConfig = {
+// Personal settings shared by all chats in one workspace.
+export type ChatSettings = {
   model?: string
   effort?: string
   speedMode?: SpeedMode
@@ -315,7 +313,6 @@ export type SessionFork = {
 export type WorkspaceSessionState = {
   // The view tab that owns this chat; absent means the overview.
   tabId?: WorkspaceTabId
-  config?: SessionConfig
   fork?: SessionFork
 }
 
@@ -325,8 +322,7 @@ export type WorkspaceState = {
   // Personal tab list/order, excluding the always-open Overview.
   // Missing opens all available tabs; an empty list opens only Overview.
   openTabs?: WorkspaceTabId[]
-  // Personal defaults for new chats on this Moi installation.
-  chatDefaults?: SessionConfig
+  chatSettings?: ChatSettings
   // Goes up by one with every saved change. Lets clients drop an older copy
   // that arrives after a newer one.
   revision: number

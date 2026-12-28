@@ -62,15 +62,6 @@ function normalizeSession(value: unknown): WorkspaceSessionState {
   if (!isRecord(value)) return {}
   const session: WorkspaceSessionState = {}
   if (isWorkspaceTabId(value.tabId)) session.tabId = value.tabId
-  if (isRecord(value.config)) {
-    const { model, effort, speedMode } = value.config
-    const config = {
-      ...(typeof model === 'string' ? { model } : {}),
-      ...(typeof effort === 'string' ? { effort } : {}),
-      ...(isSpeedMode(speedMode) ? { speedMode } : {})
-    }
-    if (Object.keys(config).length) session.config = config
-  }
   const fork = normalizeFork(value.fork)
   if (fork) session.fork = fork
   return session
@@ -99,8 +90,14 @@ export function normalizeWorkspaceState(
   if (Array.isArray(value.openTabs)) state.openTabs = normalizeOpenTabs(value.openTabs)
   if (typeof value.revision === 'number' && Number.isSafeInteger(value.revision))
     state.revision = value.revision
-  if (isRecord(value.chatDefaults))
-    state.chatDefaults = normalizeSession({ config: value.chatDefaults }).config ?? {}
+  if (isRecord(value.chatSettings)) {
+    const { model, effort, speedMode } = value.chatSettings
+    state.chatSettings = {
+      ...(typeof model === 'string' ? { model } : {}),
+      ...(typeof effort === 'string' ? { effort } : {}),
+      ...(isSpeedMode(speedMode) ? { speedMode } : {})
+    }
+  }
   const pinned = optionalString(value.pinnedSessionId)
   if (pinned) state.pinnedSessionId = pinned
   if (isRecord(value.selected)) {
@@ -122,13 +119,11 @@ export function normalizeWorkspaceState(
   return compactWorkspaceState(state)
 }
 
-// Empty session entries and settings carry no information; leaving them out
-// keeps the file readable.
+// Omit empty session entries.
 export function compactWorkspaceState<T extends StoredWorkspaceState>(state: T): T {
   for (const [sessionId, session] of Object.entries(state.sessions)) {
     for (const key of Object.keys(session) as (keyof WorkspaceSessionState)[])
       if (session[key] === undefined) delete session[key]
-    if (session.config && Object.keys(session.config).length === 0) delete session.config
     if (Object.keys(session).length === 0) delete state.sessions[sessionId]
   }
   if (!state.pinnedSessionId) delete state.pinnedSessionId

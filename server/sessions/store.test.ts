@@ -7,7 +7,7 @@ import {
   setWorkspaceStateRoot,
   updateWorkspaceState
 } from '../workspace-state'
-import { getSessionConfig, saveSessionConfig } from './config'
+import { saveChatSettings } from '../workspace-state/chat-settings'
 import { getSessionEntry, renameSessionEntry, updateSessionEntry } from './store'
 
 const ws = { id: 'ws-1', path: '/ws' }
@@ -26,26 +26,23 @@ afterEach(async () => {
 const rename = (from: string, to: string) =>
   updateWorkspaceState(ws, state => renameSessionEntry(state, from, to))
 
-test('concurrent config and tab updates share one entry', async () => {
+test('concurrent workspace settings and tab updates both persist', async () => {
   await Promise.all([
-    saveSessionConfig(ws, 's1', { model: 'sonnet', speedMode: 'normal' }),
+    saveChatSettings(ws, { model: 'sonnet', speedMode: 'normal' }),
     updateSessionEntry(ws, 's1', { tabId: 'scratchpad' })
   ])
-  expect((await Bun.file(path).json()).sessions).toEqual({
-    s1: { config: { model: 'sonnet', speedMode: 'normal' }, tabId: 'scratchpad' }
+  expect(await Bun.file(path).json()).toMatchObject({
+    chatSettings: { model: 'sonnet', speedMode: 'normal' },
+    sessions: { s1: { tabId: 'scratchpad' } }
   })
-  await saveSessionConfig(ws, 's1', { model: null, speedMode: null })
-  expect(await getSessionConfig(ws, 's1')).toEqual({})
-  expect(await getSessionEntry(ws, 's1')).toEqual({ tabId: 'scratchpad' })
 })
 
-test('renaming a session moves the whole entry and preserves destination config overrides', async () => {
-  await saveSessionConfig(ws, 'temporary', { model: 'sonnet', effort: 'high' })
+test('renaming a session keeps metadata already saved under its real id', async () => {
   await updateSessionEntry(ws, 'temporary', { tabId: 'scratchpad' })
-  await saveSessionConfig(ws, 'native', { model: 'opus' })
+  await updateSessionEntry(ws, 'native', { fork: { fromSessionId: 'parent' } })
   await rename('temporary', 'native')
   expect(await getSessionEntry(ws, 'native')).toEqual({
-    config: { model: 'opus', effort: 'high' },
+    fork: { fromSessionId: 'parent' },
     tabId: 'scratchpad'
   })
   expect((await Bun.file(path).json()).sessions.temporary).toBeUndefined()
@@ -66,15 +63,15 @@ test('session renames move the entry and fork source ids without changing the bo
 })
 
 test('clearing a field with undefined removes it from the file', async () => {
-  await updateSessionEntry(ws, 's1', { tabId: 'scratchpad', config: { model: 'sonnet' } })
+  await updateSessionEntry(ws, 's1', { tabId: 'scratchpad', fork: { fromSessionId: 'parent' } })
   await updateSessionEntry(ws, 's1', { tabId: undefined })
-  expect((await Bun.file(path).json()).sessions.s1).toEqual({ config: { model: 'sonnet' } })
+  expect((await Bun.file(path).json()).sessions.s1).toEqual({ fork: { fromSessionId: 'parent' } })
 })
 
 test('moves malformed stored data aside instead of overwriting it', async () => {
   await Bun.write(path, '{broken')
-  await saveSessionConfig(ws, 's1', { model: 'sonnet' })
-  expect(await getSessionConfig(ws, 's1')).toEqual({ model: 'sonnet' })
+  await updateSessionEntry(ws, 's1', { tabId: 'scratchpad' })
+  expect(await getSessionEntry(ws, 's1')).toEqual({ tabId: 'scratchpad' })
   const aside = (await readdir(join(directory, ws.id))).find(file => file.includes('.corrupt-'))
   expect(aside).toBeDefined()
   expect(await Bun.file(join(directory, ws.id, aside!)).text()).toBe('{broken')

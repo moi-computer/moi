@@ -1,4 +1,3 @@
-import { useWorkspaceState } from '@/client/features/workspace/workspace-state'
 import { type ComponentProps, type ReactNode, memo, useState } from 'react'
 
 import { AnimatePresence, motion } from 'motion/react'
@@ -6,15 +5,14 @@ import { AnimatePresence, motion } from 'motion/react'
 import { IconBolt, IconBoltFilled } from '@tabler/icons-react'
 import { IconUltrafast } from '@/client/components/shared/ultrafast-icon'
 
-import { useSaveSessionConfig, useSessionState } from '../sessions/api'
+import { useChatSettings } from '@/client/features/workspace/workspace-preferences'
 import { useWorkspaceHarness } from '@/client/features/workspace/api'
+import { resolveSelectedModel, resolveSpeedMode } from '@/lib/chat-settings'
 import {
   groupModels,
   hasEffortChoice,
   resolveDisplayedEffort,
   resolveEffortIndex,
-  resolveSpeedMode,
-  resolveSelectedModel,
   sortModelsByHarnessOrder
 } from './model-order'
 import { Button } from '@/client/components/ui/button'
@@ -321,17 +319,9 @@ function EffortPicker({
   )
 }
 
-type ModelPickerProps = {
-  sessionId: string | null
-}
-
-// Model selector for composer surfaces. The workspace's available models come
-// from `/api/workspaces/:id/harness`; effort options follow the selected model.
-// A session id targets that chat's stored config. Null targets the workspace
-// defaults that seed new chats such as the pending view.
-export const ModelPicker = memo(function ModelPicker({ sessionId }: ModelPickerProps) {
+export const ModelPicker = memo(function ModelPicker() {
   const { workspaceId } = useWorkspaceLayoutCtx()
-  const defaults = useWorkspaceState(workspaceId).data?.chatDefaults
+  const [settings, saveSettings] = useChatSettings(workspaceId)
   const { data } = useWorkspaceHarness(workspaceId)
 
   // The SDK prepends a synthetic "default" entry ("Use the default model
@@ -345,35 +335,13 @@ export const ModelPicker = memo(function ModelPicker({ sessionId }: ModelPickerP
       )
     : []
 
-  const sessionConfig = useSessionState(workspaceId, sessionId).data?.config
-  const saveSessionConfig = useSaveSessionConfig(workspaceId)
-
-  const selectedModel = (sessionId ? sessionConfig?.model : undefined) ?? defaults?.model
-  const selectedEffort = (sessionId ? sessionConfig?.effort : undefined) ?? defaults?.effort
-  const selectedSpeedMode =
-    (sessionId ? sessionConfig?.speedMode : undefined) ?? defaults?.speedMode
-
-  const setSelectedModel = (value: string) => {
-    if (sessionId) saveSessionConfig.mutate({ sessionId, patch: { model: value } })
-    else saveSessionConfig.mutate({ patch: { model: value } })
-  }
-
-  const setSelectedEffort = (value: string) => {
-    if (sessionId) saveSessionConfig.mutate({ sessionId, patch: { effort: value } })
-    else saveSessionConfig.mutate({ patch: { effort: value } })
-  }
-
-  const setSelectedSpeedMode = (value: SpeedMode) => {
-    if (sessionId) saveSessionConfig.mutate({ sessionId, patch: { speedMode: value } })
-    else saveSessionConfig.mutate({ patch: { speedMode: value } })
-  }
-
-  const model = resolveSelectedModel(models, selectedModel, defaultEntry?.resolvedModel)
+  const setSelectedSpeedMode = (speedMode: SpeedMode) => saveSettings({ speedMode })
+  const model = resolveSelectedModel(models, settings?.model, defaultEntry?.resolvedModel)
   if (!model) return null
   const effortLevels = model.supportsEffort ? (model.supportedEffortLevels ?? []) : []
-  const currentEffort = resolveDisplayedEffort(effortLevels, selectedEffort, model.defaultEffort)
+  const currentEffort = resolveDisplayedEffort(effortLevels, settings?.effort, model.defaultEffort)
   const showEffort = hasEffortChoice(effortLevels) && currentEffort !== undefined
-  const speedMode = resolveSpeedMode(model, selectedSpeedMode)
+  const speedMode = resolveSpeedMode(model, settings?.speedMode)
 
   return (
     <div className="flex min-w-0 items-center gap-1">
@@ -381,7 +349,7 @@ export const ModelPicker = memo(function ModelPicker({ sessionId }: ModelPickerP
         current={model.value}
         model={model}
         models={models}
-        onValueChange={setSelectedModel}
+        onValueChange={model => saveSettings({ model })}
       />
       {!showEffort && (model.supportsFastMode || model.supportsUltrafastMode) && (
         <SpeedModeToggle
@@ -400,7 +368,7 @@ export const ModelPicker = memo(function ModelPicker({ sessionId }: ModelPickerP
           supportsFastMode={model.supportsFastMode === true}
           supportsUltrafastMode={model.supportsUltrafastMode === true}
           onSpeedModeChange={setSelectedSpeedMode}
-          onValueChange={setSelectedEffort}
+          onValueChange={effort => saveSettings({ effort })}
         />
       )}
     </div>

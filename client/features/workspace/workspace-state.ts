@@ -182,15 +182,12 @@ export function useWorkspaceStateSync(): void {
 }
 
 // A harness replaced a temporary chat id with its real one. Mirrors the
-// server's rename so the chat keeps its tab, settings, pin and build at once.
+// server's rename so the chat keeps its tab, pin and build at once.
 export function renameSessionInState(draft: WorkspaceState, from: string, to: string): void {
   if (from === to) return
   const source = draft.sessions[from]
   if (source) {
-    const target = draft.sessions[to]
-    const config =
-      source.config || target?.config ? { ...source.config, ...target?.config } : undefined
-    draft.sessions[to] = { ...source, ...target, ...(config ? { config } : {}) }
+    draft.sessions[to] = { ...source, ...draft.sessions[to] }
     delete draft.sessions[from]
   }
   for (const session of Object.values(draft.sessions))

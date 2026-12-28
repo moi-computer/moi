@@ -1,11 +1,11 @@
 import { describe, expect, test } from 'bun:test'
 
+import { resolveSpeedMode } from '@/lib/chat-settings'
 import {
   groupModels,
   hasEffortChoice,
   resolveDisplayedEffort,
   resolveEffortIndex,
-  resolveSpeedMode,
   sortModelsByHarnessOrder
 } from '@/client/features/chat/composer/model-order'
 import type { Model } from '@/lib/types'

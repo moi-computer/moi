@@ -235,7 +235,6 @@ describe('session rename', () => {
     const queryClient = new QueryClient()
     __setQueryClientForTests(queryClient)
     const session = {
-      config: { model: 'sonnet' },
       tabId: 'scratchpad' as const,
       fork: { fromSessionId: 'parent', throughMessageId: 'boundary' }
     }

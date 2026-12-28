@@ -30,7 +30,6 @@ import { moiContextSystemReminder, renderMoiContext } from '@/lib/moi-context'
 import { debug } from '../../debug'
 import { tapWire } from '../debug'
 import { broadcast } from '../../state'
-import { hasSessionConfig, saveSessionConfig } from '../../sessions/config'
 import { renameSessionReferences } from '../../sessions/lifecycle'
 import { claudeCodeSpawn } from '../../agent-launcher'
 import { resolveWorkspaceEnv } from '../../workspaces/env'
@@ -435,14 +434,6 @@ async function consume(s: LiveSession) {
           )
         }
         startClaudeSessionTitleJob(s)
-        // Seed explicit startup settings only when no saved picker choice exists.
-        if (!(await hasSessionConfig({ id: s.workspaceId, path: s.workspacePath }, s.sessionId))) {
-          await saveSessionConfig({ id: s.workspaceId, path: s.workspacePath }, s.sessionId, {
-            model: s.model,
-            effort: s.effort,
-            speedMode: s.fastMode ? 'fast' : 'normal'
-          })
-        }
       }
       for (const ev of s.adapter.ingest(msg)) {
         if (ev.kind === 'preview') {

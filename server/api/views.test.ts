@@ -210,7 +210,7 @@ test('deletes a view and its owned state while preserving shared files and data'
   await updateSessionEntry(ws, 'child', metadata)
   await updateSessionEntry(ws, 'follow-up', { tabId: 'views/cards' })
   await updateSessionEntry(ws, 'sibling', { tabId: 'views/other' })
-  await updateSessionEntry(ws, 'workspace', { config: { model: 'test-model' } })
+  await updateSessionEntry(ws, 'workspace', { fork: { fromSessionId: 'parent' } })
   await saveSelectedSession(ws, 'child', 'views/cards')
   await saveSelectedSession(ws, 'child')
   await pinSession(ws, 'follow-up')

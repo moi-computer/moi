@@ -4,7 +4,13 @@ import { jsonRequest, requestJson } from '@/client/api/http'
 import { useUiStore, defaultWorkspaceUi, type WorkspaceUi } from '@/client/store/ui'
 import { useWorkspaceSessionStore } from '@/client/store/workspace-session'
 import { normalizeOpenTabs } from '@/lib/workspace-layout'
-import type { ViewInfo, WorkspaceState, WorkspaceTabId, WorkspaceTabsState } from '@/lib/types'
+import type {
+  ChatSettings,
+  ViewInfo,
+  WorkspaceState,
+  WorkspaceTabId,
+  WorkspaceTabsState
+} from '@/lib/types'
 import { useWorkspaceLayoutCtx } from './workspace-layout-context'
 import {
   getCachedWorkspaceState,
@@ -37,6 +43,23 @@ export function useFloatingChatOpen() {
     [workspaceId, save]
   )
   return [open, setOpen] as const
+}
+
+export function useChatSettings(workspaceId: string) {
+  const { data: settings } = useWorkspaceState(workspaceId, state => state.chatSettings)
+  const { mutate: save } = useWorkspaceStateWrite<ChatSettings>(workspaceId, {
+    request: patch =>
+      requestJson<WorkspaceState>(
+        `/api/workspaces/${workspaceId}/state/chat-settings`,
+        jsonRequest('PATCH', patch),
+        'Couldn’t save chat settings'
+      ),
+    optimistic: (draft, patch) => {
+      draft.chatSettings = { ...draft.chatSettings, ...patch }
+    },
+    errorTitle: 'Couldn’t save chat settings'
+  })
+  return [settings, save] as const
 }
 
 function sameTabs(a: WorkspaceTabId[] | undefined, b: WorkspaceTabId[]) {

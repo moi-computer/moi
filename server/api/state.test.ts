@@ -59,7 +59,7 @@ describe('workspace state API', () => {
 
   test('the chat list is the agent’s, without Moi’s metadata', async () => {
     await call('/sessions/existing/selection', 'PUT', { tabId: 'views/words' })
-    await call('/sessions/existing/config', 'PATCH', { model: 'sonnet' })
+    await call('/state/chat-settings', 'PATCH', { model: 'sonnet' })
     expect(await (await call('/sessions')).json()).toEqual([
       { sessionId: 'existing', summary: 'Existing', lastModified: 1 }
     ])
@@ -115,12 +115,13 @@ describe('workspace state API', () => {
   })
 
   test('chat settings patch merges fields and null clears one', async () => {
-    await state(call('/sessions/s1/config', 'PATCH', { model: 'sonnet', effort: 'high' }))
+    await state(call('/state/chat-settings', 'PATCH', { model: 'sonnet', effort: 'high' }))
     const patched = await state(
-      call('/sessions/s1/config', 'PATCH', { effort: null, speedMode: 'fast' })
+      call('/state/chat-settings', 'PATCH', { effort: null, speedMode: 'fast' })
     )
-    expect(patched.sessions.s1).toEqual({ config: { model: 'sonnet', speedMode: 'fast' } })
-    expect((await call('/sessions/s1/config', 'PATCH', { speedMode: 'yes' })).status).toBe(400)
+    expect(patched.chatSettings).toEqual({ model: 'sonnet', speedMode: 'fast' })
+    expect(patched.sessions).toEqual({})
+    expect((await call('/state/chat-settings', 'PATCH', { speedMode: 'yes' })).status).toBe(400)
   })
 
   test('every write publishes the new state', async () => {
@@ -138,7 +139,7 @@ describe('workspace state API', () => {
   })
 })
 
-test.each([false, true])('chat defaults stay in personal state (remote: %s)', async remote => {
+test.each([false, true])('chat settings stay in personal state (remote: %s)', async remote => {
   const appConfig = await import('../app-config')
   const layout = await import('../workspaces/layout')
   const cloud = spyOn(appConfig, 'getAppConfig').mockReturnValue({
@@ -152,20 +153,20 @@ test.each([false, true])('chat defaults stay in personal state (remote: %s)', as
         workspace_id: 'board'
       })
     else await layout.saveLayout(await layout.loadLayout(workspace.path), workspace.path)
-    expect((await state(call('/state'))).chatDefaults).toBeUndefined()
+    expect((await state(call('/state'))).chatSettings).toBeUndefined()
     const before = await Bun.file(layout.getLayoutPath(workspace.path)).text()
     const saved = await state(
-      call('/state/chat-defaults', 'PATCH', { model: 'sonnet', effort: 'high', speedMode: 'fast' })
+      call('/state/chat-settings', 'PATCH', { model: 'sonnet', effort: 'high', speedMode: 'fast' })
     )
-    expect(saved.chatDefaults).toEqual({ model: 'sonnet', effort: 'high', speedMode: 'fast' })
-    await call('/sessions/existing/config', 'PATCH', { model: 'opus' })
-    expect((await state(call('/state'))).sessions.existing?.config).toEqual({ model: 'opus' })
+    expect(saved.chatSettings).toEqual({ model: 'sonnet', effort: 'high', speedMode: 'fast' })
+    await call('/sessions/existing/selection', 'PUT', { tabId: 'overview' })
+    expect((await state(call('/state'))).chatSettings).toEqual(saved.chatSettings)
     expect(
-      (await state(call('/state/chat-defaults', 'PATCH', { effort: null }))).chatDefaults
+      (await state(call('/state/chat-settings', 'PATCH', { effort: null }))).chatSettings
     ).toEqual({ model: 'sonnet', speedMode: 'fast' })
-    expect((await call('/state/chat-defaults', 'PATCH', { speedMode: 'wrong' })).status).toBe(400)
+    expect((await call('/state/chat-settings', 'PATCH', { speedMode: 'wrong' })).status).toBe(400)
     setWorkspaceStateRoot(join(tempDir, 'state'))
-    expect((await state(call('/state'))).chatDefaults).toEqual({
+    expect((await state(call('/state'))).chatSettings).toEqual({
       model: 'sonnet',
       speedMode: 'fast'
     })

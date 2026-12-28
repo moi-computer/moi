@@ -6,7 +6,6 @@ import type { Options, Query, SDKMessage, SDKUserMessage } from '@anthropic-ai/c
 
 import * as state from '../../state'
 import * as workspaceEnv from '../../workspaces/env'
-import * as sessionConfig from '../../sessions/config'
 import * as executable from '../executable'
 import type { SendMessageInput } from '../types'
 import * as history from './sessions'
@@ -118,7 +117,6 @@ beforeEach(() => {
     spyOn(state, 'broadcast').mockImplementation((_id, frame) => {
       frames.push(frame)
     }),
-    spyOn(sessionConfig, 'hasSessionConfig').mockResolvedValue(true),
     spyOn(titles, 'generateClaudeSessionTitle').mockResolvedValue(null)
   ]
   restores.push(...spies.map(spy => () => spy.mockRestore()))

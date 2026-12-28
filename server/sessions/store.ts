@@ -36,16 +36,12 @@ export async function updateSessionEntry(
   await updateWorkspaceState(ws, state => patchSessionEntry(state, sessionId, patch))
 }
 
-// A temporary id became the harness's real one. Settings saved under either id
-// survive, the real id's winning, and forks of the old id follow it.
+// A temporary id became the harness's real one. Move its tab and fork references.
 export function renameSessionEntry(state: WorkspaceState, from: string, to: string): void {
   if (from === to) return
   const source = state.sessions[from]
   if (source) {
-    const target = state.sessions[to]
-    const config =
-      source.config || target?.config ? { ...source.config, ...target?.config } : undefined
-    state.sessions[to] = { ...source, ...target, ...(config ? { config } : {}) }
+    state.sessions[to] = { ...source, ...state.sessions[to] }
     delete state.sessions[from]
   }
   for (const session of Object.values(state.sessions)) {

@@ -63,7 +63,7 @@ export async function receiveWorkspaceHarness(
       : previous
   )
   changeWorkspaceStateCache(queryClient, id, state => {
-    state.chatDefaults = {}
+    state.chatSettings = {}
     state.selected = {}
     delete state.pinnedSessionId
   })

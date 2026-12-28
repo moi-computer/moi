@@ -99,7 +99,6 @@ export function ChatPanel({
   const composerRef = useRef<HTMLTextAreaElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
   const effectiveSessionId = viewDraft?.sessionId ?? sessionId ?? draftSessionId(tabId)
-  const modelSessionId = viewDraft ? null : (sessionId ?? null)
   const turns = viewDraft ? EMPTY_TURNS : view.turns
   const isWorkspacePendingAnalysis = useUiStore(state =>
     (state.workspaceIdsPendingAnalysis ?? []).includes(workspaceId)
@@ -314,7 +313,6 @@ export function ChatPanel({
             onStop={stop}
             processing={effectiveProcessing}
             sessionId={effectiveSessionId}
-            modelSessionId={modelSessionId}
             availability={agentAvailability}
             chatReady={chatReady}
             annotation={viewDraft ? undefined : annotation}

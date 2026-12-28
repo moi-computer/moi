@@ -44,7 +44,7 @@ type StoredSettings = AppSettings & { harnesses?: unknown[] }
 let _dir = DATA_DIR
 let _store: Conf<StoredSettings> | null = null
 
-// Test seam: point the store at a scratch dir (mirrors setSessionConfigPath).
+// Test seam: point the store at a scratch dir.
 export function setAppSettingsDir(dir: string): void {
   _dir = dir
   _store = null

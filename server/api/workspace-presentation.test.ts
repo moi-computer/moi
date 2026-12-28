@@ -166,9 +166,9 @@ test('concurrent theme and widget edits preserve both changes', async () => {
   expect(await loadLayout(workspaceDir)).toMatchObject({ theme, widgetGrid })
 })
 
-test('layout saves leave personal chat defaults unchanged', async () => {
+test('layout saves leave personal chat settings unchanged', async () => {
   const initial = await loadLayout(workspaceDir)
-  const settings = await api.request(`/api/workspaces/${workspaceId}/state/chat-defaults`, {
+  const settings = await api.request(`/api/workspaces/${workspaceId}/state/chat-settings`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ model: 'chosen-model' })
@@ -182,7 +182,7 @@ test('layout saves leave personal chat defaults unchanged', async () => {
   expect(response.status).toBe(204)
   expect(await loadLayout(workspaceDir)).toEqual({ ...initial, widgetGrid: [] })
   expect(
-    (await (await api.request(`/api/workspaces/${workspaceId}/state`)).json()).chatDefaults
+    (await (await api.request(`/api/workspaces/${workspaceId}/state`)).json()).chatSettings
   ).toEqual({ model: 'chosen-model' })
 })
 
