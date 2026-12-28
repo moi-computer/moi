@@ -521,12 +521,18 @@ describe('Workspace', () => {
       await page.goto('/#/')
       const workspace = page.getByRole('link', { name: 'Open acme-store', exact: true })
       await expect(workspace).toBeVisible()
+      const blur = page.locator('[data-slot="machine-backdrop"]')
+      await expect(blur).toHaveCount(0)
       pause.resolve()
       const spinner = page.getByRole('status', { name: 'Resuming your computer' })
+      await expect(blur).toBeVisible()
+      await expect(spinner).toHaveCount(0)
       await expect(page.getByRole('dialog', { name: 'Resuming your computer' })).toHaveCount(0)
+      await takeSnapshot('paused machine before returning to the tab')
       expect(starts).toEqual([])
       showTab.resolve()
       await page.waitUntil('one visible resume', () => starts.length > 0)
+      await expect(blur).toBeVisible()
       await expect(spinner).toBeVisible()
       await takeSnapshot('resuming machine')
       const readsBeforeResume = suggestionsReads
@@ -534,6 +540,7 @@ describe('Workspace', () => {
       running = true
       sendRunning.resolve()
       await expect(spinner).toHaveCount(0)
+      await expect(blur).toHaveCount(0)
       await page.waitUntil(
         'interrupted suggestions read retried',
         () => suggestionsReads > readsBeforeResume

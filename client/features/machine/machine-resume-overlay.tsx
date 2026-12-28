@@ -8,16 +8,19 @@ import { cn } from '@/client/lib/cn'
 import { useMachineResume } from './use-machine-resume'
 
 export function MachineResumeOverlay() {
-  const { visible, failed, retry } = useMachineResume()
+  const { paused, visible, failed, retry } = useMachineResume()
   const title = failed ? 'Couldn’t wake your computer' : 'Resuming your computer'
 
   return (
     <Dialog.Root open={visible} disablePointerDismissal>
-      <Dialog.Portal>
+      {/* Keep just the backdrop visible until focus opens the dialog. */}
+      <Dialog.Portal keepMounted={paused}>
         <Dialog.Backdrop
+          data-slot="machine-backdrop"
+          hidden={false}
           className={cn(
             'fixed inset-0 z-50 bg-black/5 data-ending-style:opacity-0 motion-safe:data-ending-style:duration-200',
-            failed
+            paused || failed
               ? 'backdrop-blur-lg motion-safe:transition-opacity'
               : 'backdrop-blur-xs motion-safe:transition-[backdrop-filter,opacity] motion-safe:duration-3000 motion-safe:ease-linear starting:motion-safe:backdrop-blur-lg'
           )}
@@ -33,11 +36,13 @@ export function MachineResumeOverlay() {
               <Button onClick={retry}>Retry</Button>
             </>
           ) : (
-            <Spinner
-              aria-label={title}
-              className="size-6 text-muted-foreground transition-[visibility] delay-3000 duration-0 starting:invisible"
-              stroke={1.5}
-            />
+            !paused && (
+              <Spinner
+                aria-label={title}
+                className="size-6 text-muted-foreground transition-[visibility] delay-3000 duration-0 starting:invisible"
+                stroke={1.5}
+              />
+            )
           )}
         </Dialog.Popup>
       </Dialog.Portal>

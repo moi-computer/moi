@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from 'react'
 import { type Query, useQueryClient } from '@tanstack/react-query'
 
 import { HttpError, requestJson } from '@/client/api/http'
@@ -19,12 +19,16 @@ function resumeState(status: MachineSnapshot['status'] | undefined): ResumeState
 export function useMachineResume() {
   const queries = useQueryClient()
   const [state, setState] = useState<ResumeState>('idle')
+  const [inBackground, setInBackground] = useState(document.visibilityState === 'hidden')
+  const status = useSyncExternalStore(machine.subscribe, machine.getSnapshot)?.status
 
   useEffect(() => {
     const controller = new AbortController()
     const { signal } = controller
     const wake = (event: Event) => {
-      if (document.visibilityState !== 'visible' || !document.hasFocus()) return
+      if (document.visibilityState === 'hidden') return setInBackground(true)
+      if (!document.hasFocus()) return
+      setInBackground(false)
       let next = resumeState(machine.getSnapshot()?.status)
       if (next === 'idle' || next === 'waiting-for-stop') {
         if (event.type !== 'focus' && event.type !== 'visibilitychange') return
@@ -132,6 +136,7 @@ export function useMachineResume() {
   }, [state])
 
   return {
+    paused: state === 'idle' && inBackground && (status === 'hibernated' || status === 'stopped'),
     visible: state === 'waking' || state === 'failed',
     failed: state === 'failed',
     retry: () => setState('waking')
