@@ -3,7 +3,7 @@ import { open, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { z } from 'zod'
 import { MAX_FILE_BYTES, OperationError, statWorkspaceFile, writeWorkspaceFile } from './files'
-import { key, stagingDirectory, withFileLock } from './staging'
+import { key, reserveUpload, stagingDirectory, withFileLock } from './staging'
 
 const id = z.string().uuid()
 const digest = z.string().regex(/^[0-9a-f]{64}$/)
@@ -55,7 +55,8 @@ export async function handleUpload(root: string, path: string | ImageConsumer, r
     return Response.json(await statWorkspaceFile(root, path))
   }
   const scope = typeof path === 'string' ? path : '\0image'
-  const part = join(await stagingDirectory(), `${key(root, scope, command.id)}.part`)
+  const directory = await stagingDirectory()
+  const part = join(directory, `${key(root, scope, command.id)}.part`)
   return withFileLock(part, async () => {
     if (command.op === 'chunk') {
       if (command.offset + bytes.length > MAX_FILE_BYTES) {
@@ -63,13 +64,15 @@ export async function handleUpload(root: string, path: string | ImageConsumer, r
         throw new OperationError('Files can be up to 100 MB (100,000,000 bytes)', 413)
       }
       const flags = command.offset === 0 ? constants.O_CREAT | constants.O_EXCL : constants.O_APPEND
-      const file = await open(part, flags | constants.O_WRONLY | constants.O_NOFOLLOW, 0o600).catch(
-        error => {
+      const openPart = () =>
+        open(part, flags | constants.O_WRONLY | constants.O_NOFOLLOW, 0o600).catch(error => {
           if (error.code === 'EEXIST' || error.code === 'ENOENT')
             throw new OperationError('Upload expired or offset changed', 409)
           throw error
-        }
-      )
+        })
+      const file =
+        command.offset === 0 ? await reserveUpload(directory, openPart) : await openPart()
+      if (!file) throw new OperationError('Too many uploads in progress; try again later', 429)
       try {
         if ((await file.stat()).size !== command.offset)
           throw new OperationError('Upload offset changed', 409)

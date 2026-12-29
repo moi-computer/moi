@@ -32,10 +32,20 @@ export async function withFileLock<T>(name: string, run: () => Promise<T>) {
   }
 }
 
+const partName = /^[a-f0-9]{64}\.part$/
+
+export async function reserveUpload<T>(directory: string, create: () => Promise<T>) {
+  return withFileLock(join(directory, 'reserve'), async () => {
+    const entries = await readdir(directory)
+    if (entries.filter(name => partName.test(name)).length >= 16) return
+    return create()
+  })
+}
+
 export async function expireUploads(now = Date.now()) {
   const directory = await stagingDirectory()
   for (const entry of await readdir(directory)) {
-    if (!/^[a-f0-9]{64}\.part$/.test(entry)) continue
+    if (!partName.test(entry)) continue
     const file = join(directory, entry)
     const stale = async () => now - (await lstat(file)).mtimeMs > 10 * 60_000
     try {
