@@ -1,7 +1,7 @@
 import { recordGatewayActivity } from '../collab/agent-activity'
 import { leaveRemoteWorkspace, syncRemoteWorkspaces } from '../workspaces/remote'
-import { executeScratchOp } from '../scratchpad/executor'
-import type { ScratchOp, WorkspaceInfoResponse } from '@/lib/types'
+import { uploadScratchpadAsset, uploadScratchpadEdit } from '../scratchpad/upload'
+import type { WorkspaceInfoResponse } from '@/lib/types'
 import { workspaceApiBase, parseRemoteWorkspaceTarget } from '@/lib/workspace-config'
 import {
   chooseWorkspaceHarness,
@@ -77,7 +77,7 @@ import {
 } from '../workspaces/registry'
 import { changeWorkspaceTrash, stopWorkspaceActivity } from '../workspaces/trash'
 import { loadScratchpadDoc, saveScratchpadDoc } from '../scratchpad/document'
-import { MAX_ASSET_BYTES, scratchpadAssetFile, storeScratchpadAsset } from '../scratchpad/assets'
+import { AssetTooLarge, scratchpadAssetFile } from '../scratchpad/assets'
 import {
   deselectSession,
   getPinnedSession,
@@ -853,18 +853,10 @@ one.put('/config', ownerWorkspace, async c => {
 // written server-side (see server/scratchpad/executor.ts). See docs/moi-scratchpad.md.
 one.post('/scratchpad/ops', ownerWorkspace, async c => {
   try {
-    const form = await c.req.formData()
-    const op = JSON.parse(String(form.get('op'))) as ScratchOp | null
-    if (!op || typeof op.kind !== 'string') return c.text('Invalid scratchpad edit', 400)
-    let imageBytes: Uint8Array | undefined
-    if (op.kind === 'add-image') {
-      const image = form.get('image')
-      if (!(image instanceof File)) return c.text('Image file is required', 400)
-      imageBytes = new Uint8Array(await image.arrayBuffer())
-    }
     const ws = c.get('ws')
-    return c.json(await executeScratchOp(ws.path, ws.id, op, imageBytes))
+    return c.json(await uploadScratchpadEdit(ws.path, ws.id, c.req.raw))
   } catch (error) {
+    if (error instanceof AssetTooLarge) return c.text(error.message, 413)
     return c.text(error instanceof Error ? error.message : 'Scratchpad edit failed', 400)
   }
 })
@@ -894,17 +886,12 @@ one.put('/scratchpad', ownerWorkspace, async c => {
 // browser's TLAssetStore POSTs the raw file here on paste and resolves `asset:`
 // srcs back through the GET when rendering.
 one.post('/scratchpad/assets', ownerWorkspace, async c => {
-  const length = Number(c.req.header('content-length') ?? 0)
-  if (length > MAX_ASSET_BYTES) {
-    return c.text(`Asset too large (max ${MAX_ASSET_BYTES / (1024 * 1024)} MB)`, 413)
+  try {
+    return c.json(await uploadScratchpadAsset(c.get('ws').path, c.req.raw))
+  } catch (error) {
+    if (error instanceof AssetTooLarge) return c.text(error.message, 413)
+    return c.text('Invalid or incomplete asset upload', 400)
   }
-  const bytes = new Uint8Array(await c.req.arrayBuffer())
-  if (bytes.length === 0) return c.text('Empty body', 400)
-  if (bytes.length > MAX_ASSET_BYTES) {
-    return c.text(`Asset too large (max ${MAX_ASSET_BYTES / (1024 * 1024)} MB)`, 413)
-  }
-  const mimeType = c.req.header('content-type') ?? 'application/octet-stream'
-  return c.json(await storeScratchpadAsset(c.get('ws').path, bytes, mimeType))
 })
 
 // The file name is content-addressed (sha256 of the bytes), so a hit is
