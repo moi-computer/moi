@@ -15,7 +15,7 @@
 // workspace-agnostic.
 import { realpathSync, statSync, type Stats } from 'node:fs'
 import { mkdir, readdir, rm, stat } from 'node:fs/promises'
-import { join, resolve, sep } from 'path'
+import { join, relative, resolve, sep } from 'path'
 
 import { analyzeDependencies, resolveSource, scanSources } from './dependencies'
 import type { AppletKind } from './build-applet'
@@ -353,6 +353,11 @@ export function resolveWorkspaceMediaFile(workspaceRoot: string, tail: string): 
   if (realTarget !== realRoot && !realTarget.startsWith(realRoot + sep)) {
     return new Response('Forbidden', { status: 403 })
   }
+  const canonical = relative(realRoot, realTarget)
+  if (canonical.split(sep).some(segment => segment.startsWith('.'))) {
+    return new Response('Forbidden', { status: 403 })
+  }
+  if (!FS_MEDIA_RE.test(canonical)) return new Response('Unsupported file type', { status: 415 })
   return realTarget
 }
 

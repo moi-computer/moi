@@ -8,6 +8,7 @@ import { readImageRelPath } from '@/client/features/chat/messages/tool-group/rea
 import type { ToolCall } from '@/lib/types'
 
 import { serveWorkspaceImagePreview } from '../workspaces/preview'
+import { serveWorkspaceFile } from '../applets'
 
 async function makeWorkspace() {
   const root = mkdtempSync(join(tmpdir(), 'moi-preview-'))
@@ -23,6 +24,18 @@ async function makeWorkspace() {
 }
 
 describe('serveWorkspaceImagePreview', () => {
+  test('streaming and previews reject hidden paths and disguised private files', async () => {
+    const root = await makeWorkspace()
+    await Bun.write(join(root, '.moi/people/avatar.webp'), Bun.file(join(root, 'big.png')))
+    symlinkSync(join(root, '.moi/people'), join(root, 'people'))
+    symlinkSync(join(root, 'notes.txt'), join(root, 'notes.png'))
+    for (const serve of [serveWorkspaceFile, serveWorkspaceImagePreview]) {
+      expect((await serve(root, '.moi/people/avatar.webp')).status).toBe(403)
+      expect((await serve(root, 'people/avatar.webp')).status).toBe(403)
+      expect((await serve(root, 'notes.png')).status).toBe(415)
+    }
+  })
+
   test('downscales a large image to the preview edge as webp', async () => {
     const root = await makeWorkspace()
     const res = await serveWorkspaceImagePreview(root, 'big.png')
