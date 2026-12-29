@@ -31,6 +31,23 @@ const isolate = [
   '/dev'
 ]
 const launch = { cwd: '/', env: { PATH: '/usr/bin:/bin' } }
+const setupRuntime = `
+uid=$(/usr/bin/id -u)
+gid=$(/usr/bin/id -g)
+printf 'agent:x:%s:%s::/home:/bin/sh\\n' "$uid" "$gid" > /etc/passwd
+printf 'agent:x:%s:\\n' "$gid" > /etc/group
+mkdir /etc/alternatives
+for awk in /usr/bin/mawk /usr/bin/gawk /usr/bin/original-awk; do
+  if [ -x "$awk" ]; then
+    ln -s "$awk" /etc/alternatives/awk
+    break
+  fi
+done
+if [ -x /usr/bin/which.debianutils ]; then
+  ln -s /usr/bin/which.debianutils /etc/alternatives/which
+fi
+exec "$@"
+`
 let privateProc: boolean | undefined
 
 function procMount() {
@@ -102,6 +119,10 @@ export function spawnShell(id: string, root: string, command: string) {
         procMount(),
         '/proc',
         '--size',
+        '65536',
+        '--tmpfs',
+        '/etc',
+        '--size',
         '16777216',
         '--tmpfs',
         '/home',
@@ -124,6 +145,10 @@ export function spawnShell(id: string, root: string, command: string) {
         '--setenv',
         'PATH',
         '/usr/local/bin:/usr/bin:/bin',
+        '/bin/sh',
+        '-ec',
+        setupRuntime,
+        'moi-exec',
         ...args
       ]),
       { ...options, ...launch }

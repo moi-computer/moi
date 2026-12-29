@@ -109,6 +109,8 @@ On [managed machines](config.md#managed-machines), the service authorizes reques
 
 Managed `exec` starts a new offline Bubblewrap shell in `/workspace` with a private home. Everyone with command access to that workspace shares its `/tmp` across calls. Scratch uses the host's bounded shared-memory filesystem, not the workspace drive. It expires after an hour with no active commands, on workspace removal, or when the service stops. Copy results into the workspace before then.
 
+On hosts that cannot mount a private `/proc`, the shell leaves it empty. Some runtimes, including Bun 1.4.4, can fail to run scripts there even when their version command works. Use `python3` or `node` for scripts on those hosts.
+
 `exec` streams stdout and stderr and returns the remote exit code; `--json` emits newline-delimited `stdout`, `stderr`, and final `exit` events. Ctrl-C sends a signed cancellation for that execution and kills its process group; only the same caller in the same workspace can cancel it. An interrupted connection is not retried, because the command may already have changed files.
 
 Owner-executed workspace commands finish before returning, with up to 8 MiB per output stream; use `exec` for long streamed output.
