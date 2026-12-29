@@ -1,15 +1,14 @@
 import { describe, expect, test } from 'bun:test'
 
+import { CAPTURE_AREA_PAD_PX, captureAreaFilter } from '@/client/lib/capture-area-filter'
 import type { AppletThumbnail } from '@/lib/types'
 
 import {
-  CAPTURE_AREA_PAD_PX,
   SLOW_CAPTURE_MS,
   THUMBNAIL_FRESH_MS,
   THUMBNAIL_MAX_EDGE,
   THUMBNAIL_PIXEL_RATIO,
   appletThumbnailRevision,
-  captureAreaFilter,
   collectAppletThumbnailUpdates,
   exceedsCaptureBudget,
   isAppletThumbnailStale,
@@ -121,6 +120,15 @@ describe('applet thumbnails', () => {
     // non-element nodes always pass.
     expect(keep(asNode(box({ top: 5000, bottom: 5000, left: 0, right: 0 })))).toBe(true)
     expect(keep(asNode(box({ top: 5000, bottom: 6000, left: 0, right: 100 }, [], 3)))).toBe(true)
+  })
+
+  test('restoring scroll keeps earlier rows and columns while skipping hidden and later content', () => {
+    const keep = captureAreaFilter(frame(), { restoreScrollPosition: true })
+    expect(keep(asNode(box({ top: -400, bottom: -300, left: 0, right: 100 })))).toBe(true)
+    expect(keep(asNode(box({ top: 0, bottom: 100, left: -400, right: -300 })))).toBe(true)
+    expect(keep(asNode(box({ top: 300, bottom: 400, left: 0, right: 100 })))).toBe(false)
+    expect(keep(asNode(box({ top: 0, bottom: 100, left: 300, right: 400 })))).toBe(false)
+    expect(keep(asNode(zeroBox('none')))).toBe(false)
   })
 
   test('prunes hidden zero-size subtrees but keeps structural wrappers', () => {

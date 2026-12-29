@@ -1,3 +1,5 @@
+import { captureAreaFilter } from '@/client/lib/capture-area-filter'
+
 const MAX_CAPTURE_EDGE = 1568
 const ASSET_TIMEOUT_MS = 1_000
 const CAPTURE_TIMEOUT_MS = 10_000
@@ -35,6 +37,7 @@ export async function captureElement(element: HTMLElement): Promise<HTMLCanvasEl
 
   const { createContext, destroyContext, domToCanvas } = await import('modern-screenshot')
   const run = async () => {
+    const features = { restoreScrollPosition: true }
     const context = await createContext(element, {
       width: Math.round(bounds.width),
       height: Math.round(bounds.height),
@@ -42,7 +45,8 @@ export async function captureElement(element: HTMLElement): Promise<HTMLCanvasEl
       type: 'image/png',
       backgroundColor: getComputedStyle(element).backgroundColor,
       timeout: ASSET_TIMEOUT_MS,
-      features: { restoreScrollPosition: true },
+      filter: captureAreaFilter(element, features),
+      features,
       style: { overflow: 'hidden' },
       onCloneEachNode: hideCloneScrollbars
     })

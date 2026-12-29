@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 
 import { useAppletThumbnailRecords, useSaveAppletThumbnails } from '@/client/features/applets/api'
 import { useWorkspaceId } from '@/client/features/workspace/workspace-context'
+import { captureAreaFilter } from '@/client/lib/capture-area-filter'
 import { useLatestRef } from '@/client/lib/use-latest-ref'
 import type { AppletKind, AppletThumbnail, AppletThumbnailUpdate } from '@/lib/types'
 import { appletId } from './applet-cache'
@@ -18,14 +19,6 @@ const THUMBNAIL_FORMAT_REVISION = '1000px-3x-webp-q80-v1'
 const SETTLE_MS = 5_000
 const ASSET_TIMEOUT_MS = 1_000
 const CAPTURE_TIMEOUT_MS = 10_000
-
-// Content outside the capture frame is clipped from the rendered image, so
-// cloning it is pure main-thread cost: the DOM clone + style-inline walk is
-// synchronous and scales with node count, and a view with a few thousand list
-// rows freezes the page for minutes while the user types in the chat. The
-// capture filter keeps only elements that can reach the frame, padded a little
-// so edge shadows survive.
-export const CAPTURE_AREA_PAD_PX = 100
 
 // Even in-frame content has a ceiling: past this many kept elements the
 // synchronous clone is guaranteed to jank (measured well over SLOW_CAPTURE_MS),
@@ -90,49 +83,6 @@ const timeoutNull = (ms: number) =>
   new Promise<null>(resolve => {
     setTimeout(() => resolve(null), ms)
   })
-
-type CaptureRect = Pick<DOMRect, 'top' | 'bottom' | 'left' | 'right' | 'width' | 'height'>
-
-type CaptureRectSource = { getBoundingClientRect: () => CaptureRect }
-
-// The clone filter: keep an element only when its box can reach the capture
-// frame. Zero-size elements stay unless hidden — `display: contents` wrappers
-// and collapsed positioning hosts report an empty rect while their children
-// are visible, but a `display: none` element heads a subtree where every
-// descendant also reports a zero box, and keeping it would spend the budget
-// and the clone on invisible content. Excluding an element excludes its whole
-// subtree, which is what makes capturing a long scrollable list cheap: every
-// off-screen row costs one rect read instead of a full clone.
-//
-// Known tradeoff: an off-frame ancestor is pruned even if an absolutely- or
-// fixed-positioned descendant would render back inside the frame. Rects are
-// post-transform and zero-size hosts are kept, so in practice this only costs
-// decorative thumbnail fidelity for escape-positioned content — never keep
-// whole off-screen subtrees to chase it; that is the freeze this filter fixes.
-export function captureAreaFilter(
-  root: CaptureRectSource,
-  pad = CAPTURE_AREA_PAD_PX
-): (node: Node) => boolean {
-  const frame = root.getBoundingClientRect()
-  const top = frame.top - pad
-  const bottom = frame.bottom + pad
-  const left = frame.left - pad
-  const right = frame.right + pad
-  return node => {
-    // Literal ELEMENT_NODE: the global `Node` constant isn't available in the
-    // DOM-less test runtime.
-    if (node.nodeType !== 1) return true
-    const element = node as Element
-    const rect = element.getBoundingClientRect()
-    if (rect.width === 0 && rect.height === 0) {
-      // Optional chains double as the test seam: fake nodes without a document
-      // read as structural wrappers and stay kept.
-      const display = element.ownerDocument?.defaultView?.getComputedStyle(element).display
-      return display !== 'none'
-    }
-    return rect.bottom > top && rect.top < bottom && rect.right > left && rect.left < right
-  }
-}
 
 type CaptureTreeNode = { children: Iterable<CaptureTreeNode> } & Node
 
