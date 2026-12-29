@@ -27,7 +27,7 @@ export function OnboardingIdeaDisk({ idea, state, onSelect }: OnboardingIdeaDisk
       onClick={onSelect}
       style={getWorkspaceThemeStyle(theme)}
       className={cn(
-        'relative mx-auto flex min-h-96 w-full max-w-sm min-w-0 flex-col rounded-2xl bg-transparent px-5 pb-6 text-center font-sans text-primary-foreground drop-shadow-sm outline-none lg:max-w-none',
+        'relative mx-auto flex min-h-96 w-full max-w-sm min-w-0 flex-col rounded-2xl bg-transparent px-5 pb-6 text-center font-sans text-primary-foreground drop-shadow-md outline-none lg:max-w-none',
         'lg:first:translate-y-6 lg:first:-rotate-4 lg:last:translate-y-5 lg:last:rotate-3',
         'focus-visible:ring-3 focus-visible:ring-ring/50 enabled:cursor-pointer enabled:hover:drop-shadow-lg',
         'motion-safe:transition-[translate,filter] motion-safe:duration-200 motion-safe:enabled:hover:-translate-y-1 motion-safe:enabled:active:translate-y-0',
@@ -43,14 +43,14 @@ export function OnboardingIdeaDisk({ idea, state, onSelect }: OnboardingIdeaDisk
         aria-hidden="true"
         className="relative mb-4 ml-2 h-24 w-2/3 shrink-0 overflow-hidden rounded-b-xl"
       >
-        <span className="absolute inset-x-0 -top-2 bottom-0 flex justify-end rounded-b-lg px-1.5 pt-2 pb-1.5 inset-shadow-[0_0_2px_1px] inset-shadow-foreground/15">
-          <span className="relative w-3/4 rounded-b-lg bg-background/80">
-            <span className="absolute inset-y-2 right-4 w-1/4 rounded-xs bg-primary" />
+        <span className="absolute inset-x-0 -top-2 bottom-0 flex justify-end rounded-b-lg px-1.5 pt-2 pb-1.5 inset-shadow-[1px_2px_5px_1px] inset-shadow-foreground/25">
+          <span className="relative w-3/4 rounded-b-lg bg-background/80 shadow-sm inset-shadow-[0_-2px_2px] inset-shadow-foreground/15">
+            <span className="absolute inset-y-2 right-4 w-1/4 rounded-xs bg-primary inset-shadow-[1px_2px_4px] inset-shadow-foreground/35" />
           </span>
         </span>
       </span>
-      <span className="relative mx-2 my-2 flex flex-1 rounded-lg p-1.5 inset-shadow-[0_0_2px_1px] inset-shadow-foreground/15">
-        <span className="relative flex flex-1 flex-col items-center justify-center gap-3 rounded-md bg-background px-4 py-8 text-foreground">
+      <span className="relative mx-2 my-2 flex flex-1 rounded-lg p-1.5 inset-shadow-[1px_2px_4px] inset-shadow-foreground/25">
+        <span className="relative flex flex-1 flex-col items-center justify-center gap-3 rounded-sm bg-background px-4 py-8 text-foreground shadow-xs">
           <span className="flex max-w-full items-center justify-center gap-2">
             <WorkspaceIcon
               icon={{ type: 'glyph', value: idea.icon, background: 'theme' }}
@@ -84,7 +84,7 @@ function ViewSticker({ view, index }: ViewStickerProps) {
     <Badge
       variant="outline"
       className={cn(
-        'absolute h-8 max-w-1/2 min-w-0 gap-1.5 rounded-md border-0 bg-background px-2 py-1.5 text-xs font-normal ring-1 ring-border',
+        'absolute h-8 max-w-1/2 min-w-0 gap-1.5 rounded-sm border-0 bg-background px-2 py-1.5 text-xs font-normal shadow-sm',
         rotation,
         index === 0 && 'top-0 right-8 -translate-y-1/2',
         index === 1 && 'bottom-0 -left-2 translate-y-1/2',
@@ -120,9 +120,9 @@ function DiskBackground({ className }: DiskBackgroundProps) {
           <use href={`#${shapeId}`} />
         </clipPath>
       </defs>
-      <use href={`#${shapeId}`} />
+      <use href={`#${shapeId}`} className="stroke-background/20" strokeWidth="2" />
       <foreignObject width="360" height="400" clipPath={`url(#${clipId})`}>
-        <div className="size-full rounded-xl inset-shadow-[0_0_16px_color-mix(in_oklab,var(--color-white)_20%,transparent)]" />
+        <div className="size-full rounded-xl texture-noise shadow-[inset_-1px_-4px_3px] inset-shadow-[1px_2px_3px] shadow-foreground/25 inset-shadow-background/30" />
       </foreignObject>
     </svg>
   )
