@@ -34,6 +34,7 @@ import {
   useScratchpadSnapshot
 } from './use-scratchpad-snapshot'
 import { ScratchStyleBar, ScratchToolbar } from './scratchpad-controls'
+import { MAX_IMAGE_DIMENSION, ScratchFileDrops } from './scratch-file-drops'
 
 const AUTOSAVE_MS = 500
 
@@ -168,14 +169,6 @@ const SCRATCH_OVERRIDES: TLUiOverrides = {
 
 // One page only — disables the page selector and all multi-page UI.
 const SCRATCH_OPTIONS = { maxPages: 1 }
-
-// Browser drag/drop/paste limits (tldraw defaults: reject >10MB, no rescale). We
-// accept larger drops and rescale big images to fit so a phone-sized photo lands
-// as a lightweight asset instead of bloating the snapshot's sidecar files. The
-// size check runs BEFORE the rescale, so a 100 MB drop is admitted and then shrunk.
-// (The agent's `moi scratch add image` path has its own presets — see the
-// executor's IMAGE_PRESETS; this only governs what the browser accepts.)
-const MAX_IMAGE_DIMENSION = 2048
 
 // The Scratchpad surface: a real tldraw editor, hydrated from and autosaved to
 // `.moi/.scratchpad.json` via REST. One canvas shared by the user and the agent —
@@ -349,7 +342,9 @@ function WorkspaceScratchpad({ workspaceId }: { workspaceId: string }) {
           // chat) without ever DOM-focusing the canvas. Instead onMount focuses
           // the editor on open and a pointerdown handler toggles it thereafter.
           autoFocus={false}
-        />
+        >
+          <ScratchFileDrops />
+        </Tldraw>
       </div>
       {editor && <ScratchToolbar editor={editor} />}
       {editor && <ScratchStyleBar editor={editor} />}
