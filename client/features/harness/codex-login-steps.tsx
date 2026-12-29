@@ -1,18 +1,19 @@
 import { useEffect, useState } from 'react'
 
-import { IconCopy, IconCheck } from '@tabler/icons-react'
+import { IconArrowUpRight, IconCheck, IconChevronRight, IconCopy } from '@tabler/icons-react'
 
 import { buttonVariants } from '@/client/components/ui/button'
-import { LoginSteps, LoginStep } from './login-steps'
 import { cn } from '@/client/lib/cn'
+import { LoginStep, LoginSteps } from './login-steps'
 
-type DeviceLoginStepsProps = {
+type CodexLoginStepsProps = {
   code: string
   url: string
 }
 
-export function DeviceLoginSteps({ code, url }: DeviceLoginStepsProps) {
+export function CodexLoginSteps({ code, url }: CodexLoginStepsProps) {
   const [copied, setCopied] = useState(false)
+  const [waiting, setWaiting] = useState(false)
 
   useEffect(() => {
     if (!copied) return
@@ -30,6 +31,19 @@ export function DeviceLoginSteps({ code, url }: DeviceLoginStepsProps) {
   return (
     <LoginSteps>
       <LoginStep number={1}>
+        <p>Enable device code sign-in for Codex in ChatGPT settings</p>
+        <a
+          href="https://chatgpt.com/settings/security#security-device-code-sign-in"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex min-h-8 flex-wrap items-center justify-center gap-1 font-medium focus-visible:ring-3 focus-visible:ring-ring/50"
+        >
+          Settings
+          <IconChevronRight size={16} stroke={1.75} aria-hidden="true" />
+          Security and login
+        </a>
+      </LoginStep>
+      <LoginStep number={2}>
         <p>Copy the one-time device code provided below</p>
         <div className="flex h-8 items-center gap-2 rounded-lg border border-input bg-accent pr-2 pl-3">
           <code className="cursor-text text-sm font-medium select-text">{code}</code>
@@ -58,10 +72,17 @@ export function DeviceLoginSteps({ code, url }: DeviceLoginStepsProps) {
           </button>
         </div>
       </LoginStep>
-      <LoginStep number={2}>
-        <p>Log in to ChatGPT, paste the code, then come back to Moi</p>
-        <a href={url} target="_blank" rel="noopener noreferrer" className={buttonVariants()}>
-          Open ChatGPT
+      <LoginStep number={3} waiting={waiting}>
+        <p>Log in to ChatGPT, paste the code, and come back to this page</p>
+        <a
+          href={url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className={buttonVariants()}
+          onClick={() => setWaiting(true)}
+        >
+          Connect ChatGPT
+          <IconArrowUpRight data-icon="inline-end" stroke={1.5} aria-hidden="true" />
         </a>
       </LoginStep>
     </LoginSteps>

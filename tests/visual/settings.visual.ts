@@ -77,7 +77,7 @@ describe('Settings', () => {
       })
       const setup = page.getByRole('button', { name: 'Set up ChatGPT' })
       const dialog = page.getByRole('dialog', { name: 'Set up ChatGPT' })
-      const link = dialog.getByRole('link', { name: 'Open ChatGPT' })
+      const link = dialog.getByRole('link', { name: 'Connect ChatGPT' })
       await page.goto('/#/settings')
       await expect(setup).toBeVisible()
       await expect(page.getByText('Ready', { exact: true })).toBeVisible()

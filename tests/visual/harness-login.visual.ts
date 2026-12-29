@@ -18,7 +18,19 @@ test('setup preview switches from cloud to a mock local installation', async pag
   await takeSnapshot('local install')
   await install.click()
   await expect(page.getByRole('button', { name: 'Installing…' })).toBeDisabled()
-  await expect(page.getByRole('link', { name: 'Open ChatGPT' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Connect ChatGPT' })).toBeVisible()
+})
+
+test('cloud ChatGPT waits for sign-in after opening the connection link', async page => {
+  await page.goto('/?environment=cloud&harness=codex&scenario=login#workspace-setup')
+  const connect = page.getByRole('link', { name: 'Connect ChatGPT' })
+  const waiting = page.getByRole('status', { name: 'Waiting for sign-in' })
+  await expect(connect).toBeVisible()
+  await expect(waiting).toHaveCount(0)
+  await connect.click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click()
+  await expect(waiting).toBeVisible()
+  await expect(connect).toBeVisible()
 })
 
 test('setup preview shows the unavailable agent message', async page => {
@@ -38,7 +50,7 @@ test('setup preview lets you retry a login failure', async page => {
   await expect(page.getByText('Sign-in failed or expired')).toBeVisible()
   await takeSnapshot('login error')
   await page.getByRole('button', { name: 'Try again' }).click()
-  await expect(page.getByRole('link', { name: 'Open Claude' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Connect Claude' })).toBeVisible()
 })
 
 for (const type of ['claude-code', 'codex'] as const) {
@@ -52,10 +64,11 @@ for (const type of ['claude-code', 'codex'] as const) {
         await expect(page.getByRole('textbox', { name: 'Authorization code' })).toBeVisible()
         await expect(page.getByRole('button', { name: 'Continue' })).toBeDisabled()
       } else {
+        await expect(page.getByRole('link', { name: /Security and login/ })).toBeVisible()
         await expect(page.getByRole('button', { name: 'Copy code' })).toBeVisible()
-        await expect(page.getByRole('link', { name: 'Open ChatGPT' })).toBeVisible()
+        await expect(page.getByRole('link', { name: 'Connect ChatGPT' })).toBeVisible()
       }
-      await expect(page.getByRole('listitem')).toHaveCount(2)
+      await expect(page.getByRole('listitem')).toHaveCount(type === 'codex' ? 3 : 2)
     },
     {
       viewports: { desktop: { width: 1280, height: 800 }, mobile: { width: 390, height: 844 } },

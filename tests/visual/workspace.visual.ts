@@ -1738,11 +1738,11 @@ test(
     )
     await page.goto(remotePage)
     const setup = page.getByRole('region', { name: 'Workspace setup' })
-    await expect(setup.getByRole('link', { name: 'Open ChatGPT' })).toBeVisible()
+    await expect(setup.getByRole('link', { name: 'Connect ChatGPT' })).toBeVisible()
     await setup.getByRole('button', { name: 'Skip for now' }).click()
     await expect(setup).toHaveCount(0)
     await page.getByRole('button', { name: 'Add agent' }).click()
-    await expect(setup.getByRole('link', { name: 'Open ChatGPT' })).toBeVisible()
+    await expect(setup.getByRole('link', { name: 'Connect ChatGPT' })).toBeVisible()
   },
   {
     ...remoteOptions,
@@ -1819,13 +1819,13 @@ test(
     )
     await page.goto(remotePage)
     const setup = page.getByRole('region', { name: 'Workspace setup' })
-    await expect(setup.getByRole('link', { name: 'Open ChatGPT' })).toBeVisible()
+    await expect(setup.getByRole('link', { name: 'Connect ChatGPT' })).toBeVisible()
     await setup.getByRole('button', { name: 'Skip for now' }).click()
     await expect(page.getByRole('button', { name: 'Add agent' })).toBeVisible()
     await takeSnapshot('add agent in the workspace header')
     await page.getByRole('button', { name: 'Create tab' }).click()
     await page.getByRole('menuitem', { name: 'New view' }).click()
-    await expect(setup.getByRole('link', { name: 'Open ChatGPT' })).toBeVisible()
+    await expect(setup.getByRole('link', { name: 'Connect ChatGPT' })).toBeVisible()
     await expect(setup.getByRole('heading', { name: 'Choose your agent' })).toHaveCount(0)
     await expect(page.getByRole('dialog')).toHaveCount(0)
     await expect(page.getByRole('link', { name: 'Home', exact: true })).toBeVisible()
@@ -1835,7 +1835,7 @@ test(
     await expect(setup).toHaveCount(0)
     const addAgent = page.getByRole('button', { name: 'Add agent' })
     await addAgent.click()
-    await expect(setup.getByRole('link', { name: 'Open ChatGPT' })).toBeVisible()
+    await expect(setup.getByRole('link', { name: 'Connect ChatGPT' })).toBeVisible()
     expect(starts).toBe(1)
     signedIn = true
     await expect(setup).toHaveCount(0)

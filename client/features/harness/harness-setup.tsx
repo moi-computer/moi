@@ -45,7 +45,7 @@ export function HarnessSetup({
 
   const footer = <SetupSkipButton disabled={pending} onClick={onSkip} />
   return (
-    <SetupScreen className={harness ? 'max-w-sm' : 'max-w-4xl'} footer={footer}>
+    <SetupScreen className={harness ? 'max-w-3xl' : 'max-w-4xl'} footer={footer}>
       {renderStep()}
     </SetupScreen>
   )

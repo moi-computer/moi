@@ -33,7 +33,7 @@ function render(harness: LoginHarnessType, environment: AppEnvironment, data: Ha
 }
 const signedOut = { status: 'login-required', reason: 'Sign in' } as const
 
-test('cloud Codex shows the device code and sign-in link', () => {
+test('cloud Codex links to device code settings and shows the code and sign-in link', () => {
   const html = render('codex', 'cloud', {
     availability: signedOut,
     login: {
@@ -43,6 +43,9 @@ test('cloud Codex shows the device code and sign-in link', () => {
       userCode: 'ABCD-1234'
     }
   })
+  expect(html).toContain(
+    'href="https://chatgpt.com/settings/security#security-device-code-sign-in"'
+  )
   expect(html).toContain('href="https://auth.openai.com/codex/device"')
   expect(html).toContain('ABCD-1234')
 })
