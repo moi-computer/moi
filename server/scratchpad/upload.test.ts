@@ -64,7 +64,7 @@ test('stages private bytes before EOF and cleans up on cancellation', async () =
       expect(name).toStartWith('.tmp-')
       const staged = await stat(join(dir, name))
       expect(staged.mode & 0o077).toBe(0)
-      expect(staged.size).toBeGreaterThan(0)
+      expect((await stat(join(dir, name, 'asset'))).size).toBeGreaterThan(0)
       abort.abort()
     }
   })

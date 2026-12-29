@@ -1,5 +1,5 @@
-import { mkdir, open, readdir, rename, stat, unlink } from 'node:fs/promises'
-import { join } from 'node:path'
+import { lstat, mkdir, mkdtemp, open, readdir, rename, rmdir, stat, unlink } from 'node:fs/promises'
+import { basename, join } from 'node:path'
 import { MAX_ASSET_BYTES } from '@/lib/scratchpad'
 
 import type { ScratchpadDoc } from './document'
@@ -86,9 +86,9 @@ export async function withStagedAsset<T>(
   consume: (asset?: StagedAsset) => Promise<T>
 ): Promise<T> {
   const dir = getScratchpadAssetsDir(workspacePath)
-  const path = join(dir, `.tmp-${crypto.randomUUID()}`)
   const hasher = new Bun.CryptoHasher('sha256')
   let size = 0
+  let staging: string | undefined
   let file
   try {
     try {
@@ -98,7 +98,8 @@ export async function withStagedAsset<T>(
         if (size > MAX_ASSET_BYTES) throw new AssetTooLarge()
         if (!file) {
           await mkdir(dir, { recursive: true })
-          file = await open(path, 'wx', 0o600)
+          staging = await mkdtemp(join(dir, '.tmp-asset-'))
+          file = await open(join(staging, 'asset'), 'wx', 0o666)
         }
         hasher.update(chunk)
         await file.writeFile(chunk)
@@ -106,10 +107,17 @@ export async function withStagedAsset<T>(
     } finally {
       await file?.close()
     }
-    return await consume(file ? { path, digest: hasher.digest('hex') } : undefined)
+    return await consume(
+      staging ? { path: join(staging, 'asset'), digest: hasher.digest('hex') } : undefined
+    )
   } finally {
-    if (file) await unlink(path).catch(() => {})
+    if (staging) await removeStaging(staging)
   }
+}
+
+async function removeStaging(dir: string) {
+  await unlink(join(dir, 'asset')).catch(() => {})
+  await rmdir(dir).catch(() => {})
 }
 
 export async function storeScratchpadAsset(
@@ -276,10 +284,16 @@ export async function sweepOrphanAssets(
   } catch {}
 }
 
-// Unlink an abandoned `.tmp-*` file once it's older than the grace window.
+// Reclaim abandoned staging directories and older single-file uploads.
 async function reclaimStaleTmp(path: string, now: number): Promise<void> {
   try {
-    const { mtimeMs } = await stat(path)
-    if (now - mtimeMs > SWEEP_GRACE_MS) await unlink(path)
+    const entry = await lstat(path)
+    if (!entry.isDirectory()) {
+      if (now - entry.mtimeMs > SWEEP_GRACE_MS) await unlink(path)
+      return
+    }
+    if (!basename(path).startsWith('.tmp-asset-')) return
+    const asset = await lstat(join(path, 'asset')).catch(() => entry)
+    if (now - asset.mtimeMs > SWEEP_GRACE_MS) await removeStaging(path)
   } catch {}
 }
