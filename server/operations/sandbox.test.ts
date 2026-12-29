@@ -35,6 +35,9 @@ exec "$(dirname "$0")/bwrap" "$@"
         `set -e
 test -z "$(ls -A /proc)"
 which awk
+if [ -L /usr/bin/cc ]; then cc --version >/dev/null; fi
+if [ -L /usr/bin/lzma ]; then lzma --version >/dev/null; fi
+if [ -L /usr/bin/nawk ]; then nawk 'BEGIN { exit 0 }'; fi
 printf 'item 21\\n' | awk '{print 2 * $2}'
 whoami
 id -gn

@@ -83,6 +83,31 @@ export async function workerAccess(root: string, path: string) {
   }
 }
 
+async function copyLinuxAcl(source: number, destination: number) {
+  let library
+  try {
+    const { dlopen } = await import('bun:ffi')
+    library = dlopen('libacl.so.1', {
+      acl_get_fd: { args: ['int'], returns: 'ptr' },
+      acl_set_fd: { args: ['int', 'ptr'], returns: 'int' },
+      acl_free: { args: ['ptr'], returns: 'int' }
+    })
+  } catch {
+    return false
+  }
+  try {
+    const acl = library.symbols.acl_get_fd(source)
+    if (!acl) return false
+    try {
+      return library.symbols.acl_set_fd(destination, acl) === 0
+    } finally {
+      library.symbols.acl_free(acl)
+    }
+  } finally {
+    library.close()
+  }
+}
+
 async function preserveReplacementMode(target: string, staging: FileHandle) {
   const flags = constants.O_NOFOLLOW | constants.O_NONBLOCK
   const original = await open(target, constants.O_RDONLY | flags)
@@ -91,9 +116,10 @@ async function preserveReplacementMode(target: string, staging: FileHandle) {
     if (!info.isFile()) throw new OperationError('File changed during upload', 409)
     if (process.platform !== 'win32' && info.gid !== (await staging.stat()).gid)
       await staging.chown(-1, info.gid)
-    if (process.platform === 'linux') {
+    if (process.platform === 'linux' && !(await copyLinuxAcl(original.fd, staging.fd))) {
       const cp = Bun.which('cp', { PATH: '/usr/bin:/bin' }) ?? Bun.which('cp')
-      if (!cp) throw new OperationError('Install GNU cp to preserve Linux file permissions', 503)
+      if (!cp)
+        throw new OperationError('Install libacl or GNU cp to preserve Linux file permissions', 503)
       const copy = Bun.spawn(
         [
           cp,

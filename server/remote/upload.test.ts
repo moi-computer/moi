@@ -19,6 +19,15 @@ beforeEach(async () => {
 afterEach(async () => rm(dir, { recursive: true, force: true }))
 
 const missing = { ok: true, exists: false } as const
+
+test('an unavailable owner workspace is not treated as an old upload protocol', async () => {
+  await expect(
+    uploadFile(path, async () => {
+      throw new RemoteOperationError(404)
+    })
+  ).rejects.toThrow('Remote workspace unavailable')
+})
+
 const existing = (text: string) => ({
   ok: true,
   exists: true as const,

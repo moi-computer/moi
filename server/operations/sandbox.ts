@@ -36,16 +36,6 @@ uid=$(/usr/bin/id -u)
 gid=$(/usr/bin/id -g)
 printf 'agent:x:%s:%s::/home:/bin/sh\\n' "$uid" "$gid" > /etc/passwd
 printf 'agent:x:%s:\\n' "$gid" > /etc/group
-mkdir /etc/alternatives
-for awk in /usr/bin/mawk /usr/bin/gawk /usr/bin/original-awk; do
-  if [ -x "$awk" ]; then
-    ln -s "$awk" /etc/alternatives/awk
-    break
-  fi
-done
-if [ -x /usr/bin/which.debianutils ]; then
-  ln -s /usr/bin/which.debianutils /etc/alternatives/which
-fi
 exec "$@"
 `
 let privateProc: boolean | undefined
@@ -122,6 +112,9 @@ export function spawnShell(id: string, root: string, command: string) {
         '65536',
         '--tmpfs',
         '/etc',
+        '--ro-bind-try',
+        '/etc/alternatives',
+        '/etc/alternatives',
         '--size',
         '16777216',
         '--tmpfs',

@@ -48,7 +48,9 @@ export async function remoteFileStat(request: RequestFile) {
       throw new Error(
         'Invalid remote file path — choose a file inside the workspace, not a directory or symbolic link'
       )
-    if (!(error instanceof RemoteOperationError && [400, 404, 405, 415].includes(error.status)))
+    if (error instanceof RemoteOperationError && error.status === 404)
+      throw new Error('Remote workspace unavailable — check the link and your access')
+    if (!(error instanceof RemoteOperationError && [400, 405, 415].includes(error.status)))
       throw error
   }
   throw new Error(

@@ -67,6 +67,8 @@ export async function handleFileRequest(root: string, path: string, request: Req
     }
     throw new OperationError('Method not allowed', 405)
   } catch (error) {
+    if (request.signal.aborted)
+      return Response.json({ error: 'Incomplete upload' }, { status: 400 })
     if (error instanceof OperationError)
       return Response.json({ error: error.message }, { status: error.status })
     if (error instanceof SyntaxError || error instanceof z.ZodError)

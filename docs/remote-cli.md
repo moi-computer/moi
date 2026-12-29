@@ -107,7 +107,7 @@ File paths are relative to the remote workspace root. Paths that name a file on 
 
 On [managed machines](config.md#managed-machines), the service authorizes requests and launches file operations and `exec` as the same user as app workers. `access` checks readability without returning file contents or changing permissions. It returns exit code 1 for a missing (`ENOENT`) or inaccessible (`EACCES`) file. Local installations without a launcher use Moi's own account and ordinary unsandboxed shell.
 
-On Linux, replacing a file requires GNU `cp` to preserve the existing access control list. An operation that cannot preserve the file’s group or permissions fails rather than granting different access. New files inherit the destination directory’s default permissions.
+On Linux, Moi uses `libacl` or GNU `cp` to preserve the existing access control list when replacing a file. An operation that cannot preserve the file’s group or permissions fails rather than granting different access. New files inherit the destination directory’s default permissions.
 
 Managed `exec` starts a new offline Bubblewrap shell in `/workspace` with a private home. Everyone with command access to that workspace shares its `/tmp` across calls. Scratch uses the host's bounded shared-memory filesystem, not the workspace drive. It expires after an hour with no active commands, on workspace removal, or when the service stops. Copy results into the workspace before then.
 
