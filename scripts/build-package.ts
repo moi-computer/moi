@@ -63,6 +63,7 @@ export async function buildPackage(): Promise<void> {
     entrypoints: [
       'server/cli.ts',
       'server/applets/build-worker-entry.ts',
+      'server/applets/check-worker.ts',
       'server/applets/functions-worker.ts',
       'server/collab/worker.ts',
       'server/operations/expire-uploads.ts',

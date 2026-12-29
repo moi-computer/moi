@@ -9,6 +9,8 @@ import { isWorkspaceTabId } from '@/lib/workspace-tabs'
 import { navigationRelay } from './navigation-relay'
 
 import { getAppConfig } from './app-config'
+import { agentCommand } from './agent-launcher'
+import { serverEntry } from './package-paths'
 import { clearAppletLog, getAppletLog, getAppletLogCount } from './applets/log'
 import { serializeWorkspaceBundle } from './applets/bundle-queue'
 import { CONTROL_HOST, CONTROL_PORT, PORT } from './constants'
@@ -125,6 +127,35 @@ export const control = Bun.serve({
               service: !!process.env.MOI_SERVICE
             })
           )
+          return
+        }
+
+        if (data.type === 'check') {
+          const match = await resolveWorkspace(ws, data.path)
+          if (!match) return
+          if (
+            data.only !== undefined &&
+            (typeof data.only !== 'string' || !parseAppletSelector(data.only))
+          ) {
+            ws.send(JSON.stringify({ error: `Invalid applet selector "${data.only}"` }))
+            return
+          }
+          const worker = Bun.spawn(
+            agentCommand([
+              process.execPath,
+              serverEntry('applets/check-worker.ts'),
+              match.path,
+              getAppConfig().environment,
+              data.only ?? ''
+            ]),
+            { stdin: 'ignore', stdout: 'pipe', stderr: 'inherit' }
+          )
+          const [code, output] = await Promise.all([
+            worker.exited,
+            new Response(worker.stdout).text()
+          ])
+          if (code !== 0) throw new Error(`Applet check worker exited with code ${code}`)
+          ws.send(output)
           return
         }
 

@@ -1,8 +1,12 @@
 import { defineCommand } from 'citty'
 import { existsSync } from 'node:fs'
 import { join, resolve } from 'path'
+import { getAppConfig } from '../../app-config'
+import { controlFailureMessage, probeControlServer } from '../../control-client'
+import { canUseDataDir } from '../../data-dir'
 import { resolveWorkspace } from '../../skills/version'
 import { appletOnlyArg, readAppletSelector } from '../applet-selector'
+import { sendControl } from '../control'
 import pc from '../pc'
 
 export const check = defineCommand({
@@ -17,37 +21,59 @@ export const check = defineCommand({
   },
   async run({ args }) {
     const only = readAppletSelector(args.only)
-    const { root } = await resolveWorkspace(resolve(args.dir))
+    const path = resolve(args.dir)
+    const server = await probeControlServer()
+    if (server.status === 'running') {
+      return sendControl(path, { type: 'check', path, only }, result => {
+        if (typeof result.fileCount !== 'number' || typeof result.diagnostics !== 'string') {
+          console.error('Invalid response from the Moi check worker')
+          process.exit(1)
+        }
+        printCheck(result.fileCount, result.diagnostics, only)
+      })
+    }
+    if (
+      server.status !== 'not-running' ||
+      !canUseDataDir() ||
+      process.env.MOI_SERVER ||
+      getAppConfig().agentLauncher
+    ) {
+      console.error(controlFailureMessage(server))
+      process.exit(1)
+    }
+    const { root } = await resolveWorkspace(path)
     if (!existsSync(join(root, '.moi'))) {
       console.error('\n' + pc.red('✗') + ` No Moi workspace found at ${root}\n`)
       process.exit(1)
     }
-    const { formatAppletTypecheckDiagnostics, typecheckApplets } =
-      await import('../../applets/typecheck')
-    const result = await typecheckApplets(root, only)
-
-    if (only?.includes('/') && result.files.length === 0) {
-      console.error('\n' + pc.red('✗') + ` Applet "${only}" not found.\n`)
-      process.exit(1)
-    }
-
-    if (result.diagnostics.length > 0) {
-      console.error('\n' + pc.red('✗') + ' Applet check failed: TypeScript\n')
-      console.error(formatAppletTypecheckDiagnostics(result.diagnostics))
-      process.exit(1)
-    }
-
-    if (result.files.length === 0) {
-      const scope = args.only ? `.moi/${args.only}` : '.moi/widgets or .moi/views'
-      console.log('\n' + pc.green('✓') + ` No applet source files found in ${scope}\n`)
-      return
-    }
-
-    const suffix = only ? ` (${only})` : ''
-    console.log(
-      '\n' +
-        pc.green('✓') +
-        ` Applet checks passed: TypeScript · ${result.files.length} file${result.files.length === 1 ? '' : 's'}${suffix}\n`
-    )
+    const { checkApplets } = await import('../../applets/typecheck')
+    const result = await checkApplets(root, only)
+    printCheck(result.fileCount, result.diagnostics, only)
   }
 })
+
+function printCheck(fileCount: number, diagnostics: string, only?: string) {
+  if (only?.includes('/') && fileCount === 0) {
+    console.error('\n' + pc.red('✗') + ` Applet "${only}" not found.\n`)
+    process.exit(1)
+  }
+
+  if (diagnostics) {
+    console.error('\n' + pc.red('✗') + ' Applet check failed: TypeScript\n')
+    console.error(diagnostics)
+    process.exit(1)
+  }
+
+  if (fileCount === 0) {
+    const scope = only ? `.moi/${only}` : '.moi/widgets or .moi/views'
+    console.log('\n' + pc.green('✓') + ` No applet source files found in ${scope}\n`)
+    return
+  }
+
+  const suffix = only ? ` (${only})` : ''
+  console.log(
+    '\n' +
+      pc.green('✓') +
+      ` Applet checks passed: TypeScript · ${fileCount} file${fileCount === 1 ? '' : 's'}${suffix}\n`
+  )
+}
