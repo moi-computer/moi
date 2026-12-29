@@ -48,5 +48,3 @@ export async function expireUploads(now = Date.now()) {
     }
   }
 }
-
-if (import.meta.main) await expireUploads()

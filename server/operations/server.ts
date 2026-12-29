@@ -227,7 +227,7 @@ export async function startOperations(socket: string) {
   clearInterval(sweep)
   sweep = setInterval(() => {
     try {
-      Bun.spawn(agentCommand([process.execPath, serverEntry('operations/staging.ts')]), {
+      Bun.spawn(agentCommand([process.execPath, serverEntry('operations/expire-uploads.ts')]), {
         stdin: 'ignore',
         stdout: 'ignore',
         stderr: 'inherit'
