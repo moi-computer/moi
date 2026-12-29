@@ -7,6 +7,8 @@ import { parse, stringify } from 'devalue'
 import { callFunctionEphemeral } from '../applets/functions'
 import { clearScratch } from './sandbox'
 import { createOperationsHandler, stopOperations } from './server'
+import { uploadFile } from '../remote/upload'
+import { RemoteOperationError } from '../remote/client'
 
 const split =
   process.platform === 'linux' && process.getuid?.() === 0 && process.env.MOI_TEST_SPLIT === '1'
@@ -153,6 +155,18 @@ export function read() { return Bun.file('invoices/1.pdf').text() }`
   await chmod(join(root, 'sample.sqlite'), 0o644)
   const copy = await (await request('files/sample.sqlite')).arrayBuffer()
   expect((await put('sample.sqlite', copy)).status).toBe(200)
+  const source = join(base, 'copy.sqlite')
+  await Bun.write(source, copy)
+  const receipt = await uploadFile(source, async options => {
+    const response = await request('files/sample.sqlite', {
+      method: options.method,
+      headers: { 'content-type': options.contentType! },
+      body: options.body
+    })
+    if (!response.ok) throw new RemoteOperationError(response.status)
+    return response
+  })
+  expect(receipt.sha256).toBe(new Bun.CryptoHasher('sha256').update(copy).digest('hex'))
   const info = await stat(join(root, 'sample.sqlite'))
   expect(info.uid).toBe(65534)
   expect(info.mode & 0o777).toBe(0o644)
