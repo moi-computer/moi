@@ -46,6 +46,164 @@ async function runCli(args: string[], port = '1', dataDir = closedDataDir) {
   return { code, stdout, stderr }
 }
 
+function startControl(root: string) {
+  return Bun.spawn(
+    [
+      process.execPath,
+      '-e',
+      `
+      import { mock } from 'bun:test'
+      const constants = await import('./constants')
+      mock.module('./constants', () => ({ ...constants, CONTROL_PORT: 0 }))
+      const { control } = await import('./control')
+      console.log(control.port)
+    `
+    ],
+    {
+      cwd: join(import.meta.dir, '..'),
+      env: {
+        ...process.env,
+        MOI_DATA_DIR: root,
+        CLOSED_DIR: closedDataDir,
+        LAUNCHES: join(root, 'launches'),
+        WORKER_ERRORS: join(root, 'errors')
+      },
+      stdout: 'pipe',
+      stderr: 'inherit'
+    }
+  )
+}
+
+test(
+  'check handles a server predating check and never retries a server failure locally',
+  async () => {
+    const root = await mkdtemp(join(tmpdir(), 'moi-legacy-check-'))
+    let supported = false
+    let requests = 0
+    const server = Bun.serve({
+      hostname: '127.0.0.1',
+      port: 0,
+      fetch(req, server) {
+        if (!server.upgrade(req)) return new Response(null, { status: 426 })
+      },
+      websocket: {
+        message(ws, message) {
+          const { type } = JSON.parse(String(message))
+          if (type === 'server:info')
+            ws.send(
+              JSON.stringify({ version: '0.19.0', checkTarget: supported ? 'server' : undefined })
+            )
+          if (type === 'check' && supported) {
+            requests++
+            ws.send(JSON.stringify({ error: 'Worker unavailable' }))
+          }
+        }
+      }
+    })
+    try {
+      await mkdir(join(root, '.moi'))
+      const check = () => runCli(['check', root], String(server.port), root)
+      const legacy = await check()
+      expect(legacy.code).toBe(1)
+      expect(legacy.stderr).toContain('restart Moi')
+      supported = true
+      const failed = await check()
+      expect(failed.code).toBe(1)
+      expect(failed.stdout).toBe('')
+      expect(failed.stderr).toContain('Worker unavailable')
+      expect(requests).toBe(1)
+    } finally {
+      server.stop(true)
+      await rm(root, { recursive: true, force: true })
+    }
+  },
+  SPAWN_TIMEOUT
+)
+
+test(
+  'check runs on an unregistered local worktree while Moi is running',
+  async () => {
+    const root = await mkdtemp(join(tmpdir(), 'moi-local-check-'))
+    const worktree = join(root, 'worktree')
+    const server = startControl(root)
+    try {
+      const port = new TextDecoder().decode((await server.stdout.getReader().read()).value).trim()
+      expect(port).toMatch(/^\d+$/)
+      await Bun.write(
+        join(worktree, '.moi/views/example.tsx'),
+        'export const value: number = "wrong"'
+      )
+      const result = await runCli(['check', worktree], port, root)
+      expect(result.code).toBe(1)
+      expect(result.stderr).toContain('TS2322')
+      expect(existsSync(join(root, 'workspaces.json'))).toBe(false)
+    } finally {
+      server.kill()
+      await server.exited
+      await rm(root, { recursive: true, force: true })
+    }
+  },
+  SPAWN_TIMEOUT
+)
+
+test.skipIf(asRoot || process.platform === 'win32')(
+  'check from a managed linked subdirectory reaches the owner instead of the empty reference',
+  async () => {
+    const root = await realpath(await mkdtemp(join(tmpdir(), 'moi-linked-check-')))
+    const linked = join(root, 'linked')
+    const nested = join(linked, 'nested')
+    const requests: unknown[] = []
+    const cloud = Bun.serve({
+      hostname: '127.0.0.1',
+      port: 0,
+      async fetch(request) {
+        requests.push({ path: new URL(request.url).pathname, body: await request.json() })
+        return Response.json({ exitCode: 1, stdout: '', stderr: 'Owner diagnostic' })
+      }
+    })
+    const url = cloud.url.origin
+    await mkdir(nested, { recursive: true })
+    await Bun.write(join(root, 'config.json'), JSON.stringify({ remote: { url } }))
+    await Bun.write(
+      join(root, 'remote-auth.json'),
+      JSON.stringify({
+        accessToken: `e30.${Buffer.from('{"exp":4102444800}').toString('base64url')}.signature`,
+        refreshToken: 'refresh',
+        url,
+        clientId: 'moi-cli'
+      })
+    )
+    await Bun.write(
+      join(root, 'workspaces.json'),
+      JSON.stringify([{ id: 'linked', path: linked, addedAt: new Date().toISOString() }])
+    )
+    await Bun.write(
+      join(linked, '.moi/.workspace.json'),
+      JSON.stringify({ version: 2, remote: { user_id: 'owner', workspace_id: 'board' } })
+    )
+    const server = startControl(root)
+    try {
+      const port = new TextDecoder().decode((await server.stdout.getReader().read()).value).trim()
+      expect(port).toMatch(/^\d+$/)
+      const result = await runCli(['check', nested, '--only', 'views/example'], port)
+      expect(result.stderr).toBe('Owner diagnostic')
+      expect(result.code).toBe(1)
+      expect(requests).toEqual([
+        {
+          path: '/api/workspaces/owner:board/ops/commands',
+          body: { command: 'check', args: ['--only', 'views/example'] }
+        }
+      ])
+    } finally {
+      server.kill()
+      await server.exited
+      cloud.stop(true)
+      await rm(root, { recursive: true, force: true })
+    }
+  },
+  SPAWN_TIMEOUT
+)
+
 test.skipIf(asRoot || process.platform === 'win32')(
   'check uses the managed launcher and server configuration, never the private service folder',
   async () => {
@@ -72,34 +230,13 @@ exec "$@" 2>> "$WORKER_ERRORS"
       join(root, 'workspaces.json'),
       JSON.stringify([{ id: 'test', path: workspace, addedAt: new Date().toISOString() }])
     )
-    const server = Bun.spawn(
-      [
-        process.execPath,
-        '-e',
-        `
-      import { mock } from 'bun:test'
-      const constants = await import('./constants')
-      mock.module('./constants', () => ({ ...constants, CONTROL_PORT: 0 }))
-      const { control } = await import('./control')
-      console.log(control.port)
-    `
-      ],
-      {
-        cwd: join(import.meta.dir, '..'),
-        env: {
-          ...process.env,
-          MOI_DATA_DIR: root,
-          CLOSED_DIR: closedDataDir,
-          LAUNCHES: join(root, 'launches'),
-          WORKER_ERRORS: join(root, 'errors')
-        },
-        stdout: 'pipe',
-        stderr: 'inherit'
-      }
-    )
+    const server = startControl(root)
     try {
       const port = new TextDecoder().decode((await server.stdout.getReader().read()).value).trim()
       expect(port).toMatch(/^\d+$/)
+      const unregistered = join(root, 'unregistered')
+      await mkdir(join(unregistered, '.moi'), { recursive: true })
+      expect((await runCli(['check', unregistered], port, join(root, 'local'))).code).toBe(1)
       const check = (...args: string[]) => runCli(['check', views, ...args], port)
       expect((await check()).stdout).toContain('No applet source files')
       expect((await check('--only', 'views/missing')).code).toBe(1)

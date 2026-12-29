@@ -4,10 +4,12 @@ import { join, resolve } from 'path'
 import { getAppConfig } from '../../app-config'
 import { controlFailureMessage, probeControlServer } from '../../control-client'
 import { canUseDataDir } from '../../data-dir'
+import { queryServerInfo } from '../../service'
 import { resolveWorkspace } from '../../skills/version'
 import { appletOnlyArg, readAppletSelector } from '../applet-selector'
 import { sendControl } from '../control'
 import pc from '../pc'
+import { runLinkedWorkspaceCommand } from '../remote-operations'
 
 export const check = defineCommand({
   meta: { name: 'check', description: 'Run applet checks' },
@@ -23,7 +25,22 @@ export const check = defineCommand({
     const only = readAppletSelector(args.only)
     const path = resolve(args.dir)
     const server = await probeControlServer()
-    if (server.status === 'running') {
+    const target =
+      server.status === 'running' ? (await queryServerInfo(5000, path))?.checkTarget : undefined
+    if (server.status === 'running' && !target) {
+      console.error('The running Moi server did not confirm check support. Update and restart Moi.')
+      process.exit(1)
+    }
+    if (typeof target === 'object') {
+      if (
+        !(await runLinkedWorkspaceCommand('check', only ? ['--only', only] : [], target.linkedRoot))
+      ) {
+        console.error('Could not resolve the linked workspace')
+        process.exit(1)
+      }
+      return
+    }
+    if (target === 'server') {
       return sendControl(path, { type: 'check', path, only }, result => {
         if (typeof result.fileCount !== 'number' || typeof result.diagnostics !== 'string') {
           console.error('Invalid response from the Moi check worker')
@@ -33,12 +50,16 @@ export const check = defineCommand({
       })
     }
     if (
-      server.status !== 'not-running' ||
+      server.status === 'unreachable' ||
       !canUseDataDir() ||
       process.env.MOI_SERVER ||
       getAppConfig().agentLauncher
     ) {
-      console.error(controlFailureMessage(server))
+      console.error(
+        server.status === 'running'
+          ? 'Open this workspace in Moi before running a managed check'
+          : controlFailureMessage(server)
+      )
       process.exit(1)
     }
     const { root } = await resolveWorkspace(path)
