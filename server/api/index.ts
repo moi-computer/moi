@@ -47,7 +47,8 @@ import { appletForModule, recordAppletError } from '../applets/log'
 import { parseAppletTail, serveWorkspaceFile } from '../applets'
 import { applyEnvChanged } from '../workspaces/env-apply'
 import { publishEvent } from '../events'
-import { callFunction, parseFunctionPath } from '../applets/functions'
+import { InvalidRpcArguments, parseFunctionPath } from '../applets/functions'
+import { invokeRpc, RpcRequestError } from './rpc-upload'
 import { processIcon } from '../workspaces/icon'
 import {
   getWorkspacePreview,
@@ -152,16 +153,13 @@ async function handleFunctionCall(
   const { module, name } = parsed
 
   try {
-    const contentLength = Number(req.headers.get('content-length') ?? 0)
-    if (contentLength > 1_000_000) {
-      return new Response('Request body too large', { status: 413 })
-    }
-    const args = await req.text()
-    const result = await callFunction(module, name, args, workspacePath)
+    const result = await invokeRpc(req, module, name, workspacePath)
     return new Response(result, {
       headers: { 'Content-Type': 'application/json' }
     })
   } catch (err) {
+    if (err instanceof RpcRequestError) return new Response(err.message, { status: err.status })
+    if (err instanceof InvalidRpcArguments) return new Response(err.message, { status: 400 })
     const message = err instanceof Error ? err.message : 'Unknown error'
     // Journal the failure so the agent can find it via `moi debug logs` — the
     // 500 body below only reaches the browser (see docs/self-correction.md).

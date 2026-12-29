@@ -29,6 +29,9 @@ const CALL_TIMEOUT_MS = 30_000
 const WORKER_IDLE_TTL_MS = 10 * 60_000
 const MAX_WORKERS = 8
 
+export type RpcFile = { path: string; name: string; type: string; lastModified: number }
+export class InvalidRpcArguments extends Error {}
+
 type Pending = {
   resolve: (data: string) => void
   reject: (err: Error) => void
@@ -218,6 +221,8 @@ function spawnSlot(workspacePath: string, workspaceEnv: Record<string, string>):
 
         if (msg.type === 'result') {
           p.resolve(msg.data!)
+        } else if (msg.type === 'invalid-arguments') {
+          p.reject(new InvalidRpcArguments('Invalid arguments or file references'))
         } else if (msg.type === 'error') {
           slot.errors++
           p.reject(new Error(msg.message ?? 'Unknown error'))
@@ -292,7 +297,9 @@ export async function callFunction(
   module: string,
   name: string,
   args: string,
-  workspacePath: string
+  workspacePath: string,
+  files?: RpcFile[],
+  signal?: AbortSignal
 ): Promise<string> {
   // Resolve the workspace env before (maybe) spawning, so a fresh worker picks
   // up current .env + custom overrides. Env is fixed at spawn — an already-warm
@@ -301,7 +308,8 @@ export async function callFunction(
   const workspaceEnv = await resolveWorkspaceEnv(workspacePath)
   const slot = getOrSpawn(workspacePath, workspaceEnv)
   await slot.readyPromise
-  return callInSlot(slot, module, name, args)
+  signal?.throwIfAborted()
+  return callInSlot(slot, module, name, args, { type: 'call', module, name, args, files })
 }
 
 // Tail of each workspace's line of store requests waiting to be handed to the worker.

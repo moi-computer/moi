@@ -488,6 +488,23 @@ shows what people are doing in real time.
 
 ### Files and assets
 
+- **File uploads** — pass a browser `File` directly to a server function. Moi streams up to
+  100 MB total across files per call (1 MB separately for other arguments). Files are temporary:
+  validate the contents and finish saving them before returning. Treat the name, MIME type
+  and modification time as untrusted; never use the supplied name as a filesystem path.
+
+  ```ts
+  // receipts.tsx — in the file input's change handler
+  const file = event.currentTarget.files?.[0]
+  if (file) await attachReceipt(expenseId, file)
+
+  // receipts.server.ts
+  export async function attachReceipt(expenseId: string, file: File) {
+    await persistReceipt(expenseId, file.stream()) // your validation and storage helper
+    return { name: file.name, size: file.size }
+  }
+  ```
+
 - **Bundled asset** — `import logo from './logo.png'` resolves to a URL at build time (images &
   fonts: `png jpg gif svg webp avif ico woff woff2 ttf otf`). For small art shipped beside the
   `.tsx`.
