@@ -88,23 +88,28 @@ moi remote patch notes.txt --patch-file ./change.diff
 moi remote file-upload ./photo.png assets/photo.png
 moi remote stat assets/photo.png --json
 moi remote file-download assets/photo.png ./download.png
+moi remote access assets/photo.png --as-worker --json
 moi remote exec 'pwd; ls -la'
 ```
 
 Ordinary workspace commands keep their usual arguments and output:
 
-| Commands                                                                        | Runs on                           | Through                                                |
-| ------------------------------------------------------------------------------- | --------------------------------- | ------------------------------------------------------ |
-| `remote read`, `write`, `patch`, `stat`, `file-upload`, `file-download`, `exec` | owner                             | operations API                                         |
-| `bundle`, `check`, `theme`, `call-server-fn`, `debug logs`, `ui-components`     | owner                             | operations API, returns `{ exitCode, stdout, stderr }` |
-| `config`, `tabs`, `scratch` reads and edits                                     | owner                             | ordinary workspace API                                 |
-| `refresh`, `navigate`, `scratch view`, `views create`, `views set`              | visitor's running Moi and browser | local control server                                   |
+| Commands                                                                                  | Runs on                           | Through                                                |
+| ----------------------------------------------------------------------------------------- | --------------------------------- | ------------------------------------------------------ |
+| `remote read`, `write`, `patch`, `stat`, `access`, `file-upload`, `file-download`, `exec` | owner                             | operations API                                         |
+| `bundle`, `check`, `theme`, `call-server-fn`, `debug logs`, `ui-components`               | owner                             | operations API, returns `{ exitCode, stdout, stderr }` |
+| `config`, `tabs`, `scratch` reads and edits                                               | owner                             | ordinary workspace API                                 |
+| `refresh`, `navigate`, `scratch view`, `views create`, `views set`                        | visitor's running Moi and browser | local control server                                   |
 
 For a caller with its own login, only the last row needs a local Moi server. `views` commands edit a view under construction, which is the visitor's: see [Chat and agent](remote-workspaces.md#chat-and-agent). Skills, environment, start, stop, and install commands stay local.
 
 File paths are relative to the remote workspace root. Paths that name a file on your machine stay local: upload sources, download destinations, `--patch-file`, `config icon` and `scratch add image` inputs, and `scratch read-image` / `scratch view --out` outputs. `patch` accepts an exact unified diff; a conflict leaves the file unchanged. File access rejects traversal and symlinks.
 
-`exec` runs with the host's Moi permissions in the workspace directory, which is not an operating-system sandbox. It streams stdout and stderr and returns the remote exit code; `--json` emits newline-delimited `stdout`, `stderr`, and final `exit` events. Ctrl-C sends a signed cancellation for that execution and kills its process group; only the same caller in the same workspace can cancel it. An interrupted connection is not retried, because the command may already have changed files.
+On [managed machines](config.md#managed-machines), the service authorizes requests and launches file operations and `exec` as the same user as app workers. `access` checks readability without returning file contents or changing permissions. It returns exit code 1 for a missing (`ENOENT`) or inaccessible (`EACCES`) file. Local installations without a launcher use Moi's own account and ordinary unsandboxed shell.
+
+Managed `exec` starts a new offline Bubblewrap shell in `/workspace` with a private home. Everyone with command access to that workspace shares its `/tmp` across calls. Scratch uses the host's bounded shared-memory filesystem, not the workspace drive. It expires after an hour with no active commands, on workspace removal, or when the service stops. Copy results into the workspace before then.
+
+`exec` streams stdout and stderr and returns the remote exit code; `--json` emits newline-delimited `stdout`, `stderr`, and final `exit` events. Ctrl-C sends a signed cancellation for that execution and kills its process group; only the same caller in the same workspace can cancel it. An interrupted connection is not retried, because the command may already have changed files.
 
 Owner-executed workspace commands finish before returning, with up to 8 MiB per output stream; use `exec` for long streamed output.
 

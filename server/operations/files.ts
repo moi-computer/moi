@@ -1,5 +1,5 @@
 import { constants, type BigIntStats } from 'node:fs'
-import { lstat, mkdir, open, realpath, rename, rm } from 'node:fs/promises'
+import { access, lstat, mkdir, open, realpath, rename, rm } from 'node:fs/promises'
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path'
 import { key, stagingDirectory, withFileLock } from './staging'
 
@@ -57,6 +57,62 @@ export async function workspaceFile(root: string, path: string, create = false):
     }
   }
   return target
+}
+
+export async function workerAccess(root: string, path: string) {
+  try {
+    await access(await workspaceFile(root, path), constants.R_OK)
+    return { readable: true }
+  } catch (error) {
+    if (error instanceof OperationError && error.status === 404)
+      return { readable: false, error: 'ENOENT' }
+    const code = (error as NodeJS.ErrnoException).code
+    if (code === 'EACCES' || code === 'EPERM' || code === 'ENOENT')
+      return { readable: false, error: code }
+    throw error
+  }
+}
+
+export async function preserveReplacementMode(target: string, temporary: string) {
+  const flags = constants.O_NOFOLLOW | constants.O_NONBLOCK
+  const staging = await open(temporary, constants.O_WRONLY | flags)
+  try {
+    const original = await open(target, constants.O_RDONLY | flags).catch(
+      (error: NodeJS.ErrnoException) => {
+        if (error.code !== 'ENOENT') throw error
+      }
+    )
+    if (!original) {
+      await staging.chmod(0o664 & ~process.umask())
+      return
+    }
+    try {
+      const info = await original.stat()
+      if (!info.isFile()) throw new OperationError('File changed during upload', 409)
+      if (process.platform === 'linux') {
+        const copy = Bun.spawn(
+          [
+            '/usr/bin/cp',
+            '--attributes-only',
+            '--preserve=mode',
+            '-L',
+            '--',
+            '/proc/self/fd/3',
+            '/proc/self/fd/4'
+          ],
+          {
+            stdio: ['ignore', 'ignore', 'ignore', original.fd, staging.fd]
+          }
+        )
+        if (await copy.exited) throw new OperationError('Cannot preserve file permissions', 403)
+      }
+      await staging.chmod(info.mode & 0o777)
+    } finally {
+      await original.close()
+    }
+  } finally {
+    await staging.close()
+  }
 }
 
 function revision(info: BigIntStats) {
@@ -142,7 +198,7 @@ export async function writeWorkspaceFile(
       const sha256 = hash.digest('hex')
       if (condition && (condition.bytes !== bytes || condition.sha256 !== sha256))
         throw new OperationError('Upload size or digest mismatch', 422)
-      await file.chmod(before ? (await lstat(target)).mode & 0o777 : 0o664 & ~process.umask())
+      await preserveReplacementMode(target, temporary)
       const staged = await file.stat({ bigint: true })
       await file.close()
       if (

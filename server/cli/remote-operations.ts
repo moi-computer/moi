@@ -60,6 +60,12 @@ async function target() {
   }
   type Options = Parameters<typeof remoteRequest>[1]
   return {
+    access: (file: string) =>
+      remoteRequest(cloudRoutes.commands.path(current), {
+        method: 'POST',
+        body: JSON.stringify({ command: 'access', args: [file] }),
+        contentType: 'application/json'
+      }),
     file: (file: string, options?: Options) =>
       remoteRequest(cloudRoutes.files.path(current, file), options),
     exec: (options?: Options) => remoteRequest(cloudRoutes.exec.path(current), options)
@@ -71,6 +77,29 @@ async function stdin() {
 }
 
 export function remoteOperations(report: (action: () => Promise<void>) => Promise<void>) {
+  const access = defineCommand({
+    meta: { name: 'access', description: 'Check whether the app worker can read a remote file' },
+    args: {
+      file: { type: 'positional', required: true },
+      'as-worker': { type: 'boolean', description: 'Check as the app worker (default)' },
+      json
+    },
+    run: ({ args }) =>
+      report(async () => {
+        const response = await (await target()).access(args.file)
+        const result = z
+          .object({ readable: z.boolean(), error: z.string().optional() })
+          .parse(await response.json())
+        console.log(
+          args.json
+            ? JSON.stringify(result)
+            : result.readable
+              ? 'Readable'
+              : `Not readable: ${result.error}`
+        )
+        if (!result.readable) process.exitCode = 1
+      })
+  })
   const read = defineCommand({
     meta: { name: 'read', description: 'Read a remote workspace file to stdout' },
     args: { file: { type: 'positional', required: true } },
@@ -262,5 +291,14 @@ export function remoteOperations(report: (action: () => Promise<void>) => Promis
         }
       })
   })
-  return { read, write, patch, stat, exec, 'file-upload': upload, 'file-download': download }
+  return {
+    access,
+    read,
+    write,
+    patch,
+    stat,
+    exec,
+    'file-upload': upload,
+    'file-download': download
+  }
 }

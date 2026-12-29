@@ -156,6 +156,7 @@ moi remote patch .moi/views/dashboard.tsx --patch-file ./change.diff  # Apply a 
 moi remote file-upload ./chart.png assets/chart.png    # local → host
 moi remote stat assets/chart.png --json                # exists, bytes, sha256, revision
 moi remote file-download assets/chart.png ./chart.png  # host → local
+moi remote access assets/chart.png --as-worker --json  # Check after extraction
 ```
 
 `file-upload` accepts up to **100 MB (100,000,000 bytes)** for people and agents
@@ -164,6 +165,12 @@ for new files or `--if-match "$revision"` to replace a known version. `--json` r
 `bytes`, `sha256` and `revision`. The CLI checks lost replies before retrying. If the outcome is
 unknown, compare the full local digest and size with `moi remote stat <destination> --json`.
 On conflict, reconcile changes instead of overwriting.
+
+On managed hosts, uploads, remote shells and server functions run as the same worker user.
+Each `remote exec` starts offline in `/workspace`. Its `/tmp` is shared by callers in this
+workspace until an hour of inactivity, removal or restart. Keep durable results in the workspace.
+Run `moi check` from the linked folder, not inside that shell. If `access` returns `EACCES`
+instead of `ENOENT`, report the denied file rather than broadening directory permissions.
 
 These regular commands work and get forwared to remote: `check`, `bundle`, `call-server-fn`, `debug`,
 `theme`, `ui-components`, `config`, `tabs`, `scratch`. Scratchpad reads and writes on owner's behalf,

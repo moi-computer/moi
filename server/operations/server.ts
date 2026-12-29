@@ -2,9 +2,11 @@ import { recordGatewayActivity } from '../collab/agent-activity'
 import { chmod, rm } from 'node:fs/promises'
 import { z } from 'zod'
 import { getWorkspace } from '../workspaces/registry'
-import { applyUnifiedPatch, OperationError, workspaceFile, writeWorkspaceFile } from './files'
+import { OperationError } from './files'
+import { handleFileRequest } from './file-request'
+import { spawnFileWorker } from './managed'
+import { clearAllScratch, spawnShell } from './sandbox'
 import { spawnWorkspaceCommand } from './commands'
-import { handleUpload } from './upload'
 import { expireUploads } from './staging'
 import { getAppConfig } from '../app-config'
 import { agentCommand } from '../agent-launcher'
@@ -17,14 +19,6 @@ const execSchema = z.union([
 ])
 const commandSchema = z
   .object({ command: z.string(), args: z.array(z.string().max(100_000)).max(500).default([]) })
-  .strict()
-const patchSchema = z
-  .object({
-    patch: z
-      .string()
-      .min(1)
-      .max(4 * 1024 * 1024)
-  })
   .strict()
 const processes = new Set<Bun.Subprocess>()
 function stopChild(child: Bun.Subprocess) {
@@ -62,6 +56,7 @@ let sweep: ReturnType<typeof setInterval> | undefined
 export function stopOperations() {
   clearInterval(sweep)
   for (const child of processes) stopChild(child)
+  clearAllScratch()
 }
 
 // Distinct listener: these handlers are never mounted on the browser API.
@@ -80,47 +75,23 @@ export function createOperationsHandler(resolveWorkspace = getWorkspace) {
         return Response.json({ error: 'Workspace unavailable' }, { status: 404 })
       recordGatewayActivity(workspace.id, request)
       const root = workspace.path
+      function file(path: string, input: Request) {
+        if (!getAppConfig().agentLauncher) return handleFileRequest(root, path, input)
+        const { child, response } = spawnFileWorker(root, path, input)
+        track(child, request.signal)
+        return response
+      }
       if (match[3]) {
-        const path = decodeURIComponent(match[3])
-        if (request.method === 'GET' || request.method === 'HEAD') {
-          const file = Bun.file(await workspaceFile(root, path))
-          return new Response(request.method === 'HEAD' ? null : file, {
-            headers: {
-              'content-type': file.type,
-              'content-length': String(file.size),
-              'cache-control': 'no-store'
-            }
-          })
-        }
-        if (request.method === 'PUT') {
-          return Response.json(
-            await writeWorkspaceFile(
-              root,
-              path,
-              request.body ?? new Blob([]).stream(),
-              undefined,
-              undefined,
-              request.headers.has('content-length')
-                ? Number(request.headers.get('content-length'))
-                : undefined
-            )
-          )
-        }
-        if (request.method === 'PATCH') {
-          if (request.headers.get('content-type') === 'application/vnd.moi.upload')
-            return await handleUpload(root, path, request)
-          const { patch } = patchSchema.parse(await request.json())
-          return Response.json(
-            await writeWorkspaceFile(root, path, new ReadableStream(), source =>
-              applyUnifiedPatch(source, patch)
-            )
-          )
-        }
+        if (!['GET', 'HEAD', 'PUT', 'PATCH'].includes(request.method))
+          throw new OperationError('Method not allowed', 405)
+        return await file(decodeURIComponent(match[3]), request)
       }
       if (request.method !== 'POST')
         return Response.json({ error: 'Method not allowed' }, { status: 405 })
       if (match[2] === 'commands') {
         const { command, args } = commandSchema.parse(await request.json())
+        if (command === 'access' && args.length === 1)
+          return await file(args[0]!, new Request(request.url, { method: 'POST' }))
         const child = spawnWorkspaceCommand(root, command, args)
         track(child, request.signal)
         const [stdout, stderr, exitCode] = await Promise.all([
@@ -148,14 +119,7 @@ export function createOperationsHandler(resolveWorkspace = getWorkspace) {
         if (cancelled.has(key)) throw new OperationError('Execution was cancelled', 409)
         if (input.id && executions.has(key))
           throw new OperationError('Execution already exists', 409)
-        const { command } = input
-        const child = Bun.spawn(['/bin/sh', '-c', command], {
-          cwd: root,
-          stdin: 'ignore',
-          stdout: 'pipe',
-          stderr: 'pipe',
-          detached: true
-        })
+        const child = spawnShell(workspace.id, root, input.command)
         track(child, request.signal)
         if (input.id) {
           executions.set(key, child)

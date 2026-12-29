@@ -24,8 +24,10 @@ beforeAll(async () => {
       const url = new URL(request.url)
       if (url.pathname === '/cloud/api/workspaces/owner:test/ops/commands') {
         const body = await request.clone().json()
-        bundleCalls.push(body)
-        return Response.json({ exitCode: 0, stdout: 'Built on remote host\n', stderr: '' })
+        if (body.command !== 'access') {
+          bundleCalls.push(body)
+          return Response.json({ exitCode: 0, stdout: 'Built on remote host\n', stderr: '' })
+        }
       }
       url.pathname = url.pathname.replace(
         '/cloud/api/workspaces/owner:test/ops',
@@ -94,6 +96,20 @@ test('standalone CLI writes, reads and patches without a local Moi server', asyn
   const patch = await cli(['patch', 'hello.txt', '--json'], '@@ -1 +1 @@\n-hello\n+world\n')
   expect(patch.code).toBe(0)
   expect((await cli(['read', 'hello.txt'])).stdout).toBe('world\n')
+})
+
+test('remote access reports readability without returning content', async () => {
+  expect((await cli(['write', 'access.txt', 'private'])).code).toBe(0)
+  expect(await cli(['access', 'access.txt', '--as-worker', '--json'])).toEqual({
+    code: 0,
+    stdout: '{"readable":true}\n',
+    stderr: ''
+  })
+  expect(await cli(['access', 'missing.txt', '--as-worker', '--json'])).toEqual({
+    code: 1,
+    stdout: '{"readable":false,"error":"ENOENT"}\n',
+    stderr: ''
+  })
 })
 test('standalone CLI round trips binary files', async () => {
   const bytes = crypto.getRandomValues(new Uint8Array(32_768))

@@ -307,6 +307,7 @@ export const remote = defineCommand({
               [pc.cyan('moi remote write <remote-path> "content"'), 'Write a file'],
               [pc.cyan('moi remote patch <remote-path>'), 'Apply a diff from stdin'],
               [pc.cyan('moi remote exec "command"'), 'Run a command remotely'],
+              [pc.cyan('moi remote access <file> --as-worker'), 'Check worker read access'],
               [
                 pc.cyan('moi remote file-upload <local-path> <remote-path>'),
                 'Upload up to 100 MB (100,000,000 bytes)'
