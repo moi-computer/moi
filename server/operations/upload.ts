@@ -9,6 +9,7 @@ const id = z.string().uuid()
 const digest = z.string().regex(/^[0-9a-f]{64}$/)
 const size = z.number().int().nonnegative()
 const header = z.discriminatedUnion('op', [
+  z.object({ op: z.literal('image'), id, bytes: size, sha256: digest, edit: z.unknown() }).strict(),
   z.object({ op: z.literal('stat') }).strict(),
   z.object({ op: z.literal('abort'), id }).strict(),
   z.object({ op: z.literal('chunk'), id, offset: size }).strict(),
@@ -45,10 +46,16 @@ async function frame(request: Request) {
   return { command, bytes }
 }
 
-export async function handleUpload(root: string, path: string, request: Request) {
+type ImageConsumer = (edit: unknown, stagedPath: string) => Promise<unknown>
+
+export async function handleUpload(root: string, path: string | ImageConsumer, request: Request) {
   const { command, bytes } = await frame(request)
-  if (command.op === 'stat') return Response.json(await statWorkspaceFile(root, path))
-  const part = join(await stagingDirectory(), `${key(root, path, command.id)}.part`)
+  if (command.op === 'stat') {
+    if (typeof path !== 'string') throw new OperationError('Invalid image upload')
+    return Response.json(await statWorkspaceFile(root, path))
+  }
+  const scope = typeof path === 'string' ? path : '\0image'
+  const part = join(await stagingDirectory(), `${key(root, scope, command.id)}.part`)
   return withFileLock(part, async () => {
     if (command.op === 'chunk') {
       if (command.offset + bytes.length > MAX_FILE_BYTES) {
@@ -77,6 +84,15 @@ export async function handleUpload(root: string, path: string, request: Request)
       const staged = Bun.file(part)
       if (!(await staged.exists())) throw new OperationError('Upload expired', 409)
       if (command.bytes > MAX_FILE_BYTES) throw new OperationError('Files can be up to 100 MB', 413)
+      if (typeof path !== 'string') {
+        if (command.op !== 'image' || !command.bytes || command.bytes !== staged.size)
+          throw new OperationError('Incomplete image upload')
+        const hash = new Bun.CryptoHasher('sha256')
+        for await (const chunk of staged.stream()) hash.update(chunk)
+        if (hash.digest('hex') !== command.sha256) throw new OperationError('Image digest mismatch')
+        return Response.json(await path(command.edit, part))
+      }
+      if (command.op !== 'commit') throw new OperationError('Invalid file upload')
       return Response.json(
         await writeWorkspaceFile(root, path, staged.stream(), undefined, command)
       )

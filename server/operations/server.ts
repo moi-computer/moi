@@ -5,6 +5,8 @@ import { getWorkspace } from '../workspaces/registry'
 import { applyUnifiedPatch, OperationError, workspaceFile, writeWorkspaceFile } from './files'
 import { spawnWorkspaceCommand } from './commands'
 import { handleUpload } from './upload'
+import { expireUploads } from './staging'
+import { getAppConfig } from '../app-config'
 import { agentCommand } from '../agent-launcher'
 import { serverEntry } from '../package-paths'
 
@@ -226,6 +228,8 @@ export async function startOperations(socket: string) {
   await chmod(socket, 0o660)
   clearInterval(sweep)
   sweep = setInterval(() => {
+    void expireUploads().catch(error => console.error('[operations] Upload cleanup failed', error))
+    if (!getAppConfig().agentLauncher) return
     try {
       Bun.spawn(agentCommand([process.execPath, serverEntry('operations/expire-uploads.ts')]), {
         stdin: 'ignore',

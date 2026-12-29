@@ -2,6 +2,7 @@ import { basename } from 'node:path'
 import { MAX_ASSET_BYTES } from '@/lib/scratchpad'
 import type { ScratchOp, ViewInfo } from '@/lib/types'
 import { remoteRequest } from '../remote/client'
+import { uploadImage } from '../remote/upload'
 import { currentRemoteWorkspace } from '../remote/workspace'
 import { requestWorkspace } from '../workspaces/api'
 import { cloudRoutes } from '../remote/routes'
@@ -87,6 +88,12 @@ export async function remoteControl(
   if (op.kind.startsWith('add-') && 'name' in op && !op.name)
     op.name = `s_${crypto.randomUUID().slice(0, 8)}`
   if (op.kind === 'add-image') {
+    if (Bun.file(op.path).size > 4_000_000) {
+      const result = await uploadImage(op.path, { ...op, path: basename(op.path) }, options =>
+        remoteRequest(scratchpadOps.path(remote), { ...options, method: 'POST' })
+      )
+      return { ok: true, result }
+    }
     const response = await remoteRequest(scratchpadOps.path(remote), {
       method: 'POST',
       ...(await scratchpadImageBody(op))

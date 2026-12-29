@@ -1,8 +1,27 @@
 import { make } from 'multipasta'
+import { z } from 'zod'
+import { handleUpload } from '../operations/upload'
 import { MAX_ASSET_BYTES } from '@/lib/scratchpad'
 import type { ScratchOp } from '@/lib/types'
 import { AssetTooLarge, storeScratchpadAsset, withStagedAsset } from './assets'
 import { executeScratchOp } from './executor'
+
+const imageEdit = z.object({
+  kind: z.literal('add-image'),
+  name: z.string(),
+  path: z.string(),
+  x: z.number(),
+  y: z.number(),
+  quality: z.enum(['lo', 'hi']).optional()
+})
+
+export function uploadImageFrame(root: string, id: string, request: Request) {
+  return handleUpload(
+    root,
+    (edit, staged) => executeScratchOp(root, id, imageEdit.parse(edit), staged),
+    request
+  )
+}
 
 async function* readUpload(request: Request, limit: number) {
   const length = request.headers.get('content-length')

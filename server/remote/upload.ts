@@ -122,6 +122,21 @@ async function stage(path: string, request: RequestFile, id: string) {
   }
 }
 
+export async function uploadImage(path: string, edit: object, request: RequestFile) {
+  const version = await sourceVersion(path)
+  if (!version?.size) throw new Error('Image file is empty')
+  const id = crypto.randomUUID()
+  try {
+    const { bytes, sha256, ready } = await stage(path, request, id)
+    if (!ready) throw new Error('Image transfer interrupted')
+    if (bytes !== version.size || (await sourceVersion(path))?.id !== version.id) throw changed()
+    return await send(request, { op: 'image', id, bytes, sha256, edit })
+  } catch (error) {
+    await send(request, { op: 'abort', id }).catch(() => {})
+    throw error
+  }
+}
+
 export async function uploadFile(path: string, request: RequestFile, condition?: string | null) {
   const version = await sourceVersion(path)
   const original = await remoteFileStat(request)

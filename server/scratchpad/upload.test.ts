@@ -6,7 +6,8 @@ import sharp from 'sharp'
 import { scratchpadImageBody } from '../cli/remote-control'
 import { AssetTooLarge, getScratchpadAssetsDir } from './assets'
 import { readScratchpadShapes } from './document'
-import { uploadScratchpadAsset, uploadScratchpadEdit } from './upload'
+import { uploadImageFrame, uploadScratchpadAsset, uploadScratchpadEdit } from './upload'
+import { uploadImage } from '../remote/upload'
 
 let workspace: string
 let dir: string
@@ -91,6 +92,27 @@ test('streams a 100 MB CLI image through multipart and Sharp, excluding the fram
   expect(await readdir(dir)).toEqual([expect.stringMatching(/^asset-.*\.webp$/)])
   await truncate(path, 100_000_001)
   await expect(scratchpadImageBody(op)).rejects.toThrow('100 MB')
+})
+
+test('large signed image edits verify all chunks before running Sharp once', async () => {
+  const path = join(workspace, 'framed.png')
+  await sharp({ create: { width: 4, height: 3, channels: 3, background: 'red' } })
+    .png()
+    .toFile(path)
+  await truncate(path, 100_000_000)
+  const edit = { kind: 'add-image', name: 'framed', x: 0, y: 0, path: 'framed.png' }
+  let count = 0
+  await uploadImage(path, edit, async options => {
+    count++
+    expect(options.body instanceof Uint8Array && options.body.length).toBeLessThan(1_001_024)
+    return uploadImageFrame(
+      workspace,
+      'ws',
+      new Request('http://local', { method: 'POST', body: options.body })
+    )
+  })
+  expect(count).toBe(101)
+  expect(await readScratchpadShapes(workspace)).toMatchObject([{ id: 'framed', w: 4, h: 3 }])
 })
 
 test('invalid images and incomplete multipart bodies do not publish assets or edit the canvas', async () => {

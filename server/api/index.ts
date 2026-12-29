@@ -1,6 +1,7 @@
 import { recordGatewayActivity } from '../collab/agent-activity'
 import { leaveRemoteWorkspace, syncRemoteWorkspaces } from '../workspaces/remote'
-import { uploadScratchpadAsset, uploadScratchpadEdit } from '../scratchpad/upload'
+import { uploadImageFrame, uploadScratchpadAsset, uploadScratchpadEdit } from '../scratchpad/upload'
+import { OperationError } from '../operations/files'
 import type { WorkspaceInfoResponse } from '@/lib/types'
 import { workspaceApiBase, parseRemoteWorkspaceTarget } from '@/lib/workspace-config'
 import {
@@ -854,8 +855,12 @@ one.put('/config', ownerWorkspace, async c => {
 one.post('/scratchpad/ops', ownerWorkspace, async c => {
   try {
     const ws = c.get('ws')
+    if (c.req.header('content-type') === 'application/vnd.moi.upload')
+      return await uploadImageFrame(ws.path, ws.id, c.req.raw)
     return c.json(await uploadScratchpadEdit(ws.path, ws.id, c.req.raw))
   } catch (error) {
+    if (error instanceof OperationError)
+      return new Response(error.message, { status: error.status })
     if (error instanceof AssetTooLarge) return c.text(error.message, 413)
     return c.text(error instanceof Error ? error.message : 'Scratchpad edit failed', 400)
   }
