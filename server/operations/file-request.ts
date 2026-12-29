@@ -45,7 +45,8 @@ export async function handleFileRequest(root: string, path: string, request: Req
           undefined,
           request.headers.has('content-length')
             ? Number(request.headers.get('content-length'))
-            : undefined
+            : undefined,
+          request.signal
         )
       )
     if (request.method === 'PATCH') {
@@ -53,8 +54,14 @@ export async function handleFileRequest(root: string, path: string, request: Req
         return await handleUpload(root, path, request)
       const { patch } = patchSchema.parse(await request.json())
       return Response.json(
-        await writeWorkspaceFile(root, path, new ReadableStream(), source =>
-          applyUnifiedPatch(source, patch)
+        await writeWorkspaceFile(
+          root,
+          path,
+          new ReadableStream(),
+          source => applyUnifiedPatch(source, patch),
+          undefined,
+          undefined,
+          request.signal
         )
       )
     }

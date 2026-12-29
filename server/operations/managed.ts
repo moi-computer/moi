@@ -16,6 +16,8 @@ export function spawnFileWorker(root: string, path: string, request: Request) {
     if (value) headers.set(key, value)
   }
   const result = Promise.withResolvers<Response>()
+  const writing = request.method === 'PUT' || request.method === 'PATCH'
+  const reader = request.body?.getReader()
   const child = Bun.spawn(
     agentCommand([
       process.execPath,
@@ -35,24 +37,45 @@ export function spawnFileWorker(root: string, path: string, request: Request) {
       stderr: 'inherit',
       ipc(message, proc) {
         const parsed = metadata.safeParse(message)
-        if (parsed.success)
+        if (parsed.success) {
+          void reader?.cancel().catch(() => {})
           result.resolve(new Response(request.method === 'HEAD' ? null : proc.stdout, parsed.data))
+        }
       }
     }
   )
-  void child.exited.then(() => result.reject(new OperationError('File worker unavailable', 503)))
+  let cancelled = false
+  function cancel() {
+    if (cancelled) return
+    cancelled = true
+    void reader?.cancel().catch(() => {})
+    try {
+      child.send('abort')
+    } catch {
+      child.disconnect()
+    }
+  }
+  void child.exited.then(() => {
+    void reader?.cancel().catch(() => {})
+    result.reject(new OperationError('File worker unavailable', 503))
+  })
   async function forward() {
-    if (request.body) {
-      for await (const chunk of request.body) {
-        child.stdin.write(chunk)
+    let bytes = 0
+    try {
+      while (reader && !cancelled) {
+        const { done, value } = await reader.read()
+        if (done || cancelled) break
+        bytes += value.byteLength
+        child.stdin.write(value)
         await child.stdin.flush()
       }
+      if (writing && !cancelled && !request.signal.aborted) child.send(bytes)
+    } catch {
+      cancel()
+    } finally {
+      await child.stdin.end()
     }
-    await child.stdin.end()
   }
-  void forward().catch(error => {
-    child.kill('SIGKILL')
-    result.reject(error)
-  })
-  return { child, response: result.promise }
+  void forward().catch(cancel)
+  return { child, response: result.promise, cancel: writing ? cancel : undefined }
 }

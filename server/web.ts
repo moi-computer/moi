@@ -6,7 +6,7 @@ import { isMoiContext } from '@/lib/moi-context'
 
 import { rm } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { startOperations, stopOperations } from './operations/server'
+import { startOperations, startUploadCleanup, stopOperations } from './operations/server'
 
 import index from '../client/index.html'
 import devSandbox from '../client/dev/index.html'
@@ -131,6 +131,7 @@ const listen = unixSocket
 const operations = unixSocket
   ? await startOperations(join(dirname(unixSocket), 'ops.sock'))
   : undefined
+startUploadCleanup()
 
 export const app = Bun.serve<WsData>({
   // Bun types the port and Unix-socket listeners as separate overloads, so a

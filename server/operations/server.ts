@@ -20,7 +20,7 @@ const execSchema = z.union([
 const commandSchema = z
   .object({ command: z.string(), args: z.array(z.string().max(100_000)).max(500).default([]) })
   .strict()
-const processes = new Set<Bun.Subprocess>()
+const processes = new Map<Bun.Subprocess, () => void>()
 function stopChild(child: Bun.Subprocess) {
   try {
     process.kill(-child.pid, 'SIGKILL')
@@ -42,9 +42,8 @@ async function readOutput(source: ReadableStream<Uint8Array>, child: Bun.Subproc
   return new TextDecoder().decode(Buffer.concat(chunks))
 }
 
-function track(child: Bun.Subprocess, signal: AbortSignal) {
-  processes.add(child)
-  const stop = () => stopChild(child)
+function track(child: Bun.Subprocess, signal: AbortSignal, stop = () => stopChild(child)) {
+  processes.set(child, stop)
   signal.addEventListener('abort', stop, { once: true })
   if (signal.aborted) stop()
   void child.exited.finally(() => {
@@ -55,7 +54,7 @@ function track(child: Bun.Subprocess, signal: AbortSignal) {
 let sweep: ReturnType<typeof setInterval> | undefined
 export function stopOperations() {
   clearInterval(sweep)
-  for (const child of processes) stopChild(child)
+  for (const stop of processes.values()) stop()
   clearAllScratch()
 }
 
@@ -77,8 +76,8 @@ export function createOperationsHandler(resolveWorkspace = getWorkspace) {
       const root = workspace.path
       function file(path: string, input: Request) {
         if (!getAppConfig().agentLauncher) return handleFileRequest(root, path, input)
-        const { child, response } = spawnFileWorker(root, path, input)
-        track(child, request.signal)
+        const { child, response, cancel } = spawnFileWorker(root, path, input)
+        track(child, request.signal, cancel)
         return response
       }
       if (match[3]) {
@@ -190,6 +189,10 @@ export async function startOperations(socket: string) {
     }
   })
   await chmod(socket, 0o660)
+  return server
+}
+
+export function startUploadCleanup() {
   clearInterval(sweep)
   sweep = setInterval(() => {
     void expireUploads().catch(error => console.error('[operations] Upload cleanup failed', error))
@@ -205,5 +208,4 @@ export async function startOperations(socket: string) {
     }
   }, 60_000)
   sweep.unref()
-  return server
 }
