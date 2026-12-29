@@ -155,9 +155,17 @@ moi remote exec 'ls .moi/views'              # List files on the host
 moi remote read .moi/views/dashboard.tsx     # Read a host file
 moi remote write .moi/notes.txt "Hello"      # Create or overwrite a host file
 moi remote patch .moi/views/dashboard.tsx --patch-file ./change.diff  # Apply a local diff
-moi remote file-upload ./chart.png .moi/chart.png    # local → host
-moi remote file-download .moi/chart.png ./chart.png  # host → local
+moi remote file-upload ./chart.png assets/chart.png    # local → host
+moi remote stat assets/chart.png --json                # exists, bytes, sha256, revision
+moi remote file-download assets/chart.png ./chart.png  # host → local
 ```
+
+`file-upload` accepts up to **100 MB (100,000,000 bytes)** for people and agents
+(`maxFileUploadBytes` in `moi remote --json`). Split or compress larger files. Use `--create-only`
+for new files or `--if-match "$revision"` to replace a known version. `--json` returns the installed
+`bytes`, `sha256` and `revision`. The CLI checks lost replies before retrying. If the outcome is
+unknown, compare the full local digest and size with `moi remote stat <destination> --json`.
+On conflict, reconcile changes instead of overwriting.
 
 These regular commands work and get forwared to remote: `check`, `bundle`, `call-server-fn`, `debug`,
 `theme`, `ui-components`, `config`, `tabs`, `scratch`. Scratchpad reads and writes on owner's behalf,

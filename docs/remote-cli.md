@@ -86,18 +86,19 @@ moi remote write notes.txt "Hello"
 cat notes.txt | moi remote write notes.txt
 moi remote patch notes.txt --patch-file ./change.diff
 moi remote file-upload ./photo.png assets/photo.png
+moi remote stat assets/photo.png --json
 moi remote file-download assets/photo.png ./download.png
 moi remote exec 'pwd; ls -la'
 ```
 
 Ordinary workspace commands keep their usual arguments and output:
 
-| Commands                                                                    | Runs on                           | Through                                                |
-| --------------------------------------------------------------------------- | --------------------------------- | ------------------------------------------------------ |
-| `remote read`, `write`, `patch`, `file-upload`, `file-download`, `exec`     | owner                             | operations API                                         |
-| `bundle`, `check`, `theme`, `call-server-fn`, `debug logs`, `ui-components` | owner                             | operations API, returns `{ exitCode, stdout, stderr }` |
-| `config`, `tabs`, `scratch` reads and edits                                 | owner                             | ordinary workspace API                                 |
-| `refresh`, `navigate`, `scratch view`, `views create`, `views set`          | visitor's running Moi and browser | local control server                                   |
+| Commands                                                                        | Runs on                           | Through                                                |
+| ------------------------------------------------------------------------------- | --------------------------------- | ------------------------------------------------------ |
+| `remote read`, `write`, `patch`, `stat`, `file-upload`, `file-download`, `exec` | owner                             | operations API                                         |
+| `bundle`, `check`, `theme`, `call-server-fn`, `debug logs`, `ui-components`     | owner                             | operations API, returns `{ exitCode, stdout, stderr }` |
+| `config`, `tabs`, `scratch` reads and edits                                     | owner                             | ordinary workspace API                                 |
+| `refresh`, `navigate`, `scratch view`, `views create`, `views set`              | visitor's running Moi and browser | local control server                                   |
 
 For a caller with its own login, only the last row needs a local Moi server. `views` commands edit a view under construction, which is the visitor's: see [Chat and agent](remote-workspaces.md#chat-and-agent). Skills, environment, start, stop, and install commands stay local.
 
@@ -105,9 +106,23 @@ File paths are relative to the remote workspace root. Paths that name a file on 
 
 `exec` runs with the host's Moi permissions in the workspace directory, which is not an operating-system sandbox. It streams stdout and stderr and returns the remote exit code; `--json` emits newline-delimited `stdout`, `stderr`, and final `exit` events. Ctrl-C sends a signed cancellation for that execution and kills its process group; only the same caller in the same workspace can cancel it. An interrupted connection is not retried, because the command may already have changed files.
 
-Owner-executed workspace commands finish before returning, with up to 8 MiB per output stream; use `exec` for long streamed output. Human uploads stream through Cloud. Agent uploads are limited to 16 MiB because Agent Auth signs the exact request bytes.
+Owner-executed workspace commands finish before returning, with up to 8 MiB per output stream; use `exec` for long streamed output.
 
 The Cloud route is `/cloud/api/workspaces/{ownerId}:{workspaceId}/ops/*`. Cloud verifies the caller and workspace access, then the host gateway forwards to Moi's separate `ops.sock` listener as `/workspaces/{workspaceId}/*`. These handlers are never registered on the browser HTTP API.
+
+### Verified file uploads
+
+People and agents can upload up to **100 MB (100,000,000 bytes)** per file. Check `maxFileUploadBytes` in `moi remote --json`. Split or compress larger files. Use `-` for stdin. The CLI sends bounded requests, each authenticated separately, and hashes the source while sending it. The owner verifies the size and SHA-256 before installing the file.
+
+```sh
+moi remote file-upload ./photo.png assets/photo.png --create-only --json
+moi remote stat assets/photo.png --json
+moi remote file-upload ./updated.png assets/photo.png --if-match "$revision" --json
+```
+
+`file-upload --json` returns `ok`, `bytes`, `sha256` and `revision`. `stat --json` adds `exists`; a missing file returns `{"ok":true,"exists":false}`. Use `--if-match` with a revision you already checked, or `--create-only` to avoid replacing an existing file. By default the CLI protects the destination as it was at upload start. An owner without this protocol must update Moi; the CLI never falls back to an unconditional write.
+
+If a reply is lost, the CLI checks the destination. Matching size and full SHA-256 confirm the content is present, not who wrote it. If the original revision or absence still holds, the CLI can retry once with that condition and an unchanged local file. It cannot replay stdin. On conflict, reconcile the remote changes first. For an unknown outcome, check `moi remote stat <destination> --json` before retrying.
 
 ## Test with a local cloud
 
