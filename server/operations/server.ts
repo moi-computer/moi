@@ -4,6 +4,9 @@ import { z } from 'zod'
 import { getWorkspace } from '../workspaces/registry'
 import { applyUnifiedPatch, OperationError, workspaceFile, writeWorkspaceFile } from './files'
 import { spawnWorkspaceCommand } from './commands'
+import { handleUpload } from './upload'
+import { agentCommand } from '../agent-launcher'
+import { serverEntry } from '../package-paths'
 
 const executionId = z.string().uuid()
 const execSchema = z.union([
@@ -53,7 +56,9 @@ function track(child: Bun.Subprocess, signal: AbortSignal) {
     signal.removeEventListener('abort', stop)
   })
 }
+let sweep: ReturnType<typeof setInterval> | undefined
 export function stopOperations() {
+  clearInterval(sweep)
   for (const child of processes) stopChild(child)
 }
 
@@ -87,10 +92,21 @@ export function createOperationsHandler(resolveWorkspace = getWorkspace) {
         }
         if (request.method === 'PUT') {
           return Response.json(
-            await writeWorkspaceFile(root, path, request.body ?? new Blob([]).stream())
+            await writeWorkspaceFile(
+              root,
+              path,
+              request.body ?? new Blob([]).stream(),
+              undefined,
+              undefined,
+              request.headers.has('content-length')
+                ? Number(request.headers.get('content-length'))
+                : undefined
+            )
           )
         }
         if (request.method === 'PATCH') {
+          if (request.headers.get('content-type') === 'application/vnd.moi.upload')
+            return await handleUpload(root, path, request)
           const { patch } = patchSchema.parse(await request.json())
           return Response.json(
             await writeWorkspaceFile(root, path, new ReadableStream(), source =>
@@ -198,11 +214,28 @@ export function createOperationsHandler(resolveWorkspace = getWorkspace) {
 }
 export async function startOperations(socket: string) {
   await rm(socket, { force: true })
+  const handle = createOperationsHandler()
   const server = Bun.serve({
     ...({ unix: socket } as unknown as { port: number }),
     idleTimeout: 0,
-    fetch: createOperationsHandler()
+    fetch(request, server) {
+      if (request.method === 'PUT' || request.method === 'PATCH') server.timeout(request, 60)
+      return handle(request)
+    }
   })
   await chmod(socket, 0o660)
+  clearInterval(sweep)
+  sweep = setInterval(() => {
+    try {
+      Bun.spawn(agentCommand([process.execPath, serverEntry('operations/staging.ts')]), {
+        stdin: 'ignore',
+        stdout: 'ignore',
+        stderr: 'inherit'
+      })
+    } catch (error) {
+      console.error('[operations] Could not start upload cleanup', error)
+    }
+  }, 60_000)
+  sweep.unref()
   return server
 }

@@ -1,7 +1,7 @@
-import { constants } from 'node:fs'
+import { constants, type BigIntStats } from 'node:fs'
 import { lstat, mkdir, open, realpath, rename, rm } from 'node:fs/promises'
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path'
-import { Mutex } from 'async-mutex'
+import { key, stagingDirectory, withFileLock } from './staging'
 
 export class OperationError extends Error {
   constructor(
@@ -12,9 +12,7 @@ export class OperationError extends Error {
   }
 }
 
-// All file operations share this queue. Keep validation and replacement together
-// so two requests through this listener cannot swap an ancestor during a write.
-const writes = new Mutex()
+export const MAX_FILE_BYTES = 100_000_000
 function inside(root: string, path: string) {
   const rel = relative(root, path)
   return rel !== '' && rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel)
@@ -45,50 +43,128 @@ export async function workspaceFile(root: string, path: string, create = false):
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
       if (!create) throw new OperationError('File not found', 404)
-      if (i < parts.length - 1) await mkdir(current)
+      if (i < parts.length - 1) {
+        try {
+          await mkdir(current)
+        } catch (error) {
+          if (
+            (error as NodeJS.ErrnoException).code !== 'EEXIST' ||
+            !(await lstat(current)).isDirectory()
+          )
+            throw error
+        }
+      }
     }
   }
   return target
 }
 
+function revision(info: BigIntStats) {
+  return key(...[info.dev, info.ino, info.size, info.ctimeNs, info.mtimeNs].map(String))
+}
+
+async function currentRevision(target: string) {
+  try {
+    return revision(await lstat(target, { bigint: true }))
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+    return null
+  }
+}
+
+export async function statWorkspaceFile(root: string, path: string) {
+  let target: string
+  try {
+    target = await workspaceFile(root, path)
+  } catch (error) {
+    if (error instanceof OperationError && error.status === 404) return { ok: true, exists: false }
+    throw error
+  }
+  const file = await open(target, constants.O_RDONLY | constants.O_NOFOLLOW)
+  try {
+    const before = revision(await file.stat({ bigint: true }))
+    const hash = new Bun.CryptoHasher('sha256')
+    let bytes = 0
+    const buffer = Buffer.alloc(256 * 1024)
+    while (true) {
+      const { bytesRead } = await file.read(buffer)
+      if (!bytesRead) break
+      hash.update(buffer.subarray(0, bytesRead))
+      bytes += bytesRead
+    }
+    if ((await currentRevision(target)) !== before)
+      throw new OperationError('File changed during stat', 409)
+    return { ok: true, exists: true, bytes, sha256: hash.digest('hex'), revision: before }
+  } finally {
+    await file.close()
+  }
+}
+
+type UploadCondition = { bytes: number; sha256: string; ifMatch: string | null }
+
 export async function writeWorkspaceFile(
   root: string,
   path: string,
   body: ReadableStream<Uint8Array>,
-  patch?: (source: string) => string
+  patch?: (source: string) => string,
+  condition?: UploadCondition,
+  length?: number
 ) {
-  return writes.runExclusive(async () => {
-    const target = await workspaceFile(root, path, !patch)
-    const temporary = resolve(dirname(target), `.moi-write-${crypto.randomUUID()}`)
-    let mode = 0o664
-    try {
-      mode = (await lstat(target)).mode & 0o777
-    } catch {}
-    const file = await open(
-      temporary,
-      constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
-      mode
-    )
-    try {
+  const target = await workspaceFile(root, path, !patch)
+  const temporary = resolve(dirname(target), `.moi-write-${crypto.randomUUID()}`)
+  const file = await open(temporary, 'wx', 0o600)
+  try {
+    const hash = new Bun.CryptoHasher('sha256')
+    let bytes = 0
+    const write = async (chunk: Uint8Array) => {
+      bytes += chunk.byteLength
+      if (bytes > MAX_FILE_BYTES)
+        throw new OperationError('Files can be up to 100 MB (100,000,000 bytes)', 413)
+      hash.update(chunk)
+      await file.writeFile(chunk)
+    }
+    if (!patch) {
+      for await (const chunk of body) await write(chunk)
+      if (length !== undefined && bytes !== length) throw new OperationError('Incomplete upload')
+    }
+    return await withFileLock(resolve(await stagingDirectory(), key(target)), async () => {
+      if ((await workspaceFile(root, path, !patch)) !== target)
+        throw new OperationError('File changed during upload', 409)
+      const before = await currentRevision(target)
+      if (condition && condition.ifMatch !== before)
+        throw new OperationError('Destination changed during upload', 409)
       if (patch) {
         const source = new TextDecoder('utf-8', { fatal: true }).decode(
           await Bun.file(target).arrayBuffer()
         )
-        await file.writeFile(patch(source))
-      } else {
-        for await (const chunk of body) await file.writeFile(chunk)
+        await write(Buffer.from(patch(source)))
       }
+      const sha256 = hash.digest('hex')
+      if (condition && (condition.bytes !== bytes || condition.sha256 !== sha256))
+        throw new OperationError('Upload size or digest mismatch', 422)
+      await file.chmod(before ? (await lstat(target)).mode & 0o777 : 0o664 & ~process.umask())
+      const staged = await file.stat({ bigint: true })
       await file.close()
-      // Recheck after streaming an upload; an external shell can change paths.
-      if ((await workspaceFile(root, path, true)) !== target)
+      if (
+        (await workspaceFile(root, path, true)) !== target ||
+        (await currentRevision(target)) !== before ||
+        (await currentRevision(temporary)) !== revision(staged)
+      )
         throw new OperationError('File changed during upload', 409)
       await rename(temporary, target)
-    } finally {
-      await file.close().catch(() => {})
-      await rm(temporary, { force: true })
-    }
-    return { ok: true, bytes: (await lstat(target)).size }
-  })
+      const installed = await lstat(target, { bigint: true })
+      if (
+        installed.ino !== staged.ino ||
+        installed.size !== staged.size ||
+        installed.mtimeNs !== staged.mtimeNs
+      )
+        throw new OperationError('File changed after upload', 409)
+      return { ok: true, bytes, sha256, revision: revision(installed) }
+    })
+  } finally {
+    await file.close().catch(() => {})
+    await rm(temporary, { force: true })
+  }
 }
 
 /** Apply an exact unified diff to this file. No fuzzy matching or shell execution. */
