@@ -1,15 +1,16 @@
-import { lstat, mkdir, readdir, rm } from 'node:fs/promises'
+import { chmod, lstat, mkdir, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { lock } from 'proper-lockfile'
 
-export async function stagingDirectory() {
-  const directory = join(tmpdir(), `moi-uploads-${process.getuid?.() ?? 'local'}`)
-  await mkdir(directory, { mode: 0o700, recursive: true })
+export async function stagingDirectory(kind: 'uploads' | 'rpc' = 'uploads') {
+  const directory = join(tmpdir(), `moi-${kind}-${process.getuid?.() ?? 'local'}`)
+  const mode = kind === 'rpc' ? 0o711 : 0o700
+  await mkdir(directory, { mode, recursive: true })
   const info = await lstat(directory)
   if (
     !info.isDirectory() ||
-    (process.getuid && (info.uid !== process.getuid() || info.mode & 0o077))
+    (process.getuid && (info.uid !== process.getuid() || info.mode & (0o777 ^ mode)))
   )
     throw new Error('Unsafe upload staging directory')
   return directory
@@ -43,6 +44,19 @@ export async function reserveUpload<T>(directory: string, create: () => Promise<
 }
 
 export async function expireUploads(now = Date.now()) {
+  const rpc = await stagingDirectory('rpc')
+  for (const entry of await readdir(rpc)) {
+    if (!/^[a-f0-9-]{36}$/.test(entry)) continue
+    const dir = join(rpc, entry)
+    try {
+      const info = await lstat(dir)
+      if (!info.isDirectory() || now - info.mtimeMs < 15 * 60_000) continue
+      await chmod(dir, 0o700)
+      await rm(dir, { recursive: true, force: true })
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+    }
+  }
   const directory = await stagingDirectory()
   for (const entry of await readdir(directory)) {
     if (!partName.test(entry)) continue

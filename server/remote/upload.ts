@@ -44,6 +44,10 @@ export async function remoteFileStat(request: RequestFile) {
     const result = metadata.safeParse(await send(request, { op: 'stat' }))
     if (result.success) return result.data
   } catch (error) {
+    if (error instanceof RemoteOperationError && error.status === 422)
+      throw new Error(
+        'Invalid remote file path — choose a file inside the workspace, not a directory or symbolic link'
+      )
     if (!(error instanceof RemoteOperationError && [400, 404, 405, 415].includes(error.status)))
       throw error
   }

@@ -1,5 +1,15 @@
 import { constants, type BigIntStats } from 'node:fs'
-import { access, lstat, mkdir, open, realpath, rename, rm } from 'node:fs/promises'
+import {
+  access,
+  lstat,
+  mkdir,
+  mkdtemp,
+  open,
+  realpath,
+  rename,
+  rm,
+  type FileHandle
+} from 'node:fs/promises'
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path'
 import { key, stagingDirectory, withFileLock } from './staging'
 
@@ -73,86 +83,84 @@ export async function workerAccess(root: string, path: string) {
   }
 }
 
-export async function preserveReplacementMode(target: string, temporary: string) {
+async function preserveReplacementMode(target: string, staging: FileHandle) {
   const flags = constants.O_NOFOLLOW | constants.O_NONBLOCK
-  const staging = await open(temporary, constants.O_WRONLY | flags)
+  const original = await open(target, constants.O_RDONLY | flags)
   try {
-    const original = await open(target, constants.O_RDONLY | flags).catch(
-      (error: NodeJS.ErrnoException) => {
-        if (error.code !== 'ENOENT') throw error
-      }
-    )
-    if (!original) {
-      await staging.chmod(0o664 & ~process.umask())
-      return
+    const info = await original.stat()
+    if (!info.isFile()) throw new OperationError('File changed during upload', 409)
+    if (process.platform !== 'win32' && info.gid !== (await staging.stat()).gid)
+      await staging.chown(-1, info.gid)
+    if (process.platform === 'linux') {
+      const cp = Bun.which('cp', { PATH: '/usr/bin:/bin' }) ?? Bun.which('cp')
+      if (!cp) throw new OperationError('Install GNU cp to preserve Linux file permissions', 503)
+      const copy = Bun.spawn(
+        [
+          cp,
+          '--attributes-only',
+          '--preserve=mode',
+          '-L',
+          '--',
+          '/proc/self/fd/3',
+          '/proc/self/fd/4'
+        ],
+        {
+          stdio: ['ignore', 'ignore', 'ignore', original.fd, staging.fd]
+        }
+      )
+      if (await copy.exited) throw new OperationError('Cannot preserve file permissions', 403)
     }
-    try {
-      const info = await original.stat()
-      if (!info.isFile()) throw new OperationError('File changed during upload', 409)
-      if (process.platform === 'linux') {
-        const copy = Bun.spawn(
-          [
-            '/usr/bin/cp',
-            '--attributes-only',
-            '--preserve=mode',
-            '-L',
-            '--',
-            '/proc/self/fd/3',
-            '/proc/self/fd/4'
-          ],
-          {
-            stdio: ['ignore', 'ignore', 'ignore', original.fd, staging.fd]
-          }
-        )
-        if (await copy.exited) throw new OperationError('Cannot preserve file permissions', 403)
-      }
-      await staging.chmod(info.mode & 0o777)
-    } finally {
-      await original.close()
-    }
+    await staging.chmod(info.mode & 0o777)
   } finally {
-    await staging.close()
+    await original.close()
   }
 }
 
-function revision(info: BigIntStats) {
+function fileIdentity(info: BigIntStats) {
   return key(...[info.dev, info.ino, info.size, info.ctimeNs, info.mtimeNs].map(String))
 }
 
-async function currentRevision(target: string) {
+async function currentIdentity(target: string) {
   try {
-    return revision(await lstat(target, { bigint: true }))
+    return fileIdentity(await lstat(target, { bigint: true }))
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
     return null
   }
 }
 
-export async function statWorkspaceFile(root: string, path: string) {
-  let target: string
-  try {
-    target = await workspaceFile(root, path)
-  } catch (error) {
-    if (error instanceof OperationError && error.status === 404) return { ok: true, exists: false }
-    throw error
-  }
+async function fingerprint(target: string, signal?: AbortSignal) {
   const file = await open(target, constants.O_RDONLY | constants.O_NOFOLLOW)
   try {
-    const before = revision(await file.stat({ bigint: true }))
+    const before = fileIdentity(await file.stat({ bigint: true }))
     const hash = new Bun.CryptoHasher('sha256')
     let bytes = 0
     const buffer = Buffer.alloc(256 * 1024)
     while (true) {
+      signal?.throwIfAborted()
       const { bytesRead } = await file.read(buffer)
       if (!bytesRead) break
       hash.update(buffer.subarray(0, bytesRead))
       bytes += bytesRead
     }
-    if ((await currentRevision(target)) !== before)
+    if ((await currentIdentity(target)) !== before)
       throw new OperationError('File changed during stat', 409)
-    return { ok: true, exists: true, bytes, sha256: hash.digest('hex'), revision: before }
+    const sha256 = hash.digest('hex')
+    return { bytes, sha256, revision: key(before, sha256) }
   } finally {
     await file.close()
+  }
+}
+
+export async function statWorkspaceFile(root: string, path: string) {
+  try {
+    const target = await workspaceFile(root, path)
+    return { ok: true, exists: true, ...(await fingerprint(target)) }
+  } catch (error) {
+    if (error instanceof OperationError && error.status === 404) return { ok: true, exists: false }
+    if (error instanceof OperationError && error.status === 400)
+      throw new OperationError(error.message, 422)
+    throw error
   }
 }
 
@@ -164,15 +172,20 @@ export async function writeWorkspaceFile(
   body: ReadableStream<Uint8Array>,
   patch?: (source: string) => string,
   condition?: UploadCondition,
-  length?: number
+  length?: number,
+  signal?: AbortSignal
 ) {
   const target = await workspaceFile(root, path, !patch)
-  const temporary = resolve(dirname(target), `.moi-write-${crypto.randomUUID()}`)
-  const file = await open(temporary, 'wx', 0o600)
+  const directory = await mkdtemp(resolve(dirname(target), '.moi-write-'))
+  const temporary = resolve(directory, 'content')
+  let staging: FileHandle | undefined
   try {
+    const file = await open(temporary, 'wx', 0o664)
+    staging = file
     const hash = new Bun.CryptoHasher('sha256')
     let bytes = 0
     const write = async (chunk: Uint8Array) => {
+      signal?.throwIfAborted()
       bytes += chunk.byteLength
       if (bytes > MAX_FILE_BYTES)
         throw new OperationError('Files can be up to 100 MB (100,000,000 bytes)', 413)
@@ -186,8 +199,8 @@ export async function writeWorkspaceFile(
     return await withFileLock(resolve(await stagingDirectory(), key(target)), async () => {
       if ((await workspaceFile(root, path, !patch)) !== target)
         throw new OperationError('File changed during upload', 409)
-      const before = await currentRevision(target)
-      if (condition && condition.ifMatch !== before)
+      const before = await currentIdentity(target)
+      if (condition && (condition.ifMatch === null) !== (before === null))
         throw new OperationError('Destination changed during upload', 409)
       if (patch) {
         const source = new TextDecoder('utf-8', { fatal: true }).decode(
@@ -198,15 +211,22 @@ export async function writeWorkspaceFile(
       const sha256 = hash.digest('hex')
       if (condition && (condition.bytes !== bytes || condition.sha256 !== sha256))
         throw new OperationError('Upload size or digest mismatch', 422)
-      await preserveReplacementMode(target, temporary)
+      if (before !== null) await preserveReplacementMode(target, file)
       const staged = await file.stat({ bigint: true })
       await file.close()
       if (
+        condition &&
+        before !== null &&
+        (await fingerprint(target, signal)).revision !== condition.ifMatch
+      )
+        throw new OperationError('Destination changed during upload', 409)
+      if (
         (await workspaceFile(root, path, true)) !== target ||
-        (await currentRevision(target)) !== before ||
-        (await currentRevision(temporary)) !== revision(staged)
+        (await currentIdentity(target)) !== before ||
+        (await currentIdentity(temporary)) !== fileIdentity(staged)
       )
         throw new OperationError('File changed during upload', 409)
+      signal?.throwIfAborted()
       await rename(temporary, target)
       const installed = await lstat(target, { bigint: true })
       if (
@@ -215,11 +235,11 @@ export async function writeWorkspaceFile(
         installed.mtimeNs !== staged.mtimeNs
       )
         throw new OperationError('File changed after upload', 409)
-      return { ok: true, bytes, sha256, revision: revision(installed) }
+      return { ok: true, bytes, sha256, revision: key(fileIdentity(installed), sha256) }
     })
   } finally {
-    await file.close().catch(() => {})
-    await rm(temporary, { force: true })
+    await staging?.close().catch(() => {})
+    await rm(directory, { recursive: true, force: true })
   }
 }
 

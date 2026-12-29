@@ -1,19 +1,20 @@
 import busboy from 'busboy'
-import { createWriteStream, rmSync } from 'node:fs'
-import { chmod, chown, mkdtemp, rm, stat } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { chmodSync, createWriteStream, mkdirSync, rmSync } from 'node:fs'
+import { chmod, chown, rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { z } from 'zod'
 
 import { getAppConfig } from '../app-config'
 import { callFunction, type RpcFile } from '../applets/functions'
+import { stagingDirectory } from '../operations/staging'
 
 const ARG_BYTES = 1_000_000
 const FILE_BYTES = 100_000_000
 const FRAMING_BYTES = 1_000_000
 const BODY_BYTES = FILE_BYTES + 2 * ARG_BYTES + FRAMING_BYTES
 const MAX_FILES = 128
+const MAX_UPLOADS = 16
 const metadataSchema = z
   .array(
     z.strictObject({
@@ -150,13 +151,14 @@ async function shareWithWorker(workspacePath: string, dir: string, files: RpcFil
     await chmod(path, 0o440)
   }
   await chown(dir, -1, gid)
-  await chmod(dir, 0o710)
+  await chmod(dir, 0o310)
 }
 
 const activeUploads = new Set<string>()
 process.on('exit', () => {
   for (const dir of activeUploads) {
     try {
+      chmodSync(dir, 0o700)
       rmSync(dir, { recursive: true, force: true })
     } catch {}
   }
@@ -179,7 +181,11 @@ export async function invokeRpc(req: Request, module: string, name: string, work
       signal
     )
   }
-  const dir = await mkdtemp(join(tmpdir(), 'moi-rpc-'))
+  const root = await stagingDirectory('rpc')
+  if (activeUploads.size >= MAX_UPLOADS)
+    throw new RpcRequestError('Too many active file uploads; try again later', 429)
+  const dir = join(root, crypto.randomUUID())
+  mkdirSync(dir, { mode: 0o300 })
   activeUploads.add(dir)
   try {
     const { args, files } = await multipart(req, dir, signal)
@@ -195,7 +201,8 @@ export async function invokeRpc(req: Request, module: string, name: string, work
       aborted
     ])
   } finally {
-    await rm(dir, { recursive: true, force: true })
     activeUploads.delete(dir)
+    await chmod(dir, 0o700)
+    await rm(dir, { recursive: true, force: true })
   }
 }

@@ -1,5 +1,5 @@
 import { afterAll, expect, test } from 'bun:test'
-import { mkdtemp, rm, utimes } from 'node:fs/promises'
+import { mkdtemp, mkdir, open, rm, rmdir, utimes, stat as fileStat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createOperationsHandler } from './server'
@@ -99,6 +99,53 @@ test('two creates or replacements from the same revision have one winner', async
   }
 })
 
+test('a same-size edit through the original inode prevents conditional replacement', async () => {
+  const path = 'edited'
+  const id = crypto.randomUUID()
+  const target = join(root, path)
+  await Bun.write(target, 'alpha')
+  const before = await stat(path)
+  const data = new TextEncoder().encode('delta')
+  await chunk(path, id, 0, data)
+  const local = await open(target, 'r+')
+  try {
+    await local.write('bravo', 0)
+  } finally {
+    await local.close()
+  }
+  const after = await stat(path)
+  expect(after.sha256).not.toBe(before.sha256)
+  expect(after.revision).not.toBe(before.revision)
+  const result = await frame(path, {
+    op: 'commit',
+    id,
+    bytes: data.length,
+    ifMatch: before.revision,
+    sha256: new Bun.CryptoHasher('sha256').update(data).digest('hex')
+  })
+  expect(result.status).toBe(409)
+  expect(await Bun.file(target).text()).toBe('bravo')
+})
+
+test.skipIf(!Bun.which('setfacl') || !Bun.which('getfacl'))(
+  'publication honors inherited default ACLs like regular creation',
+  async () => {
+    const dir = join(root, 'restricted')
+    await mkdir(dir)
+    expect(
+      Bun.spawnSync(['setfacl', '-m', 'd:u::rwX,d:u:23456:r--,d:g::---,d:m::---,d:o::---', dir])
+        .exitCode
+    ).toBe(0)
+    const control = await open(join(dir, 'control'), 'wx', 0o664)
+    await control.close()
+    const response = await send('restricted/upload', { method: 'PUT', body: 'private' })
+    expect(response.status).toBe(200)
+    const acl = (name: string) =>
+      Bun.spawnSync(['getfacl', '-cn', join(dir, name)]).stdout.toString()
+    expect(acl('upload')).toBe(acl('control'))
+  }
+)
+
 test('legacy PUT counts actual bytes and rejects truncated streams', async () => {
   const path = 'legacy'
   await send(path, { method: 'PUT', body: 'keep' })
@@ -120,4 +167,22 @@ test('legacy PUT counts actual bytes and rejects truncated streams', async () =>
   })
   expect((await send(path, { method: 'PUT', body })).status).toBe(413)
   expect(await Bun.file(join(root, path)).text()).toBe('keep')
+})
+
+test('abandoned RPC uploads expire without interrupting a fresh invocation', async () => {
+  const parent = await stagingDirectory('rpc')
+  const stale = join(parent, crypto.randomUUID())
+  const fresh = join(parent, crypto.randomUUID())
+  try {
+    await mkdir(stale, { mode: 0o300 })
+    await mkdir(fresh, { mode: 0o300 })
+    await Bun.write(join(stale, 'partial'), 'bytes')
+    await utimes(stale, 0, 0)
+    await expireUploads()
+    expect(await fileStat(stale).catch(() => undefined)).toBeUndefined()
+    expect((await fileStat(fresh)).isDirectory()).toBe(true)
+  } finally {
+    await rmdir(fresh)
+    await rm(stale, { force: true, recursive: true })
+  }
 })

@@ -97,7 +97,15 @@ export async function handleUpload(root: string, path: string | ImageConsumer, r
       }
       if (command.op !== 'commit') throw new OperationError('Invalid file upload')
       return Response.json(
-        await writeWorkspaceFile(root, path, staged.stream(), undefined, command)
+        await writeWorkspaceFile(
+          root,
+          path,
+          staged.stream(),
+          undefined,
+          command,
+          undefined,
+          request.signal
+        )
       )
     } finally {
       await rm(part, { force: true })

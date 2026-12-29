@@ -118,6 +118,15 @@ test('standalone CLI round trips binary files', async () => {
   expect((await cli(['file-download', 'binary.bin', 'copy.bin', '--json'])).code).toBe(0)
   expect(new Uint8Array(await Bun.file(join(local, 'copy.bin')).arrayBuffer())).toEqual(bytes)
 })
+
+test('an invalid upload destination reports the path error rather than a stale owner', async () => {
+  await mkdir(join(root, 'host', 'directory'))
+  await Bun.write(join(local, 'sample.bin'), 'data')
+  const result = await cli(['file-upload', 'sample.bin', 'directory'])
+  expect(result.code).toBe(1)
+  expect(result.stderr).toContain('Invalid remote file path')
+  expect(result.stderr).not.toContain('update Moi')
+})
 test('CLI relays stdout, stderr, JSON events, nonzero exit and commands', async () => {
   expect(await cli(['exec', 'printf out; printf err >&2; exit 9'])).toEqual({
     code: 9,
