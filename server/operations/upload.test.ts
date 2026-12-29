@@ -1,8 +1,18 @@
 import { afterAll, expect, test } from 'bun:test'
-import { mkdtemp, mkdir, open, rm, rmdir, utimes, stat as fileStat } from 'node:fs/promises'
+import {
+  mkdtemp,
+  mkdir,
+  open,
+  readdir,
+  rm,
+  rmdir,
+  utimes,
+  stat as fileStat
+} from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createOperationsHandler } from './server'
+import { writeWorkspaceFile } from './files'
 import { expireUploads, key, stagingDirectory } from './staging'
 
 const root = await mkdtemp(join(tmpdir(), 'moi-upload-test-'))
@@ -75,6 +85,40 @@ test('bad digest, oversized and abandoned uploads do not replace existing bytes'
   await expireUploads()
   expect(await (await part(path, id)).exists()).toBe(false)
   expect(await Bun.file(join(root, path)).text()).toBe('keep')
+})
+
+test('a changed staging copy cannot replace the destination or produce a false receipt', async () => {
+  const path = 'preserved'
+  const target = join(root, path)
+  await Bun.write(target, 'original')
+  const before = await stat(path)
+  let sent = false
+  const body = new ReadableStream<Uint8Array>(
+    {
+      async pull(controller) {
+        if (!sent) {
+          sent = true
+          controller.enqueue(Buffer.from('alpha'))
+          return
+        }
+        const temp = (await readdir(root)).find(name => name.startsWith('.moi-write-'))!
+        const staged = join(root, temp, 'content')
+        expect(await Bun.file(staged).text()).toBe('alpha')
+        await Bun.write(staged, 'bravo')
+        controller.close()
+      }
+    },
+    { highWaterMark: 0 }
+  )
+  await expect(
+    writeWorkspaceFile(root, path, body, undefined, {
+      bytes: 5,
+      sha256: new Bun.CryptoHasher('sha256').update('alpha').digest('hex'),
+      ifMatch: before.revision
+    })
+  ).rejects.toThrow('Staged file changed')
+  expect(await Bun.file(target).text()).toBe('original')
+  expect((await readdir(root)).some(name => name.startsWith('.moi-write-'))).toBe(false)
 })
 
 test('two creates or replacements from the same revision have one winner', async () => {

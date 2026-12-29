@@ -129,23 +129,27 @@ async function currentIdentity(target: string) {
   }
 }
 
+async function digestFile(file: FileHandle, signal?: AbortSignal) {
+  const hash = new Bun.CryptoHasher('sha256')
+  let bytes = 0
+  const buffer = Buffer.alloc(256 * 1024)
+  while (true) {
+    signal?.throwIfAborted()
+    const { bytesRead } = await file.read(buffer, 0, buffer.length, bytes)
+    if (!bytesRead) break
+    hash.update(buffer.subarray(0, bytesRead))
+    bytes += bytesRead
+  }
+  return { bytes, sha256: hash.digest('hex') }
+}
+
 async function fingerprint(target: string, signal?: AbortSignal) {
   const file = await open(target, constants.O_RDONLY | constants.O_NOFOLLOW)
   try {
     const before = fileIdentity(await file.stat({ bigint: true }))
-    const hash = new Bun.CryptoHasher('sha256')
-    let bytes = 0
-    const buffer = Buffer.alloc(256 * 1024)
-    while (true) {
-      signal?.throwIfAborted()
-      const { bytesRead } = await file.read(buffer)
-      if (!bytesRead) break
-      hash.update(buffer.subarray(0, bytesRead))
-      bytes += bytesRead
-    }
+    const { bytes, sha256 } = await digestFile(file, signal)
     if ((await currentIdentity(target)) !== before)
       throw new OperationError('File changed during stat', 409)
-    const sha256 = hash.digest('hex')
     return { bytes, sha256, revision: key(before, sha256) }
   } finally {
     await file.close()
@@ -180,7 +184,7 @@ export async function writeWorkspaceFile(
   const temporary = resolve(directory, 'content')
   let staging: FileHandle | undefined
   try {
-    const file = await open(temporary, 'wx', 0o664)
+    const file = await open(temporary, 'wx+', 0o664)
     staging = file
     const hash = new Bun.CryptoHasher('sha256')
     let bytes = 0
@@ -213,6 +217,9 @@ export async function writeWorkspaceFile(
         throw new OperationError('Upload size or digest mismatch', 422)
       if (before !== null) await preserveReplacementMode(target, file)
       const staged = await file.stat({ bigint: true })
+      const verified = await digestFile(file, signal)
+      if (verified.bytes !== bytes || verified.sha256 !== sha256)
+        throw new OperationError('Staged file changed during upload', 409)
       await file.close()
       if (
         condition &&
