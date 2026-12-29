@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import * as config from '../app-config'
 import { parse, stringify } from 'devalue'
-import { callFunctionEphemeral } from '../applets/functions'
+import { callFunctionEphemeral, restartWorker } from '../applets/functions'
+import { invokeRpc } from '../api/rpc-upload'
 import { clearScratch } from './sandbox'
 import { createOperationsHandler, stopOperations } from './server'
 import { uploadFile } from '../remote/upload'
@@ -134,6 +135,34 @@ test.skipIf(!split)(
     expect(await Bun.file(join(root, 'escaped')).exists()).toBe(false)
   }
 )
+
+test.skipIf(!split)('a split worker can read RPC files only for the call lifetime', async () => {
+  const module = `
+let saved
+export async function inspect(file) {
+  saved = file
+  return [process.getuid(), file.name, file.lastModified, await file.text()]
+}
+export async function reuse() { return saved.text() }`
+  expect((await put('.moi/receipt.server.ts', module)).status).toBe(200)
+  const body = new FormData()
+  body.set('args', '[[1],["MoiFile",2],"0"]')
+  body.set('metadata', JSON.stringify([{ name: 'note.txt', type: 'text/plain', lastModified: 42 }]))
+  body.set('file-0', new File(['receipt'], 'upload'))
+  try {
+    const request = new Request('http://local', { method: 'POST', body })
+    expect(parse(await invokeRpc(request, 'receipt', 'inspect', root))).toEqual([
+      65534,
+      'note.txt',
+      42,
+      'receipt'
+    ])
+    const reuse = new Request('http://local', { method: 'POST', body: stringify([]) })
+    await expect(invokeRpc(reuse, 'receipt', 'reuse', root)).rejects.toThrow()
+  } finally {
+    restartWorker(root)
+  }
+})
 
 test.skipIf(!split)('split worker retains SQLite writes and private extracted assets', async () => {
   const module = `import { Database } from 'bun:sqlite'

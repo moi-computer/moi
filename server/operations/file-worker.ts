@@ -44,9 +44,13 @@ if (process.connected)
 process.disconnect?.()
 if (response.body) {
   const writer = Bun.stdout.writer()
-  for await (const chunk of response.body) {
-    writer.write(chunk)
-    await writer.flush()
+  try {
+    for await (const chunk of response.body) {
+      writer.write(chunk)
+      await writer.flush()
+    }
+    await writer.end()
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EPIPE') throw error
   }
-  await writer.end()
 }

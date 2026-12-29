@@ -1,7 +1,7 @@
 import busboy from 'busboy'
 import { chmodSync, createWriteStream, mkdirSync, rmSync } from 'node:fs'
 import { chmod, chown, rm, stat } from 'node:fs/promises'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { z } from 'zod'
 
@@ -152,6 +152,7 @@ async function shareWithWorker(workspacePath: string, dir: string, files: RpcFil
   }
   await chown(dir, -1, gid)
   await chmod(dir, 0o310)
+  await chmod(dirname(dir), 0o711)
 }
 
 const activeUploads = new Set<string>()
