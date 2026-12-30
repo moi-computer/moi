@@ -26,7 +26,6 @@ import { DemoBanner } from '@/client/features/demo/demo-banner'
 import { DrawingLayer } from '@/client/features/drawings/drawing-layer'
 import { DrawingToolbar } from '@/client/features/drawings/drawing-toolbar'
 import { useChatAnnotation } from '@/client/features/drawings/use-chat-annotation'
-import { useHarnessIconUrl } from '@/client/features/harness/api'
 import type { WidgetsQuery } from '@/client/features/overview/api'
 import { Overview } from '@/client/features/overview/overview'
 import { useGridReconcile } from '@/client/features/overview/use-grid-reconcile'
@@ -35,9 +34,8 @@ import {
   type PendingViewHandle
 } from '@/client/features/views/pending-view-screen'
 import { useViewActions } from '@/client/features/views/use-view-actions'
-import { getViewBuildStatus } from '@/client/features/views/use-view-build'
+import { getViewBuildStatus, type ViewBuildStatus } from '@/client/features/views/use-view-build'
 import { useViewDrafts } from '@/client/features/views/use-view-drafts'
-import { ViewBuildScreen } from '@/client/features/views/view-build-screen'
 import { ViewManager } from '@/client/features/views/view-manager'
 import { getViewIcon, getViewLabel } from '@/client/features/views/view-presentation'
 import { useWorkspaceEvent } from '@/client/runtime/use-client-events'
@@ -55,12 +53,12 @@ import { WorkspaceHarnessSetup } from './setup/workspace-harness-setup'
 import { effectiveOpenTabs, tabAvailable } from './tab-resolution'
 import { ThemePanel } from './theme-panel'
 import { UnavailablePage } from './unavailable-page'
-import { useWorkspaceBuildScreen } from './use-workspace-build-screen'
+import { useWorkspaceBuild } from './use-workspace-build'
 import { useWorkspaceNavigation } from './use-workspace-navigation'
+import { WorkspaceBuildHeader } from './workspace-build-header'
 import { WorkspaceBuildScreen } from './workspace-build-screen'
 import { WorkspaceLoadingState } from './workspace-fallback-screen'
 import { WorkspaceFrame, useWorkspaceFrame } from './workspace-frame'
-import { WorkspaceHeaderIdentity } from './workspace-identity'
 import { useWorkspaceLayoutCtx } from './workspace-layout-context'
 import { WorkspaceMenu } from './workspace-menu'
 import { WorkspacePane } from './workspace-pane'
@@ -92,7 +90,7 @@ function tabItemFor(
   tab: WorkspaceTabId,
   views: ViewInfo[],
   closable: boolean,
-  statusFor: (view: ViewInfo) => ReturnType<typeof getViewBuildStatus>
+  statusFor: (view: ViewInfo) => ViewBuildStatus | undefined
 ): WorkspaceTabItem | null {
   if (tab === 'overview') {
     return {
@@ -132,13 +130,7 @@ export function WorkspaceContent({
   views: allViews
 }: WorkspaceContentProps) {
   const { demo, environment } = useAppConfig()
-  const { layout, setLayout, workspaceId, name, harness } = useWorkspaceLayoutCtx()
-  const headerIdentity = {
-    name,
-    icon: layout.icon,
-    workspaceTheme: layout.theme,
-    fallbackIconUrl: useHarnessIconUrl(harness)
-  }
+  const { layout, setLayout, workspaceId, name } = useWorkspaceLayoutCtx()
   useGridReconcile(workspaceId, widgets.hasData ? widgets.data : undefined, layout, setLayout)
   const theme = resolveWorkspaceTheme(layout.theme)
   const viewActions = useViewActions()
@@ -206,9 +198,8 @@ export function WorkspaceContent({
     if (currentTab.current === viewTabId(viewId)) navigateToTab('overview', { replace: true })
   }
 
-  const { screen, showSimpleHeader, hideChat, openRecoveryChat, dismissOverviewBuildScreen } =
-    useWorkspaceBuildScreen({ activeTab, views: allViews, activePendingView })
-  const chatEnabled = harnessState === 'ready' && !hideChat
+  const build = useWorkspaceBuild({ activeTab, views: allViews, activePendingView })
+  const chatEnabled = harnessState === 'ready' && !build.hideChat
   const frame = useWorkspaceFrame(!chatEnabled)
   const { mode, canUseSplit, setMode } = frame
 
@@ -247,10 +238,8 @@ export function WorkspaceContent({
 
   const canCloseTabs = openTabIds.length > 1
   const tabItems = openTabIds
-    .filter(tab => !showSimpleHeader || tab !== 'scratchpad')
     .map(tab => tabItemFor(tab, allViews, canCloseTabs, statusFor))
     .filter((tab): tab is WorkspaceTabItem => Boolean(tab))
-    .map(tab => (showSimpleHeader ? { ...tab, closable: false, reorderable: false } : tab))
   const activeDraftView =
     !pinnedSessionId &&
     sessionId === null &&
@@ -263,7 +252,7 @@ export function WorkspaceContent({
   const startupPending = !pinnedSessionId && activePendingView?.status === 'starting'
   const visibleChatLoaded = chatLoaded && !startupPending
   const canAnnotate =
-    !screen &&
+    !build.overviewBuildState &&
     widgetMode === 'idle' &&
     ((activeTab === 'overview' && hasAppletWidgets) || activeView !== undefined)
   const {
@@ -450,16 +439,10 @@ export function WorkspaceContent({
         >
           {isUnavailable ? (
             <UnavailablePage onOpenOverview={() => navigateToTab('overview')} />
-          ) : screen?.type === 'overview' ? (
+          ) : build.overviewBuildState ? (
             <WorkspaceBuildScreen
-              state={screen.state}
-              onShowOverview={dismissOverviewBuildScreen}
-            />
-          ) : screen?.type === 'view' ? (
-            <ViewBuildScreen
-              view={screen.view}
-              isDiscarding={viewActions.isDiscarding(screen.view.id)}
-              onDiscard={() => discardPendingView(screen.view.id)}
+              state={build.overviewBuildState}
+              onShowOverview={build.showOverview}
             />
           ) : activeTab === 'overview' ? (
             <Overview
@@ -489,9 +472,13 @@ export function WorkspaceContent({
                 if (handle) pendingViewRefs.current.set(pendingView.id, handle)
                 else pendingViewRefs.current.delete(pendingView.id)
               }}
-              active={!isUnavailable && !screen && activePendingView?.id === pendingView.id}
+              active={!isUnavailable && activePendingView?.id === pendingView.id}
               pendingView={pendingView}
-              running={statusFor(pendingView) === 'building'}
+              buildStatus={statusFor(pendingView)}
+              buildingInFork={
+                build.activeViewBuildsInFork && activePendingView?.id === pendingView.id
+              }
+              discarding={viewActions.isDiscarding(pendingView.id)}
               sketchSessionId={
                 pendingView.status === 'draft'
                   ? (pinnedSessionId ?? draftSessionId(viewTabId(pendingView.id)))
@@ -505,14 +492,10 @@ export function WorkspaceContent({
               }}
               onOpenChat={() => {
                 if (!openChat()) return false
-                openRecoveryChat()
+                build.openRecoveryChat()
                 return true
               }}
-              onDiscard={
-                viewActions.isDiscarding(pendingView.id)
-                  ? undefined
-                  : () => discardPendingView(pendingView.id)
-              }
+              onDiscard={() => discardPendingView(pendingView.id)}
             />
           ))}
 
@@ -537,7 +520,7 @@ export function WorkspaceContent({
         </DrawingLayer>
 
         <AnimatePresence>
-          {!showSimpleHeader && widgetMode === 'theming' && (
+          {!build.focusedHeader && widgetMode === 'theming' && (
             <ThemePanel onClose={() => setWidgetMode('idle')} />
           )}
         </AnimatePresence>
@@ -545,24 +528,26 @@ export function WorkspaceContent({
 
       <PanelHeader>
         <div className="relative flex min-w-0 flex-1 items-center gap-4">
-          {showSimpleHeader ? (
-            <WorkspaceHeaderIdentity {...headerIdentity} />
+          {build.focusedHeader ? (
+            <WorkspaceBuildHeader tabs={tabItems} active={activeTab} onSelect={navigateToTab} />
           ) : (
-            <WorkspaceMenu {...headerIdentity} onOpenTheme={() => setWidgetMode('theming')} />
+            <>
+              <WorkspaceMenu onOpenTheme={() => setWidgetMode('theming')} />
+              <WorkspaceTabs
+                tabs={tabItems}
+                active={activeTab}
+                createItems={createItems}
+                onSelect={navigateToTab}
+                onClose={closeTab}
+                onReorder={reorderTabs}
+              />
+            </>
           )}
-          <WorkspaceTabs
-            tabs={tabItems}
-            active={activeTab}
-            createItems={showSimpleHeader ? [] : createItems}
-            onSelect={navigateToTab}
-            onClose={closeTab}
-            onReorder={reorderTabs}
-          />
         </div>
         {demo ? (
           <DemoBanner />
         ) : (
-          !showSimpleHeader &&
+          !build.focusedHeader &&
           environment === 'cloud' && (
             <WorkspaceSharingMenu
               workspaceName={name?.trim() || undefined}
@@ -572,7 +557,9 @@ export function WorkspaceContent({
             />
           )
         )}
-        {harnessState !== 'ready' && !screen && <ConnectHarnessButton onClick={requireHarness} />}
+        {harnessState !== 'ready' && !build.buildScreenVisible && (
+          <ConnectHarnessButton onClick={requireHarness} />
+        )}
       </PanelHeader>
     </WorkspacePane>
   )

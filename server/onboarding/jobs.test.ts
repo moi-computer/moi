@@ -164,7 +164,7 @@ test('duplicate workspace requests create one workspace and submit one brief', a
       expect(input.model).toBeUndefined()
       expect(input.effort).toBeUndefined()
       expect(input.speedMode).toBeUndefined()
-      expect(_ws.pendingScreens).toEqual({ welcome: true, build: true })
+      expect(_ws.firstRun).toEqual({ welcome: true, build: true })
       expect(input.content).toContain('Build the Moi workspace “Reading list”')
       expect(input.content).toContain('Font: serif')
       expect(input.content).toContain('Color: paper')

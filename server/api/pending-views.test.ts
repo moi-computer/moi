@@ -63,14 +63,14 @@ test('dismissing the build screen survives registration retries and leaves pendi
     state.pendingViews.garden = { status: 'starting', requirements: 'Garden' }
   })
   const before = await workspaceState(ws.id)
-  await api.request(`${base}/screens/welcome`, { method: 'DELETE' })
-  expect((await info()).pendingScreens).toEqual({ build: true })
+  await api.request(`${base}/first-run/welcome`, { method: 'DELETE' })
+  expect((await info()).firstRun).toEqual({ build: true })
   const dismiss = async () =>
-    (await api.request(`${base}/screens/build`, { method: 'DELETE' })).json()
-  expect(await dismiss()).toEqual({ dismissed: true })
+    (await api.request(`${base}/first-run/build`, { method: 'DELETE' })).json()
+  expect(await dismiss()).toEqual({ claimed: true })
   await registerWorkspace(tempDir, options)
-  expect((await info()).pendingScreens).toBeUndefined()
-  expect(await dismiss()).toEqual({ dismissed: false })
+  expect((await info()).firstRun).toBeUndefined()
+  expect(await dismiss()).toEqual({ claimed: false })
   expect(await workspaceState(ws.id)).toEqual(before)
 })
 

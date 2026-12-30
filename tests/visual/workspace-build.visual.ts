@@ -2,12 +2,12 @@ import { expect, takeSnapshot, type Page } from '@uiverify/bun'
 import type { OnboardingIdea } from '@/lib/onboarding'
 import type {
   CompiledView,
-  PendingWorkspaceScreens,
+  WorkspaceFirstRun,
   StatusMessage,
   WorkspaceLayoutResponse,
   WorkspaceState
 } from '@/lib/types'
-import { API, mockWorkspaceScreens, suite, WORKSPACE } from './fixtures'
+import { API, mockFirstRun, suite, WORKSPACE } from './fixtures'
 
 const { test } = suite(import.meta.path)
 const base = `/api/workspaces/${WORKSPACE}`
@@ -55,7 +55,7 @@ const initial: WorkspaceState = {
 }
 
 type BuildOptions = {
-  pendingScreens?: PendingWorkspaceScreens
+  firstRun?: WorkspaceFirstRun
   running?: string[]
   saveOverview?: Promise<void>
   deleteNotes?: Promise<void>
@@ -64,8 +64,8 @@ type BuildOptions = {
 }
 
 async function setup(page: Page, state: WorkspaceState, options: BuildOptions = {}) {
-  const { pendingScreens } = mockWorkspaceScreens(page, {
-    pendingScreens: options.pendingScreens ?? { build: true },
+  const { firstRun } = mockFirstRun(page, {
+    firstRun: options.firstRun ?? { build: true },
     saveOverview: options.saveOverview
   })
   page.route(`**${base}/state`, route => route.fulfill({ json: state }))
@@ -124,7 +124,7 @@ async function setup(page: Page, state: WorkspaceState, options: BuildOptions = 
       }
     })
   })
-  return pendingScreens
+  return firstRun
 }
 
 async function expectHiddenChat(page: Page) {
@@ -141,7 +141,7 @@ async function expectDefaultChatLayout(page: Page) {
 test(
   'choosing an idea shows the workspace welcome before the build screen',
   async page => {
-    await setup(page, structuredClone(initial), { pendingScreens: { welcome: true, build: true } })
+    await setup(page, structuredClone(initial), { firstRun: { welcome: true, build: true } })
     const idea: OnboardingIdea = {
       id: 'notes',
       name: WORKSPACE,
@@ -182,7 +182,7 @@ test(
     const state = structuredClone(beforeFirstView)
     const start = Promise.withResolvers<void>()
     const save = Promise.withResolvers<void>()
-    const pendingScreens = await setup(page, state, {
+    const firstRun = await setup(page, state, {
       running: ['main', 'child'],
       saveOverview: save.promise,
       updateWorkspace: async () => {
@@ -220,7 +220,7 @@ test(
       await expect(
         page.getByRole('button', { name: WORKSPACE + ' menu', exact: true })
       ).toBeVisible()
-      expect(pendingScreens.build).toBe(true)
+      expect(firstRun.build).toBe(true)
     } finally {
       save.resolve()
     }
@@ -229,7 +229,7 @@ test(
     await launcher.click()
     await expect(page.getByRole('button', { name: 'Stop and discard this view' })).toBeVisible()
     await expectHiddenChat(page)
-    expect(pendingScreens.build).toBeUndefined()
+    expect(firstRun.build).toBeUndefined()
   },
   { viewports: responsive }
 )
@@ -239,7 +239,7 @@ test(
   async page => {
     const save = Promise.withResolvers<void>()
     const rename = Promise.withResolvers<void>()
-    const pendingScreens = await setup(page, structuredClone(initial), {
+    const firstRun = await setup(page, structuredClone(initial), {
       saveOverview: save.promise
     })
     await page.route('**/test/update', async route => {
@@ -253,13 +253,13 @@ test(
       await expect(launcher).toBeVisible()
       await page.route(`**${base}`, route =>
         route.fulfill({
-          json: { ...(API[base] as WorkspaceLayoutResponse), name: 'Renamed', pendingScreens }
+          json: { ...(API[base] as WorkspaceLayoutResponse), name: 'Renamed', firstRun }
         })
       )
       rename.resolve()
       await expect(page.getByRole('button', { name: 'Renamed menu', exact: true })).toBeVisible()
       await expect(launcher).toBeVisible()
-      expect(pendingScreens.build).toBe(true)
+      expect(firstRun.build).toBe(true)
     } finally {
       rename.resolve()
       save.resolve()
@@ -273,7 +273,7 @@ test(
   async page => {
     await setup(page, structuredClone(initial))
     let failed = false
-    await page.route(`**${base}/screens/build`, route => {
+    await page.route(`**${base}/first-run/build`, route => {
       if (failed) return route.fallback()
       failed = true
       return route.fulfill({ status: 500, body: 'Save failed' })
@@ -348,7 +348,7 @@ test(
     state.sessions.sibling = { tabId: 'views/tasks' }
     const finish = Promise.withResolvers<void>()
     await setup(page, state, {
-      pendingScreens: {},
+      firstRun: {},
       running: ['child', 'sibling'],
       deleteNotes: finish.promise
     })
@@ -385,7 +385,7 @@ test(
   'discarding the active forked view returns to Overview',
   async page => {
     const state = structuredClone(initial)
-    await setup(page, state, { pendingScreens: {} })
+    await setup(page, state, { firstRun: {} })
     await page.goto(workspace + '/views/notes')
     await page.getByRole('button', { name: 'Stop and discard this view' }).click()
     await expect(page.getByRole('button', { name: 'Create new view' })).toBeVisible()

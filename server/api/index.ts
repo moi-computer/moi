@@ -14,7 +14,7 @@ import { onboarding } from './onboarding'
 import type { SpeedMode } from '@/lib/types'
 import { isSpeedMode } from '@/lib/speed-mode'
 import { isMessageAttachments } from '@/lib/message-attachments'
-import { Hono } from 'hono'
+import { Hono, type Context } from 'hono'
 import { workspaceThemeSchema } from '@/lib/workspace-theme-schema'
 import { listActivityPreview } from '../workspaces/list-activity-preview'
 import { z } from 'zod'
@@ -33,7 +33,8 @@ import type {
   VersionResponse,
   UploadInfo,
   WorkspaceHarness,
-  WorkspaceEntry
+  WorkspaceEntry,
+  WorkspaceRole
 } from '@/lib/types'
 import { isWorkspaceTabId } from '@/lib/workspace-tabs'
 
@@ -67,7 +68,7 @@ import { isSwitchableHarness, type HarnessType } from '@/lib/harnesses'
 import { allActiveSessions, harnessFor, isRegisteredHarness } from '../harness/registry'
 import {
   createWorkspaceDirectory,
-  dismissWorkspaceScreen,
+  claimFirstRunStep,
   listWorkspaceSuggestions,
   getWorkspace,
   listWorkspaces,
@@ -205,6 +206,14 @@ function workspaceAccess(
   })
 }
 
+// The managed gateway verifies the caller and always sets their role, and
+// nothing else reaches the Unix socket. A standalone Moi only serves its owner.
+function workspaceRole(c: Context<ApiEnv>): WorkspaceRole | undefined {
+  if (!getAppConfig().unixSocket) return 'owner'
+  const role = c.req.header('X-Moi-Workspace-Role')
+  return role === 'owner' || role === 'collaborator' ? role : undefined
+}
+
 const personalWorkspace = workspaceAccess('personal')
 const ownerWorkspace = workspaceAccess('owner')
 
@@ -308,9 +317,8 @@ one.patch('/views/:viewId', personalWorkspace, async c => {
 
 one.delete('/views/:viewId', personalWorkspace, async c => {
   const ws = c.get('ws')
-  // Only the managed gateway can reach the Unix socket. Standalone requests are local.
-  const role = getAppConfig().unixSocket ? c.req.header('X-Moi-Workspace-Role') : 'owner'
-  if (role !== 'owner' && role !== 'collaborator') return c.text('Invalid workspace role', 403)
+  const role = workspaceRole(c)
+  if (!role) return c.text('Invalid workspace role', 403)
   try {
     await deleteView(publishEvent, ws, c.req.param('viewId'), role)
     return c.body(null, 204)
@@ -947,12 +955,10 @@ one.delete('/icon', ownerWorkspace, async c => {
   return c.body(null, 204)
 })
 
-one.delete('/screens/:screen', personalWorkspace, async c => {
-  const screen = c.req.param('screen')
-  if (screen !== 'welcome' && screen !== 'build') return c.notFound()
-  const workspaceId = c.get('ws').id
-  const dismissed = await dismissWorkspaceScreen(workspaceId, screen)
-  return c.json({ dismissed })
+one.delete('/first-run/:step', personalWorkspace, async c => {
+  const step = c.req.param('step')
+  if (step !== 'welcome' && step !== 'build') return c.notFound()
+  return c.json({ claimed: await claimFirstRunStep(c.get('ws').id, step) })
 })
 
 // All info about a single workspace: its persisted layout (widget grid, layout
@@ -965,7 +971,7 @@ one.get('/', personalWorkspace, async c => {
     cwd: ws.path,
     harness: ws.harness,
     agentId: ws.agentId,
-    pendingScreens: ws.pendingScreens
+    firstRun: ws.firstRun
   }
   if (config.remote) {
     return c.json({

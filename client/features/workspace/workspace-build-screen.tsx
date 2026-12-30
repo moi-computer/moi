@@ -4,7 +4,7 @@ import { ScreenShell } from '@/client/components/shared/screen-shell'
 import { SetupHeader } from '@/client/components/shared/setup-screen'
 import { Button } from '@/client/components/ui/button'
 import { Spinner } from '@/client/components/ui/spinner'
-import type { WorkspaceBuildState } from './use-workspace-build-screen'
+import type { WorkspaceBuildState } from './use-workspace-build'
 
 const buildMessages = {
   building: {

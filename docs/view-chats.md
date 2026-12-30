@@ -41,11 +41,12 @@ The new tab and its child chat appear together in personal state. After send
 acceptance, the CLI returns `viewId`, `mode: "handoff"`, and `sessionId`. The source
 agent replies with a view link. Creation and completion both leave the active tab alone.
 
-Each new workspace gets `pendingScreens.welcome` on its local registry entry, including
+Each new workspace gets `firstRun.welcome` on its local registry entry, including
 imports and shared workspaces. The first window to clear it shows a three-second welcome.
-Workspaces created from an idea also get `pendingScreens.build`, which keeps the build
-screen on Overview until the user chooses **Go to overview**. Both screens use
-`DELETE /api/workspaces/:id/screens/:screen` to persist dismissal on this installation.
+Workspaces created from an idea also get `firstRun.build`, which keeps the build
+screen on Overview until the user chooses **Go to overview**. Both steps are cleared with
+`DELETE /api/workspaces/:id/first-run/:step` on this installation. Its `claimed` result
+is true only for the first request, which is how one window wins the welcome.
 
 Overview shows progress while its agent or any view is building. Once work stops,
 the workspace is ready if at least one view compiled. Otherwise setup failed.

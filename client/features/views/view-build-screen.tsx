@@ -5,6 +5,7 @@ import { Button } from '@/client/components/ui/button'
 import { Spinner } from '@/client/components/ui/spinner'
 import { resolveIdentityIcon } from '@/client/lib/identity-icon-registry'
 import type { PendingView } from '@/lib/types'
+import { canDiscardView } from './use-view-build'
 
 type ViewBuildScreenProps = {
   view: PendingView
@@ -44,7 +45,7 @@ export function ViewBuildScreen({ view, isDiscarding, onDiscard }: ViewBuildScre
         <Button
           variant="ghost"
           aria-busy={isDiscarding}
-          disabled={view.status === 'starting' || isDiscarding}
+          disabled={!canDiscardView(view) || isDiscarding}
           onClick={onDiscard}
         >
           {isDiscarding && <Spinner aria-hidden="true" />}

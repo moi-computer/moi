@@ -1,8 +1,8 @@
 import { toast } from '@/client/components/ui/toast'
-import { useDeleteApplet } from '@/client/features/applets/api'
+import { useDeleteApplet, useDeletingAppletIds } from '@/client/features/applets/api'
 import { useUiStore } from '@/client/store/ui'
 import { draftSessionId, composerDraftKey } from '@/lib/session-drafts'
-import { useMutationState, useQueryClient } from '@tanstack/react-query'
+import { useQueryClient } from '@tanstack/react-query'
 
 import {
   prepareOptimisticSend,
@@ -25,13 +25,8 @@ import type { PendingView } from '@/lib/types'
 import { viewTabId } from '@/lib/workspace-tabs'
 
 export function useDiscardView() {
-  const { workspaceId } = useWorkspaceLayoutCtx()
-  const mutationKey = ['discard-view', workspaceId]
-  const remove = useDeleteApplet('view', mutationKey)
-  const pendingIds = useMutationState({
-    filters: { mutationKey, status: 'pending' },
-    select: mutation => mutation.state.variables
-  })
+  const remove = useDeleteApplet('view')
+  const deletingIds = useDeletingAppletIds('view')
 
   async function discard(viewId: string) {
     try {
@@ -47,7 +42,7 @@ export function useDiscardView() {
     }
   }
 
-  return { discard, isDiscarding: (viewId: string) => pendingIds.includes(viewId) }
+  return { discard, isDiscarding: (viewId: string) => deletingIds.includes(viewId) }
 }
 
 export function useViewActions() {

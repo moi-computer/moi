@@ -16,7 +16,7 @@ import {
 export type WorkspaceHarnessState = 'ready' | 'unassigned' | 'setup-required'
 
 export function useWorkspaceReadiness(contentPending = false, workspaceReady = true) {
-  const { workspaceId, name, layout, harness, pendingScreens } = useWorkspaceLayoutCtx()
+  const { workspaceId, name, layout, harness, firstRun } = useWorkspaceLayoutCtx()
   const harnessIconUrl = useHarnessIconUrl(harness)
   const { demo } = useAppConfig()
   const { data, availability, isPending, isFetching, isError, refetch } =
@@ -65,7 +65,7 @@ export function useWorkspaceReadiness(contentPending = false, workspaceReady = t
     )
   }
 
-  const welcome = useWorkspaceWelcome(workspaceId, workspaceReady && !!pendingScreens?.welcome)
+  const welcome = useWorkspaceWelcome(workspaceId, workspaceReady && !!firstRun?.welcome)
   const recovery = welcome === 'done' ? renderRecovery() : undefined
   return {
     content:

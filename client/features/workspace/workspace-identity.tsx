@@ -6,21 +6,24 @@ import { cn } from '@/client/lib/cn'
 
 type IconProps = Omit<ComponentProps<typeof WorkspaceIcon>, 'className'>
 
-export type WorkspaceHeaderIdentityProps = IconProps & {
+type WorkspaceHeaderIdentityProps = IconProps & {
   name: string | null
+  // Swaps the icon for the menu glyph while the identity is a menu trigger in use.
+  menuHint?: boolean
 }
 
-export function WorkspaceHeaderIdentity({ name, ...iconProps }: WorkspaceHeaderIdentityProps) {
+export function WorkspaceHeaderIdentity({
+  name,
+  menuHint = false,
+  icon,
+  ...iconProps
+}: WorkspaceHeaderIdentityProps) {
   return (
     <span className="flex max-w-max min-w-5 flex-1 items-center gap-2">
       <WorkspaceIcon
         {...iconProps}
-        className="size-5 rounded-sm group-hover/workspace-menu:hidden group-data-[popup-open]/workspace-menu:hidden"
-      />
-      <WorkspaceIcon
-        icon={{ ...iconProps.icon, type: 'glyph', value: 'dots' }}
-        workspaceTheme={iconProps.workspaceTheme}
-        className="hidden size-5 rounded-sm group-hover/workspace-menu:inline-flex group-data-[popup-open]/workspace-menu:inline-flex"
+        icon={menuHint ? { ...icon, type: 'glyph', value: 'dots' } : icon}
+        className="size-5 rounded-sm"
       />
       {name && <span className="truncate text-sm font-medium text-foreground">{name}</span>}
     </span>

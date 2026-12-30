@@ -21,7 +21,7 @@ function renderPendingView(
   return renderToStaticMarkup(
     createElement(PendingViewScreen, {
       active,
-      running: displayStatus === 'building',
+      buildStatus: displayStatus === 'building' ? 'building' : 'attention',
       pendingView: {
         ...pendingView,
         status:

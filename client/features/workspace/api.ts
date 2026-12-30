@@ -15,7 +15,7 @@ import type { HarnessType } from '@/lib/harnesses'
 import { workspaceApiBase, type RemoteWorkspaceTarget } from '@/lib/workspace-config'
 import type {
   WorkspaceEntry,
-  WorkspaceScreenName,
+  FirstRunStep,
   WorkspaceHarness,
   WorkspaceLayoutResponse,
   WorkspaceInfoResponse,
@@ -144,7 +144,7 @@ export function useWorkspaceLayout(workspaceId: string) {
         apiBase: local.apiBase,
         isRemote: local.isRemote,
         cwd: local.cwd,
-        pendingScreens: local.pendingScreens,
+        firstRun: local.firstRun,
         harness: local.harness,
         agentId: local.agentId
       }
@@ -154,42 +154,26 @@ export function useWorkspaceLayout(workspaceId: string) {
   })
 }
 
-function applyWorkspaceScreenDismissal(
-  client: QueryClient,
-  workspaceId: string,
-  screen: WorkspaceScreenName
-) {
-  const queryKey = workspaceKeys.layout(workspaceId)
-  function clearScreen() {
-    client.setQueryData<WorkspaceLayoutResponse>(queryKey, current => {
-      if (!current?.pendingScreens?.[screen]) return
-      const pendingScreens = { ...current.pendingScreens }
-      delete pendingScreens[screen]
-      return { ...current, pendingScreens }
-    })
-  }
-  clearScreen()
-  // An older request can still bring a new name or theme. Keep those changes
-  // and clear the dismissed screen again when the response arrives.
-  const query = client.getQueryCache().find({ queryKey })
-  if (query?.state.fetchStatus === 'fetching') void query.promise?.then(clearScreen, clearScreen)
-}
-
-export function useDismissWorkspaceScreen(workspaceId: string, screen: WorkspaceScreenName) {
+// Claims a first-run step for this window. `claimed` is false when another
+// window got there first. Either way the step is no longer owed.
+export function useClaimFirstRunStep(workspaceId: string, step: FirstRunStep) {
   const client = useQueryClient()
+  const queryKey = workspaceKeys.layout(workspaceId)
   return useMutation({
     mutationFn: () =>
-      requestJson<{ dismissed: boolean }>(`${workspaceApiBase(workspaceId)}/screens/${screen}`, {
+      requestJson<{ claimed: boolean }>(`${workspaceApiBase(workspaceId)}/first-run/${step}`, {
         method: 'DELETE'
       }),
-    onSuccess: () => applyWorkspaceScreenDismissal(client, workspaceId, screen),
-    onError: error => {
-      if (screen !== 'build') return
-      toast.add({
-        title: 'Couldn’t save your Overview preference',
-        description: error.message,
-        type: 'error'
+    onSuccess: async () => {
+      // A read that started before the claim would bring the step back.
+      await client.cancelQueries({ queryKey })
+      client.setQueryData<WorkspaceLayoutResponse>(queryKey, current => {
+        if (!current?.firstRun?.[step]) return current
+        const firstRun = { ...current.firstRun }
+        delete firstRun[step]
+        return { ...current, firstRun }
       })
+      void client.invalidateQueries({ queryKey })
     }
   })
 }

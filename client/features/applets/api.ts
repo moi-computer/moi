@@ -2,7 +2,7 @@ import { workspaceInfoOptions } from '../workspace/api'
 import { workspaceApiBase } from '@/lib/workspace-config'
 import { getCachedWorkspaceState } from '@/client/features/workspace/workspace-state'
 import { useWorkspaceLayoutCtx } from '@/client/features/workspace/workspace-layout-context'
-import { useMutation, useQuery, useQueryClient, type MutationKey } from '@tanstack/react-query'
+import { useMutation, useMutationState, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { jsonRequest, requestJson, requestVoid } from '@/client/api/http'
 import { WORKSPACE_RESOURCE_OPTIONS } from '@/client/api/query-options'
@@ -58,12 +58,18 @@ export function useAppletUrl(kind: AppletKind) {
   }
 }
 
-export function useDeleteApplet(kind: AppletKind, mutationKey?: MutationKey) {
+const deleteAppletKey = (kind: AppletKind, workspaceId: string) => [
+  'delete-applet',
+  kind,
+  workspaceId
+]
+
+export function useDeleteApplet(kind: AppletKind) {
   const { workspaceId } = useWorkspaceLayoutCtx()
   const client = useQueryClient()
   const url = useAppletUrl(kind)
   return useMutation({
-    mutationKey,
+    mutationKey: deleteAppletKey(kind, workspaceId),
     mutationFn: (id: string) =>
       requestVoid(url(id), { method: 'DELETE' }, `Couldn’t delete ${kind}`),
     onSuccess: async () => {
@@ -74,5 +80,15 @@ export function useDeleteApplet(kind: AppletKind, mutationKey?: MutationKey) {
         client.invalidateQueries({ queryKey: workspaceKeys.views(workspaceId) })
       ])
     }
+  })
+}
+
+// Applets with a deletion in flight, from any component in this workspace.
+export function useDeletingAppletIds(kind: AppletKind) {
+  const { workspaceId } = useWorkspaceLayoutCtx()
+  return useMutationState({
+    filters: { mutationKey: deleteAppletKey(kind, workspaceId), status: 'pending' },
+    // useDeleteApplet is the only mutation under this key.
+    select: mutation => mutation.state.variables as string
   })
 }

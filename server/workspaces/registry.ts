@@ -10,7 +10,7 @@ import { lock } from 'proper-lockfile'
 import { workspaceIdFromName } from '@/lib/workspace-name'
 import { sameRemoteWorkspace, type RemoteWorkspaceTarget } from '@/lib/workspace-config'
 import { newWorkspaceId, validateWorkspaceId, workspaceIdWithSuffix } from '@/lib/ids'
-import type { WorkspaceScreenName, WorkspaceSuggestion, WorkspaceEntry } from '@/lib/types'
+import type { FirstRunStep, WorkspaceSuggestion, WorkspaceEntry } from '@/lib/types'
 import { orderHarnesses, type HarnessType } from '@/lib/harnesses'
 
 import { DATA_DIR } from '../data-dir'
@@ -196,7 +196,7 @@ async function addWorkspace(
     ...(remote ? { remote } : {}),
     path,
     addedAt: new Date().toISOString(),
-    pendingScreens: opts.fromIdea ? { welcome: true, build: true } : { welcome: true },
+    firstRun: opts.fromIdea ? { welcome: true, build: true } : { welcome: true },
     ...(opts.harness ? { harness: opts.harness } : {}),
     ...(opts.name ? { name: opts.name } : {}),
     ...(opts.agentId ? { agentId: opts.agentId } : {}),
@@ -207,14 +207,14 @@ async function addWorkspace(
   return withDisplayPath(entry)
 }
 
-// Only the first window to clear a flag gets true, even on simultaneous opens.
-export function dismissWorkspaceScreen(id: string, screen: WorkspaceScreenName): Promise<boolean> {
+// Only the first window to clear a step gets true, even on simultaneous opens.
+export function claimFirstRunStep(id: string, step: FirstRunStep): Promise<boolean> {
   return locked(async () => {
     const entries = await readRegistry()
     const entry = entries.find(entry => entry.id === id && !entry.trashedAt)
-    if (!entry?.pendingScreens?.[screen]) return false
-    delete entry.pendingScreens[screen]
-    if (!Object.keys(entry.pendingScreens).length) delete entry.pendingScreens
+    if (!entry?.firstRun?.[step]) return false
+    delete entry.firstRun[step]
+    if (!Object.keys(entry.firstRun).length) delete entry.firstRun
     await writeRegistry(entries)
     return true
   })

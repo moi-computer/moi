@@ -2,7 +2,7 @@ import type { ServerEvent } from '@/lib/events'
 import type { RemoteWorkspaceTarget } from '@/lib/workspace-config'
 import { existsSync } from 'node:fs'
 
-import type { CompiledView, ViewConfig, ViewInfo, WorkspaceEntry } from '@/lib/types'
+import type { CompiledView, ViewConfig, ViewInfo, WorkspaceEntry, WorkspaceRole } from '@/lib/types'
 
 import { syncAppletLogAfterBuild } from './log'
 import {
@@ -312,11 +312,21 @@ async function deleteRemoteView(remote: RemoteWorkspaceTarget, viewId: string) {
   }
 }
 
+// A collaborator's pending views, chats and tabs live on their own Moi. Here
+// they may only remove the source an unfinished build left in the shared
+// folder, never a view the owner is drafting or building under the same ID.
+async function deleteUnfinishedSharedSource(ws: WorkspaceEntry, viewId: string) {
+  if (ws.remote || (await getPendingView(ws, viewId))) return
+  const { sourceDir } = getAppletPaths(ws.path, 'view')
+  if ((await scanSources(sourceDir)).includes(viewId))
+    await deleteAppletSourceFiles(ws.path, 'view', viewId)
+}
+
 export function deleteView(
   publish: (msg: ServerEvent) => void,
   ws: WorkspaceEntry,
   viewId: string,
-  role: 'owner' | 'collaborator' = 'owner'
+  role: WorkspaceRole = 'owner'
 ): Promise<void> {
   const { id: workspaceId, path } = ws
   // Check inside the bundle queue. If the build finished first, delete its output too.
@@ -324,16 +334,8 @@ export function deleteView(
     const tab = viewTabId(viewId)
     if (!isWorkspaceTabId(tab)) throw new AppletMutationError('Invalid view ID', 404)
     const compiled = !ws.remote && (await listBuiltViews(path)).includes(viewId)
+    if (role === 'collaborator' && !compiled) return deleteUnfinishedSharedSource(ws, viewId)
     const pending = await getPendingView(ws, viewId)
-    // The visitor owns the pending state. Only remove the shared entry point,
-    // leaving the owner's drafts, chats and tabs alone.
-    if (role === 'collaborator' && !compiled) {
-      if (ws.remote || pending) return
-      const { sourceDir } = getAppletPaths(path, 'view')
-      if ((await scanSources(sourceDir)).includes(viewId))
-        await deleteAppletSourceFiles(path, 'view', viewId)
-      return
-    }
     if (!ws.remote && !pending && !compiled) throw new AppletMutationError('View not found', 404)
     if (pending?.status === 'starting')
       throw new PendingViewError('A starting view can only be closed', 409)

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 
-import { useDismissWorkspaceScreen } from '../api'
+import { useClaimFirstRunStep } from '../api'
 import { WorkspaceIdentity, type WorkspaceIdentityProps } from '../workspace-identity'
 import { IDENTITY_ICON_IDS } from '@/client/lib/identity-icon-registry'
 
@@ -23,7 +23,7 @@ export function useWorkspaceWelcome(
 ): 'pending' | 'visible' | 'done' {
   const started = useRef(false)
   const [finished, setFinished] = useState(false)
-  const { mutate, data, isIdle, isPending } = useDismissWorkspaceScreen(workspaceId, 'welcome')
+  const { mutate, data, isIdle, isPending } = useClaimFirstRunStep(workspaceId, 'welcome')
 
   useEffect(() => {
     if (!enabled || started.current) return
@@ -32,13 +32,13 @@ export function useWorkspaceWelcome(
   }, [enabled, mutate])
 
   useEffect(() => {
-    if (!data?.dismissed) return
+    if (!data?.claimed) return
     const timer = setTimeout(() => setFinished(true), 3000)
     return () => clearTimeout(timer)
   }, [data])
 
   if ((enabled && isIdle) || isPending) return 'pending'
-  if (data?.dismissed && !finished) return 'visible'
+  if (data?.claimed && !finished) return 'visible'
   return 'done'
 }
 

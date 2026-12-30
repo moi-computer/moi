@@ -22,7 +22,7 @@ import type {
   StartupResponse,
   HarnessStatuses,
   McpServer,
-  PendingWorkspaceScreens,
+  WorkspaceFirstRun,
   SessionSummary,
   UpdateStatus,
   VersionResponse,
@@ -74,36 +74,36 @@ const layout: WorkspaceLayoutResponse = {
   harness: 'claude-code'
 }
 
-type ScreenOptions = {
-  pendingScreens?: PendingWorkspaceScreens
+type FirstRunOptions = {
+  firstRun?: WorkspaceFirstRun
   base?: string
   info?: object
   saveOverview?: Promise<void>
 }
 
-export function mockWorkspaceScreens(page: Page, options: ScreenOptions = {}) {
+export function mockFirstRun(page: Page, options: FirstRunOptions = {}) {
   const {
     base = layout.apiBase,
     info = layout,
     saveOverview,
-    pendingScreens = { welcome: true }
+    firstRun = { welcome: true }
   } = options
   let welcomeClaims = 0
   page.route(`**${base}`, route => {
     if (route.request().method() !== 'GET') return route.fallback()
-    route.fulfill({ json: { ...info, pendingScreens } })
+    route.fulfill({ json: { ...info, firstRun } })
   })
-  for (const screen of ['welcome', 'build'] as const) {
-    page.route(`**${base}/screens/${screen}`, async route => {
+  for (const step of ['welcome', 'build'] as const) {
+    page.route(`**${base}/first-run/${step}`, async route => {
       if (route.request().method() !== 'DELETE') return route.fallback()
-      if (screen === 'welcome') welcomeClaims++
+      if (step === 'welcome') welcomeClaims++
       else await saveOverview
-      const dismissed = !!pendingScreens[screen]
-      delete pendingScreens[screen]
-      route.fulfill({ json: { dismissed } })
+      const claimed = !!firstRun[step]
+      delete firstRun[step]
+      route.fulfill({ json: { claimed } })
     })
   }
-  return { pendingScreens, welcomeClaims: () => welcomeClaims }
+  return { firstRun, welcomeClaims: () => welcomeClaims }
 }
 
 const harness: WorkspaceHarness = {

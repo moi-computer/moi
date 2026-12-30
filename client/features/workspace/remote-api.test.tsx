@@ -33,7 +33,7 @@ test.each([false, true])(
     const owner = {
       ...createDefaultWorkspaceLayout(),
       name: 'Owner board',
-      pendingScreens: { welcome: true, build: true },
+      firstRun: { welcome: true, build: true },
       apiBase: '/api/workspaces/board',
       isRemote: false,
       harness: 'claude-code'
@@ -101,7 +101,7 @@ test.each([false, true])(
         // The agent is the visitor's own, never the owner's.
         harness: 'codex'
       })
-      expect(loaded?.pendingScreens).toBeUndefined()
+      expect(loaded?.firstRun).toBeUndefined()
       expect(reads.filter(url => url === visitor.apiBase)).toHaveLength(prefetched ? 2 : 1)
       expect(document.body.textContent).toContain(
         prefetched ? 'Renamed before opening' : 'Owner board'

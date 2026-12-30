@@ -41,7 +41,7 @@ function ScreenFixture({
     <WorkspaceLayoutContext
       value={{
         workspaceId,
-        pendingScreens: welcomePending ? { welcome: true } : undefined,
+        firstRun: welcomePending ? { welcome: true } : undefined,
         layout: createDefaultWorkspaceLayout(),
         setLayout: () => {},
         name: 'Test workspace',
@@ -147,8 +147,8 @@ async function mount(
       async (input: RequestInfo | URL, init?: RequestInit) => {
         const path = String(input)
         requests.push(path)
-        if (path === '/api/workspaces/test/screens/welcome' && init?.method === 'DELETE')
-          return Response.json({ dismissed: welcomeClaimed })
+        if (path === '/api/workspaces/test/first-run/welcome' && init?.method === 'DELETE')
+          return Response.json({ claimed: welcomeClaimed })
         if (path === '/api/workspaces/test' && init?.method === 'DELETE') {
           return new Response(null, { status: 204 })
         }
@@ -520,7 +520,7 @@ test('the first visit shows welcome for three seconds before revealing the works
 test('welcome opens the workspace with chat hidden until login is verified', async () => {
   const { document, update, requests } = await mount(undefined, { welcomeClaimed: true })
   expect(document.querySelector('[aria-label="Workspace welcome"]')).not.toBeNull()
-  expect(requests).toEqual(['/api/workspaces/test/screens/welcome'])
+  expect(requests).toEqual(['/api/workspaces/test/first-run/welcome'])
   await finishWelcome()
   expect(document.querySelector('[data-harness-state="setup-required"]')).not.toBeNull()
   await update({ status: 'available' })
@@ -548,7 +548,7 @@ test('a failed open leaves the welcome unclaimed', async () => {
     { welcomeClaimed: true, openFailed: true }
   )
   expect(document.body.textContent).toContain('Open failed')
-  expect(requests).not.toContain('/api/workspaces/test/screens/welcome')
+  expect(requests).not.toContain('/api/workspaces/test/first-run/welcome')
 })
 
 test('a second window with a stale welcome flag goes straight to the workspace', async () => {

@@ -10,7 +10,7 @@ import type {
   WorkspaceState
 } from '@/lib/types'
 
-import { API, HARNESSES, mockWorkspaceScreens, suite, WORKSPACE } from './fixtures'
+import { API, HARNESSES, mockFirstRun, suite, WORKSPACE } from './fixtures'
 
 const { describe, test } = suite(import.meta.path)
 const WORKSPACE_PAGE = `/#/workspace/${WORKSPACE}`
@@ -1010,7 +1010,7 @@ describe('Workspace', () => {
 
   for (const source of ['app onboarding', 'the New dialog']) {
     test(`creating a blank workspace from ${source} shows the welcome screen`, async page => {
-      mockWorkspaceScreens(page)
+      mockFirstRun(page)
       const onboarding = source === 'app onboarding'
       const [entry] = API['/api/workspaces'] as WorkspaceEntry[]
       if (onboarding) {
@@ -1071,7 +1071,7 @@ describe('Workspace', () => {
   test(
     'import welcomes the user once and opens the workspace without an agent picker',
     async page => {
-      const { welcomeClaims } = mockWorkspaceScreens(page)
+      const { welcomeClaims } = mockFirstRun(page)
       await page.route('**/api/workspaces', route => {
         if (route.request().method() !== 'POST') return route.fallback()
         return route.fulfill({ json: { id: WORKSPACE, path: '/projects/notes', addedAt: '' } })
@@ -2021,7 +2021,7 @@ const invitationAnswers = {
 test(
   'joining from email completes onboarding and retries opening without accepting again',
   async page => {
-    mockWorkspaceScreens(page, {
+    mockFirstRun(page, {
       base: referenceBase,
       info: remoteAnswers[referenceBase]
     })

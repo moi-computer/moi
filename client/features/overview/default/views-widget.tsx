@@ -23,7 +23,7 @@ import { Spinner } from '@/client/components/ui/spinner'
 import { toast } from '@/client/components/ui/toast'
 import { useRenameView } from '@/client/features/views/api'
 import { useDiscardView } from '@/client/features/views/use-view-actions'
-import { useViewBuild } from '@/client/features/views/use-view-build'
+import { canDiscardView, useViewBuild } from '@/client/features/views/use-view-build'
 import { getViewIcon, getViewLabel } from '@/client/features/views/view-presentation'
 import { useWorkspaceLayoutCtx } from '@/client/features/workspace/workspace-layout-context'
 import { cn } from '@/client/lib/cn'
@@ -168,17 +168,14 @@ function ViewItem({ view, Icon, onOpen }: ViewItemProps) {
               Rename
             </DropdownMenuItem>
             {build.isBuildingInFork ? (
-              <DropdownMenuItem
-                disabled={view.status === 'starting'}
-                onClick={() => discard(view.id)}
-              >
+              <DropdownMenuItem disabled={!canDiscardView(view)} onClick={() => discard(view.id)}>
                 <IconTrash stroke={1.75} />
                 Discard
               </DropdownMenuItem>
             ) : (
               <DropdownMenuItem
                 nativeButton
-                disabled={view.status === 'starting'}
+                disabled={!canDiscardView(view)}
                 render={<AlertDialogTrigger />}
                 className="w-full"
               >

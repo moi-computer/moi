@@ -121,14 +121,14 @@ test('saving only Overview keeps an explicit empty list after a restart', async 
 test('only the first visit claims a welcome, independently for owner and visitor', async () => {
   const info = async (path: string) => (await api.request(path)).json()
   const claim = async (path: string) => {
-    const response = await api.request(`${path}/screens/welcome`, { method: 'DELETE' })
+    const response = await api.request(`${path}/first-run/welcome`, { method: 'DELETE' })
     expect(response.status).toBe(200)
-    return (await response.json()).dismissed
+    return (await response.json()).claimed
   }
-  expect((await info(local)).pendingScreens).toEqual({ welcome: true })
+  expect((await info(local)).firstRun).toEqual({ welcome: true })
   expect((await Promise.all([claim(local), claim(local)])).sort()).toEqual([false, true])
-  expect((await info(local)).pendingScreens).toBeUndefined()
-  expect((await info(base)).pendingScreens).toEqual({ welcome: true })
+  expect((await info(local)).firstRun).toBeUndefined()
+  expect((await info(base)).firstRun).toEqual({ welcome: true })
   expect(await claim(base)).toBe(true)
   await registerWorkspace(owner)
   expect(await claim(base)).toBe(false)
