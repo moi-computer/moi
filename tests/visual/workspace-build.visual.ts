@@ -17,22 +17,6 @@ const desktop = { width: 1280, height: 800 }
 const responsive = { desktop, mobile: { width: 390, height: 844 } }
 const readyHeading = 'Ready to explore!'
 
-for (const [name, query, heading] of [
-  ['workspace build', 'tab=overview', 'Putting everything in place'],
-  ['ready overview', 'tab=overview&state=ready', readyHeading],
-  ['failed overview', 'tab=overview&state=failed', 'We couldn’t finish setting things up'],
-  ['building tab', 'tab=view', 'Prototype plan']
-]) {
-  test(
-    `preview ${name}`,
-    async page => {
-      await page.goto(`/?${query}#workspace-build`)
-      await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible()
-    },
-    { viewports: responsive }
-  )
-}
-
 const beforeFirstView: WorkspaceState = {
   revision: 1,
   selected: { overview: 'main' },
@@ -315,10 +299,11 @@ test(
       page.getByRole('heading', { name: 'We couldn’t finish setting things up' })
     ).toBeVisible()
     await expectHiddenChat(page)
+    await takeSnapshot('failed')
     await page.getByRole('button', { name: 'Go to overview' }).click()
-    await expect(page.getByRole('button', { name: 'Collapse chat' })).toBeVisible()
+    await expectDefaultChatLayout(page)
   },
-  { viewports: { desktop } }
+  { viewports: responsive }
 )
 
 test(

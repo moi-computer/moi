@@ -34,11 +34,7 @@ const target = decodeURIComponent(location.hash.slice(1))
 const root = document.getElementById('root')
 if (!root) throw new Error('#root is missing')
 
-if (target === 'workspace-build') {
-  const { WorkspaceBuildPreviewPage } =
-    await import('@/client/features/dev/workspace-build-preview-page')
-  createRoot(root).render(<WorkspaceBuildPreviewPage />)
-} else if (target === 'workspace-onboarding') {
+if (target === 'workspace-onboarding') {
   const { mountWorkspaceOnboardingPreview } =
     await import('@/client/features/dev/workspace-onboarding-preview')
   await mountWorkspaceOnboardingPreview(root)
