@@ -35,7 +35,7 @@ type PendingViewScreenProps = {
   workspaceId: string
   onEditingStart: () => void
   onOpenChat: () => boolean
-  onDiscard: () => void
+  onDiscard?: () => void
 }
 
 export function PendingViewScreen({
@@ -101,7 +101,7 @@ type PendingViewScreenFailedProps = {
   chatOpen?: boolean
   error?: string
   onOpenChat: () => void
-  onDiscard: () => void
+  onDiscard?: () => void
 }
 
 function PendingViewScreenFailed({
@@ -117,7 +117,7 @@ function PendingViewScreenFailed({
         <Button variant={chatOpen ? 'secondary' : 'default'} onClick={onOpenChat}>
           {chatOpen ? 'Go to chat' : 'Open chat'}
         </Button>
-        <Button variant="secondary" onClick={onDiscard}>
+        <Button variant="secondary" disabled={!onDiscard} onClick={onDiscard}>
           Discard view
         </Button>
       </div>
@@ -132,7 +132,7 @@ type PendingViewScreenSketchSurfaceProps = {
   error?: string
   sketch: ViewSketchController
   displayStatus: 'draft' | 'starting' | 'building' | 'waiting' | 'failed'
-  onDiscard: () => void
+  onDiscard?: () => void
   onOpenChat: () => boolean
 }
 
@@ -243,7 +243,7 @@ function PendingViewScreenSketchBackground({
 type PendingViewScreenWaitingStateProps = {
   chatOpen?: boolean
   error?: string
-  onDiscard: () => void
+  onDiscard?: () => void
   onOpenChat: () => void
 }
 
@@ -266,7 +266,7 @@ function PendingViewScreenWaitingState({
           <Button variant={chatOpen ? 'secondary' : 'default'} onClick={onOpenChat}>
             {chatOpen ? 'Go to chat' : 'Open chat'}
           </Button>
-          <Button variant="secondary" onClick={onDiscard}>
+          <Button variant="secondary" disabled={!onDiscard} onClick={onDiscard}>
             Discard view
           </Button>
         </div>

@@ -2,7 +2,7 @@ import { workspaceInfoOptions } from '../workspace/api'
 import { workspaceApiBase } from '@/lib/workspace-config'
 import { getCachedWorkspaceState } from '@/client/features/workspace/workspace-state'
 import { useWorkspaceLayoutCtx } from '@/client/features/workspace/workspace-layout-context'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient, type MutationKey } from '@tanstack/react-query'
 
 import { jsonRequest, requestJson, requestVoid } from '@/client/api/http'
 import { WORKSPACE_RESOURCE_OPTIONS } from '@/client/api/query-options'
@@ -58,16 +58,21 @@ export function useAppletUrl(kind: AppletKind) {
   }
 }
 
-export function useDeleteApplet(kind: AppletKind) {
+export function useDeleteApplet(kind: AppletKind, mutationKey?: MutationKey) {
   const { workspaceId } = useWorkspaceLayoutCtx()
   const client = useQueryClient()
   const url = useAppletUrl(kind)
   return useMutation({
+    mutationKey,
     mutationFn: (id: string) =>
       requestVoid(url(id), { method: 'DELETE' }, `Couldn’t delete ${kind}`),
-    onSuccess: () =>
-      client.invalidateQueries({
-        queryKey: workspaceKeys[kind === 'widget' ? 'widgets' : 'views'](workspaceId)
-      })
+    onSuccess: async () => {
+      if (kind === 'widget')
+        return client.invalidateQueries({ queryKey: workspaceKeys.widgets(workspaceId) })
+      await Promise.all([
+        client.invalidateQueries({ queryKey: workspaceKeys.state(workspaceId) }),
+        client.invalidateQueries({ queryKey: workspaceKeys.views(workspaceId) })
+      ])
+    }
   })
 }

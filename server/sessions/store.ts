@@ -1,12 +1,6 @@
 import type { WorkspaceSessionState, WorkspaceState, WorkspaceTabId } from '@/lib/types'
 import { readWorkspaceState, updateWorkspaceState, type WorkspaceRef } from '../workspace-state'
 
-export async function getSessionEntries(
-  ws: WorkspaceRef
-): Promise<Record<string, WorkspaceSessionState>> {
-  return (await readWorkspaceState(ws)).sessions
-}
-
 export async function getSessionEntry(
   ws: WorkspaceRef,
   sessionId: string

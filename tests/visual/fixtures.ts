@@ -1,6 +1,7 @@
 import {
   DEFAULT_VIEWPORT,
   defineSuite,
+  type Page,
   type Route,
   serveBundle,
   type SuiteOptions
@@ -21,6 +22,7 @@ import type {
   StartupResponse,
   HarnessStatuses,
   McpServer,
+  PendingWorkspaceScreens,
   SessionSummary,
   UpdateStatus,
   VersionResponse,
@@ -70,6 +72,38 @@ const layout: WorkspaceLayoutResponse = {
   name: WORKSPACE,
   cwd: DEV_CWD,
   harness: 'claude-code'
+}
+
+type ScreenOptions = {
+  pendingScreens?: PendingWorkspaceScreens
+  base?: string
+  info?: object
+  saveOverview?: Promise<void>
+}
+
+export function mockWorkspaceScreens(page: Page, options: ScreenOptions = {}) {
+  const {
+    base = layout.apiBase,
+    info = layout,
+    saveOverview,
+    pendingScreens = { welcome: true }
+  } = options
+  let welcomeClaims = 0
+  page.route(`**${base}`, route => {
+    if (route.request().method() !== 'GET') return route.fallback()
+    route.fulfill({ json: { ...info, pendingScreens } })
+  })
+  for (const screen of ['welcome', 'build'] as const) {
+    page.route(`**${base}/screens/${screen}`, async route => {
+      if (route.request().method() !== 'DELETE') return route.fallback()
+      if (screen === 'welcome') welcomeClaims++
+      else await saveOverview
+      const dismissed = !!pendingScreens[screen]
+      delete pendingScreens[screen]
+      route.fulfill({ json: { dismissed } })
+    })
+  }
+  return { pendingScreens, welcomeClaims: () => welcomeClaims }
 }
 
 const harness: WorkspaceHarness = {

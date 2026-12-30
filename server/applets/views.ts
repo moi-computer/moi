@@ -1,4 +1,5 @@
 import type { ServerEvent } from '@/lib/events'
+import type { RemoteWorkspaceTarget } from '@/lib/workspace-config'
 import { existsSync } from 'node:fs'
 
 import type { CompiledView, ViewConfig, ViewInfo, WorkspaceEntry } from '@/lib/types'
@@ -14,9 +15,18 @@ import {
 } from './'
 import { serializeWorkspaceBundle } from './bundle-queue'
 import { reloadModules } from './functions'
-import { completeViewBuild, listPendingViews } from '../sessions/pending-views'
+import {
+  completeViewBuild,
+  getPendingView,
+  listPendingViews,
+  PendingViewError
+} from '../sessions/pending-views'
+import { cloudRoutes } from '../remote/routes'
+import { requestWorkspace } from '../workspaces/api'
+import { harnessFor } from '../harness/registry'
 import { archiveViewSessions } from '../sessions/archive'
-import type { WorkspaceRef } from '../workspace-state'
+import { updateWorkspaceState, type WorkspaceRef } from '../workspace-state'
+import { isWorkspaceTabId, viewTabId } from '@/lib/workspace-tabs'
 import { setViewSourceTitle } from './config'
 import { deleteAppletSourceFiles, readViewSource, AppletMutationError } from './applet-source'
 
@@ -290,24 +300,69 @@ export async function updateViewTitle(
   })
 }
 
-export async function deleteView(
+async function deleteRemoteView(remote: RemoteWorkspaceTarget, viewId: string) {
+  const url = cloudRoutes.deleteView.path(remote, viewId)
+  try {
+    await requestWorkspace(url, { method: 'DELETE' })
+  } catch {
+    throw new AppletMutationError(
+      'Couldn’t delete the view in the shared workspace. Try again.',
+      502
+    )
+  }
+}
+
+export function deleteView(
   publish: (msg: ServerEvent) => void,
   ws: WorkspaceEntry,
-  viewId: string
+  viewId: string,
+  role: 'owner' | 'collaborator' = 'owner'
 ): Promise<void> {
-  const { id: workspaceId, path: workspacePath } = ws
-  await serializeWorkspaceBundle(workspacePath, async () => {
-    const current = (await listCompiledViews(workspacePath)).some(view => view.id === viewId)
-    if (!current) throw new AppletMutationError('View not found', 404)
+  const { id: workspaceId, path } = ws
+  // Check inside the bundle queue. If the build finished first, delete its output too.
+  return serializeWorkspaceBundle(path, async () => {
+    const tab = viewTabId(viewId)
+    if (!isWorkspaceTabId(tab)) throw new AppletMutationError('Invalid view ID', 404)
+    const compiled = !ws.remote && (await listBuiltViews(path)).includes(viewId)
+    const pending = await getPendingView(ws, viewId)
+    // The visitor owns the pending state. Only remove the shared entry point,
+    // leaving the owner's drafts, chats and tabs alone.
+    if (role === 'collaborator' && !compiled) {
+      if (ws.remote || pending) return
+      const { sourceDir } = getAppletPaths(path, 'view')
+      if ((await scanSources(sourceDir)).includes(viewId))
+        await deleteAppletSourceFiles(path, 'view', viewId)
+      return
+    }
+    if (!ws.remote && !pending && !compiled) throw new AppletMutationError('View not found', 404)
+    if (pending?.status === 'starting')
+      throw new PendingViewError('A starting view can only be closed', 409)
 
-    await deleteAppletSourceFiles(workspacePath, 'view', viewId, () =>
-      archiveViewSessions(ws, viewId)
-    )
-    reloadModules([`views/${viewId}`], workspacePath)
-    await completeViewBuild(ws, viewId)
+    const stopAndArchive = async () => {
+      const builder = pending?.buildSessionId
+      if (builder && ws.harness) await harnessFor(ws).interrupt(ws.id, builder)
+      // Keep the visitor's chats available until the owner confirms deletion.
+      if (ws.remote && (!pending || pending.status === 'submitted'))
+        await deleteRemoteView(ws.remote, viewId)
+      await archiveViewSessions(ws, viewId, builder)
+    }
+    if (!ws.remote && (compiled || pending?.status === 'submitted')) {
+      await deleteAppletSourceFiles(path, 'view', viewId, stopAndArchive)
+    } else {
+      await stopAndArchive()
+    }
+
+    await updateWorkspaceState(ws, draft => {
+      delete draft.pendingViews[viewId]
+      delete draft.selected[tab]
+      if (draft.openTabs) draft.openTabs = draft.openTabs.filter(item => item !== tab)
+    })
+    if (!compiled) return
+
+    reloadModules([`views/${viewId}`], path)
     publish({ type: 'view:deleted', workspaceId, name: viewId })
     publish({ type: 'workspace-config:changed', workspaceId })
-    await handleBundleViews(publish, workspaceId, workspacePath, false, viewId)
+    await handleBundleViews(publish, workspaceId, path, false, viewId)
   })
 }
 

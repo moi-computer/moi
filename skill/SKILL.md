@@ -366,26 +366,19 @@ hover, in React. See [Applet intents](references/INTENTS.md#view-params-and-hist
 
 #### Creating views from chat
 
-When the user asks for a new view, use the current session ID and pin state from the
-hidden context. If this chat is pinned, build in this turn:
-
-```sh
-moi views create --requirements "<complete requirements>"
-```
-
-Otherwise, start the build in a separate chat by forking the current session:
+When the user asks for a new view, always pass the current session ID from the
+hidden context. Moi decides whether to fork the chat or build in place.
 
 ```sh
 moi views create --from-session <session-id> --requirements "<complete requirements>"
 ```
 
-The command returns a permanent `viewId` and opens its view tab before returning.
+The command returns a permanent `viewId` and adds a background tab. Stay on the current tab.
+Include a link in your reply using the view name, for example `[Reading list](moi:/views/<viewId>)`.
 
-- `mode: "handoff"`: another chat continues the build. Finish this turn with a link such as
-  `[Open the view](moi:/views/<viewId>)`.
+- `mode: "handoff"`: another chat continues the build. Share the link right away.
 - `mode: "in-place"`: no chat was created or attached. Continue the build in this turn using the
   returned id and build instructions.
-- Navigation fails: include the same `[Open the view](moi:/views/<viewId>)` link in your reply.
 
 #### Pending view builds
 

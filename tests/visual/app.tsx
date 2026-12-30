@@ -34,9 +34,14 @@ const target = decodeURIComponent(location.hash.slice(1))
 const root = document.getElementById('root')
 if (!root) throw new Error('#root is missing')
 
-if (target === 'workspace-setup') {
-  const { mountSetupPreview } = await import('@/client/features/dev/workspace-setup-preview')
-  await mountSetupPreview(root)
+if (target === 'workspace-build') {
+  const { WorkspaceBuildPreviewPage } =
+    await import('@/client/features/dev/workspace-build-preview-page')
+  createRoot(root).render(<WorkspaceBuildPreviewPage />)
+} else if (target === 'workspace-onboarding') {
+  const { mountWorkspaceOnboardingPreview } =
+    await import('@/client/features/dev/workspace-onboarding-preview')
+  await mountWorkspaceOnboardingPreview(root)
 } else if (target.startsWith('ui/')) {
   const Preview = UI_COMPONENT_PREVIEWS[target.slice(3) as keyof typeof UI_COMPONENT_PREVIEWS]
   createRoot(root).render(
@@ -63,11 +68,20 @@ if (target === 'workspace-setup') {
   // the captures the same.
   setLocalUser({ type: 'user', id: 'local-mole', name: 'Mole', color: 'blue' })
   const { hook } = memoryLocation({ path: target || '/' })
+  // Tab navigation reads the real browser pathname as well as the router.
+  const browserHistory = location.search === '?history'
+  if (browserHistory) {
+    // Keep the bundle's relative stylesheet and asset URLs stable across tab switches.
+    const base = document.createElement('base')
+    base.href = '/'
+    document.head.prepend(base)
+    history.replaceState(null, '', target)
+  }
   createRoot(root).render(
     <QueryClientProvider client={queryClient}>
       <AppProvider>
         <TooltipProvider>
-          <Router hook={hook}>
+          <Router hook={browserHistory ? undefined : hook}>
             <AccountProvider>
               <AppRouter />
             </AccountProvider>

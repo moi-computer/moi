@@ -1,8 +1,5 @@
-import { useState } from 'react'
-
 import { IconLetterCase, IconSettings } from '@tabler/icons-react'
 
-import { WorkspaceIcon } from '@/client/components/shared/workspace-icon'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -10,43 +7,25 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger
 } from '@/client/components/ui/dropdown-menu'
-import { useHarnessIconUrl } from '@/client/features/harness/api'
 import {
   WorkspaceSettingsDialog,
   WorkspaceSettingsDialogTrigger
 } from '@/client/features/workspace/settings/workspace-settings-dialog'
-import { useWorkspaceLayoutCtx } from './workspace-layout-context'
+import { WorkspaceHeaderIdentity, type WorkspaceHeaderIdentityProps } from './workspace-identity'
 
-type WorkspaceMenuProps = {
+type WorkspaceMenuProps = WorkspaceHeaderIdentityProps & {
   onOpenTheme: () => void
 }
 
-export function WorkspaceMenu({ onOpenTheme }: WorkspaceMenuProps) {
-  const { layout, name, harness } = useWorkspaceLayoutCtx()
-  const harnessIconUrl = useHarnessIconUrl(harness)
-  const [iconHovered, setIconHovered] = useState(false)
-  const [menuOpen, setMenuOpen] = useState(false)
-
+export function WorkspaceMenu({ onOpenTheme, ...identity }: WorkspaceMenuProps) {
   return (
     <WorkspaceSettingsDialog>
-      <DropdownMenu onOpenChange={setMenuOpen}>
+      <DropdownMenu>
         <DropdownMenuTrigger
-          className="flex max-w-max min-w-5 flex-1 cursor-pointer items-center gap-2 rounded-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-          aria-label={`${name ?? 'Workspace'} menu`}
-          onPointerEnter={() => setIconHovered(true)}
-          onPointerLeave={() => setIconHovered(false)}
+          className="group/workspace-menu flex max-w-max min-w-5 flex-1 cursor-pointer rounded-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+          aria-label={`${identity.name ?? 'Workspace'} menu`}
         >
-          <WorkspaceIcon
-            icon={
-              iconHovered || menuOpen
-                ? { ...layout.icon, type: 'glyph', value: 'dots' }
-                : layout.icon
-            }
-            fallbackIconUrl={harnessIconUrl}
-            workspaceTheme={layout.theme}
-            className="size-5 rounded-sm"
-          />
-          {name && <span className="truncate text-sm font-medium text-foreground">{name}</span>}
+          <WorkspaceHeaderIdentity {...identity} />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start" sideOffset={6} className="w-36">
           <DropdownMenuGroup>

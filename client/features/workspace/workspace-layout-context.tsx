@@ -6,7 +6,12 @@ import { useSaveLayout } from '@/client/features/workspace/api'
 import { workspaceKeys } from '@/client/api/workspace-keys'
 import { useLatestRef } from '@/client/lib/use-latest-ref'
 import type { HarnessType } from '@/lib/harnesses'
-import type { WorkspaceLayout, WorkspaceLayoutPatch, WorkspaceLayoutResponse } from '@/lib/types'
+import type {
+  WorkspaceLayout,
+  WorkspaceLayoutPatch,
+  WorkspaceLayoutResponse,
+  PendingWorkspaceScreens
+} from '@/lib/types'
 import { createDefaultWorkspaceLayout } from '@/lib/workspace-layout'
 
 export type WorkspaceLayoutContextValue = {
@@ -19,6 +24,7 @@ export type WorkspaceLayoutContextValue = {
   // Workspace metadata that rides along on the layout endpoint.
   name: string | null
   cwd: string | null
+  pendingScreens?: PendingWorkspaceScreens
   // The agent backend (claude-code / openclaw …). Exposed here so descendants
   // can reuse the shared layout query instead of spawning another observer
   // that could refetch on mount and clobber an optimistic layout update.
@@ -53,6 +59,7 @@ export function useWorkspaceThemeSetting(): WorkspaceLayout['theme'] {
 function stripMeta(data: WorkspaceLayoutResponse): WorkspaceLayout {
   const {
     cwd: _cwd,
+    pendingScreens: _pendingScreens,
     name: _name,
     harness: _harness,
     agentId: _agentId,
@@ -115,6 +122,7 @@ export function WorkspaceLayoutProvider({ id, data, children }: WorkspaceLayoutP
       name: data?.name ?? null,
       cwd: data?.cwd ?? null,
       harness: data?.harness,
+      pendingScreens: data?.pendingScreens,
       workspaceId: id,
       apiBase: data?.apiBase ?? '',
       isRemote: data?.isRemote ?? false,

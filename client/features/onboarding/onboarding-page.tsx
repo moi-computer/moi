@@ -6,7 +6,7 @@ import { isLoginHarness, type LoginHarnessType } from '@/lib/harnesses'
 import { useOnboardingSettings, useStartFromScratch } from './api'
 import { SetupStatus } from '@/client/components/shared/setup-screen'
 import { HarnessSetup } from '../harness/harness-setup'
-import { WorkspaceSetup } from './workspace-setup'
+import { StartingPoint } from './starting-point'
 
 export function OnboardingPage() {
   const onboarding = useOnboardingSettings()
@@ -38,7 +38,7 @@ export function OnboardingPage() {
       />
     )
   return (
-    <WorkspaceSetup
+    <StartingPoint
       harness={harness}
       onFinish={finish}
       finishing={save.isPending}

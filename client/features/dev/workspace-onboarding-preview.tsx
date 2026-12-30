@@ -25,21 +25,21 @@ import { WorkspaceLayoutContext } from '@/client/features/workspace/workspace-la
 import { createDefaultWorkspaceLayout } from '@/lib/workspace-layout'
 import { HarnessSetup } from '@/client/features/harness/harness-setup'
 import { useWorkspaceReadiness } from '@/client/features/workspace/setup/use-workspace-readiness'
-import { WorkspaceWelcomeState } from '@/client/features/workspace/setup/workspace-welcome-state'
+import { WorkspaceWelcome } from '@/client/features/workspace/setup/workspace-welcome'
 import type { AppEnvironment } from '@/lib/types'
 import { harnessLabel } from '@/client/lib/harness-presentation'
 import { useHarnessIconUrl, useHarnessStatuses } from '@/client/features/harness/api'
 import {
-  createSetupMocks,
+  createOnboardingMocks,
   isInstallScenario,
   MOCK_SIGN_IN_URL,
   MOCK_CODE_SIGN_IN_URL,
   PREVIEW_WORKSPACE_ID,
-  SETUP_SCENARIOS
-} from './workspace-setup-mocks'
-import type { SetupScenario } from './workspace-setup-mocks'
+  ONBOARDING_SCENARIOS
+} from './workspace-onboarding-mocks'
+import type { OnboardingScenario } from './workspace-onboarding-mocks'
 
-const screenLabels: Record<SetupScenario, string> = {
+const screenLabels: Record<OnboardingScenario, string> = {
   picker: 'Choose agent',
   install: 'Install',
   'install-error': 'Install failed',
@@ -52,15 +52,21 @@ const screenLabels: Record<SetupScenario, string> = {
   loading: 'Loading'
 }
 
-type SetupPreviewProps = {
-  mocks: ReturnType<typeof createSetupMocks>
+type WorkspaceOnboardingPreviewProps = {
+  mocks: ReturnType<typeof createOnboardingMocks>
   client: QueryClient
   environment: AppEnvironment
   harness: LoginHarnessType
-  scenario: SetupScenario
+  scenario: OnboardingScenario
 }
 
-function SetupPreview({ mocks, client, environment, harness, scenario }: SetupPreviewProps) {
+function WorkspaceOnboardingPreview({
+  mocks,
+  client,
+  environment,
+  harness,
+  scenario
+}: WorkspaceOnboardingPreviewProps) {
   const [provider, setProvider] = useState<'browser' | 'code' | 'closed'>('closed')
   const [connected, setConnected] = useState<HarnessType>()
   const [deviceCode, setDeviceCode] = useState('')
@@ -119,7 +125,7 @@ function SetupPreview({ mocks, client, environment, harness, scenario }: SetupPr
           </Tabs>
         </div>
         <div className="flex flex-wrap gap-1" role="group" aria-label="Screen">
-          {SETUP_SCENARIOS.map(value => (
+          {ONBOARDING_SCENARIOS.map(value => (
             <Button
               key={value}
               size="sm"
@@ -154,7 +160,7 @@ function SetupPreview({ mocks, client, environment, harness, scenario }: SetupPr
         <main className="flex min-h-0 flex-1 overflow-y-auto bg-muted">
           {screen === 'welcome' ? (
             <WorkspaceFallbackScreen showPanel>
-              <WorkspaceWelcomeState name="My workspace" fallbackIconUrl={harnessIconUrl} />
+              <WorkspaceWelcome name="My workspace" fallbackIconUrl={harnessIconUrl} />
             </WorkspaceFallbackScreen>
           ) : screen === 'loading' ? (
             <WorkspaceFallbackScreen>
@@ -221,7 +227,7 @@ function RecoveryPreview() {
   if (ready)
     return (
       <WorkspaceFallbackScreen showPanel>
-        <WorkspaceWelcomeState name="My workspace" />
+        <WorkspaceWelcome name="My workspace" />
       </WorkspaceFallbackScreen>
     )
   return path === '/' ? (
@@ -236,13 +242,13 @@ function RecoveryPreview() {
   )
 }
 
-export async function mountSetupPreview(element: HTMLElement) {
+export async function mountWorkspaceOnboardingPreview(element: HTMLElement) {
   const params = new URLSearchParams(location.search)
   const harness = params.get('harness') === 'codex' ? 'codex' : 'claude-code'
-  const scenario = SETUP_SCENARIOS.find(value => value === params.get('scenario')) ?? 'picker'
+  const scenario = ONBOARDING_SCENARIOS.find(value => value === params.get('scenario')) ?? 'picker'
   const environment =
     params.get('environment') === 'cloud' && !isInstallScenario(scenario) ? 'cloud' : 'local'
-  const mocks = createSetupMocks(environment, harness, scenario)
+  const mocks = createOnboardingMocks(environment, harness, scenario)
   // Scoped to this separate document. No fallback to the real fetch or socket.
   window.fetch = Object.assign(mocks.request, { preconnect: fetch.preconnect })
   Object.defineProperty(window, 'WebSocket', {
@@ -262,7 +268,7 @@ export async function mountSetupPreview(element: HTMLElement) {
     <QueryClientProvider client={client}>
       <TooltipProvider>
         <Router hook={locationHook.hook}>
-          <SetupPreview
+          <WorkspaceOnboardingPreview
             mocks={mocks}
             client={client}
             environment={environment}

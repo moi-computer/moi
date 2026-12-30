@@ -86,12 +86,6 @@ export async function deselectSession(
   })
 }
 
-export async function dropSessionTab(ws: WorkspaceRef, tabId: WorkspaceTabId): Promise<void> {
-  await updateWorkspaceState(ws, state => {
-    delete state.selected[tabId]
-  })
-}
-
 // Follow a temporary id's rename in every tab and the pin.
 export function renameSessionSelection(state: WorkspaceState, from: string, to: string): void {
   for (const [tabId, sessionId] of Object.entries(state.selected) as [WorkspaceTabId, string][]) {

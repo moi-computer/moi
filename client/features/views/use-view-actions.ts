@@ -1,7 +1,8 @@
+import { toast } from '@/client/components/ui/toast'
 import { useDeleteApplet } from '@/client/features/applets/api'
 import { useUiStore } from '@/client/store/ui'
 import { draftSessionId, composerDraftKey } from '@/lib/session-drafts'
-import { useQueryClient } from '@tanstack/react-query'
+import { useMutationState, useQueryClient } from '@tanstack/react-query'
 
 import {
   prepareOptimisticSend,
@@ -23,6 +24,32 @@ import { recoverViewSubmission } from './view-submission'
 import type { PendingView } from '@/lib/types'
 import { viewTabId } from '@/lib/workspace-tabs'
 
+export function useDiscardView() {
+  const { workspaceId } = useWorkspaceLayoutCtx()
+  const mutationKey = ['discard-view', workspaceId]
+  const remove = useDeleteApplet('view', mutationKey)
+  const pendingIds = useMutationState({
+    filters: { mutationKey, status: 'pending' },
+    select: mutation => mutation.state.variables
+  })
+
+  async function discard(viewId: string) {
+    try {
+      await remove.mutateAsync(viewId)
+      return true
+    } catch (error) {
+      toast.add({
+        title: 'Couldn’t discard view',
+        description: error instanceof Error ? error.message : undefined,
+        type: 'error'
+      })
+      return false
+    }
+  }
+
+  return { discard, isDiscarding: (viewId: string) => pendingIds.includes(viewId) }
+}
+
 export function useViewActions() {
   const queryClient = useQueryClient()
   const { workspaceId } = useWorkspaceLayoutCtx()
@@ -31,7 +58,7 @@ export function useViewActions() {
   const createMutation = useCreateView(workspaceId)
   const saveMutation = useSaveViewDraft(workspaceId)
   const submitMutation = useSubmitView(workspaceId)
-  const discardMutation = useDeleteApplet('view')
+  const { discard, isDiscarding } = useDiscardView()
 
   const create = () => createMutation.mutateAsync()
 
@@ -93,12 +120,5 @@ export function useViewActions() {
     }
   }
 
-  const discard = (viewId: string) => discardMutation.mutateAsync(viewId)
-
-  return {
-    create,
-    save,
-    submit,
-    discard
-  }
+  return { create, save, submit, discard, isDiscarding }
 }

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { ScreenShell } from '@/client/components/shared/screen-shell'
 import { SetupSkipButton } from '@/client/components/shared/setup-screen'
-import { IdeaOptions } from '@/client/features/onboarding/workspace-setup'
+import { IdeaOptions } from '@/client/features/onboarding/starting-point'
 import type { OnboardingIdea, OnboardingViewPlan } from '@/lib/onboarding'
 
 // Fixed preview data. These actions never call discovery or create a workspace.

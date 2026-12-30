@@ -10,7 +10,7 @@ import { lock } from 'proper-lockfile'
 import { workspaceIdFromName } from '@/lib/workspace-name'
 import { sameRemoteWorkspace, type RemoteWorkspaceTarget } from '@/lib/workspace-config'
 import { newWorkspaceId, validateWorkspaceId, workspaceIdWithSuffix } from '@/lib/ids'
-import type { WorkspaceSuggestion, WorkspaceEntry } from '@/lib/types'
+import type { WorkspaceScreenName, WorkspaceSuggestion, WorkspaceEntry } from '@/lib/types'
 import { orderHarnesses, type HarnessType } from '@/lib/harnesses'
 
 import { DATA_DIR } from '../data-dir'
@@ -123,6 +123,7 @@ type RegisterOptions = {
   // Register under this id instead of a generated one. Only accepted while the
   // workspace is unregistered — see `workspaceIdError`.
   id?: string
+  fromIdea?: boolean
   harness?: HarnessType
   name?: string
   agentId?: string
@@ -195,6 +196,7 @@ async function addWorkspace(
     ...(remote ? { remote } : {}),
     path,
     addedAt: new Date().toISOString(),
+    pendingScreens: opts.fromIdea ? { welcome: true, build: true } : { welcome: true },
     ...(opts.harness ? { harness: opts.harness } : {}),
     ...(opts.name ? { name: opts.name } : {}),
     ...(opts.agentId ? { agentId: opts.agentId } : {}),
@@ -203,6 +205,19 @@ async function addWorkspace(
   }
   await writeRegistry([entry, ...entries])
   return withDisplayPath(entry)
+}
+
+// Only the first window to clear a flag gets true, even on simultaneous opens.
+export function dismissWorkspaceScreen(id: string, screen: WorkspaceScreenName): Promise<boolean> {
+  return locked(async () => {
+    const entries = await readRegistry()
+    const entry = entries.find(entry => entry.id === id && !entry.trashedAt)
+    if (!entry?.pendingScreens?.[screen]) return false
+    delete entry.pendingScreens[screen]
+    if (!Object.keys(entry.pendingScreens).length) delete entry.pendingScreens
+    await writeRegistry(entries)
+    return true
+  })
 }
 
 // A managed folder reserves its ID while the caller provisions and registers it.

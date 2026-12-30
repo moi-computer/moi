@@ -12,7 +12,7 @@ import {
 } from '../session-title'
 import { requireHarnessExecutable } from '../executable'
 
-const CODEX_SESSION_TITLE_MODEL = 'gpt-5.6-luna'
+const CODEX_SESSION_TITLE_MODEL = 'gpt-6-luna'
 
 function codexSessionTitleEnv(): Record<string, string | undefined> {
   return Object.fromEntries(

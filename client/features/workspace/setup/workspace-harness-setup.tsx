@@ -37,7 +37,7 @@ export function WorkspaceHarnessSetup({
 
   return (
     <ScreenShell
-      aria-label="Workspace setup"
+      aria-label="Agent setup"
       className="absolute inset-0"
       onKeyDown={event => {
         if (event.key === 'Escape') onClose()

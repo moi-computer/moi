@@ -33,6 +33,12 @@ Claude-only config (`.claude/settings.json` hooks, `.claude/launch.json`) stays 
 - Use relative Markdown links for local documentation and source references. Check that their targets and heading fragments still exist after a move or deletion. Use full URLs for external documentation.
 - Run `bun run check:repo` after file changes. It checks naming and local Markdown links, images, and heading fragments, including hidden skills. It does not check external URLs or paths written as plain text/code; review those with `rg` too. Run typecheck and relevant tests for source renames.
 
+## Documentation
+
+- Update docs when a change affects what readers need to know or do. Focus on behavior, important constraints, and why a decision matters.
+- Keep implementation details in code and tests unless readers need them to understand a contract, operate Moi, or troubleshoot a problem.
+- Update the existing explanation in place. Link to it from elsewhere and skip recaps of the diff.
+
 ## Data flow
 
 - Each workspace added/imported to Moi stores its settings in a `.moi/.workspace.json` file in the workspace folder (hidden filename; `server/workspaces/layout.ts` is its sole reader/writer).
@@ -46,6 +52,10 @@ Claude-only config (`.claude/settings.json` hooks, `.claude/launch.json`) stays 
 ## Tests
 
 Read [TESTING.md](TESTING.md) when deciding what test coverage a change needs.
+
+## Model updates
+
+Follow the [model update checklist](docs/model-updates.md) when OpenAI or Anthropic releases a new model.
 
 ## Commands
 

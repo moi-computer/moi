@@ -23,7 +23,8 @@ test('Codex session-title command is ephemeral and disables every advertised fea
     outputPath: '/tmp/title/result.json',
     features: ['shell_tool', 'apps']
   })
-  expect(command.slice(0, 2)).toEqual(['/bin/codex', 'exec'])
+  expect(command.slice(0, 4)).toEqual(['/bin/codex', 'exec', '--model', 'gpt-6-luna'])
+  expect(command).toContain('model_reasoning_effort="low"')
   expect(command.at(-1)).toBe('-')
   for (const flag of [
     '--ephemeral',

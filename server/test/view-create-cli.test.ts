@@ -8,11 +8,7 @@ const HANDOFF = { viewId: 'garden', mode: 'handoff', sessionId: 'child' }
 
 // Run the real control handler and CLI in isolation, with agent startup and
 // browser navigation stubbed so the test cannot create a real view or move a tab.
-async function runCreate(
-  result: Record<string, unknown>,
-  navigationError?: string,
-  includeFromSession = true
-) {
+async function runCreate(result: Record<string, unknown>) {
   const script = `
     import { mock, spyOn } from 'bun:test'
     const constants = await import(${JSON.stringify(join(SERVER, 'constants.ts'))})
@@ -28,12 +24,10 @@ async function runCreate(
     })
     spyOn(navigationRelay, 'navigate').mockImplementation(async (workspaceId, href) => {
       calls.push({ type: 'navigate', workspaceId, href })
-      const error = ${JSON.stringify(navigationError ?? null)}
-      if (error) throw new Error(error)
     })
     const { control } = await import(${JSON.stringify(join(SERVER, 'control.ts'))})
     const cli = Bun.spawn(['bun', ${JSON.stringify(CLI)}, 'views', 'create', ${JSON.stringify(WORKSPACE)},
-      ...${JSON.stringify(includeFromSession ? ['--from-session', 'source'] : [])},
+      '--from-session', 'source',
       '--requirements', 'Build a garden view'], {
       env: { ...process.env, MOI_CONTROL_PORT: String(control.port) },
       stdin: 'ignore', stdout: 'pipe', stderr: 'pipe'
@@ -66,27 +60,12 @@ const CREATE_CALL = {
   fromSessionId: 'source',
   requirements: 'Build a garden view'
 }
-const NAVIGATE_CALL = { type: 'navigate', workspaceId: 'workspace', href: 'moi:/views/garden' }
-
-test.each(['handoff', 'in-place'])('%s creation opens the new view', async mode => {
+test.each(['handoff', 'in-place'])('%s creation leaves the active tab alone', async mode => {
   const creation =
     mode === 'handoff' ? HANDOFF : { viewId: 'garden', mode, buildInstructions: ['Build the view'] }
-  const { calls, result, error, code } = await runCreate(creation, undefined, mode === 'handoff')
-  const withoutSource = {
-    type: 'create',
-    workspaceId: 'workspace',
-    requirements: 'Build a garden view'
-  }
-  expect(calls).toEqual([mode === 'handoff' ? CREATE_CALL : withoutSource, NAVIGATE_CALL])
+  const { calls, result, error, code } = await runCreate(creation)
+  expect(calls).toEqual([CREATE_CALL])
   expect(result).toEqual({ ok: true, ...creation })
   expect(error).toBe('')
-  expect(code).toBe(0)
-})
-
-test('navigation failure warns and preserves the successful creation result', async () => {
-  const { result, error, code } = await runCreate(HANDOFF, 'No browser connected')
-  expect(result).toMatchObject({ ok: true, ...HANDOFF })
-  expect(error.trim()).not.toBe('')
-  expect(result.warning).toBe(error.trim())
   expect(code).toBe(0)
 })

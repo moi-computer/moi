@@ -1,10 +1,10 @@
 import { isIdentityIconId } from '@/lib/identity-icons'
 import { newViewId } from '@/lib/ids'
+import { viewTabId } from '@/lib/workspace-tabs'
 import type { CompiledView, PendingView, WorkspaceEntry, WorkspaceState } from '@/lib/types'
 import { readWorkspaceState, updateWorkspaceState, type WorkspaceRef } from '../workspace-state'
 import { requestWorkspace } from '../workspaces/api'
 import { cloudRoutes } from '../remote/routes'
-import { archiveViewSessions } from './archive'
 
 export class PendingViewError extends Error {
   constructor(
@@ -36,17 +36,17 @@ export async function getPendingView(ws: WorkspaceRef, id: string) {
   return view ? { id, ...view } : undefined
 }
 
-export async function createPendingView(
-  ws: WorkspaceRef,
-  input: PendingViewPatch = {}
-): Promise<PendingView> {
+export function addPendingView(
+  state: WorkspaceState,
+  { openTab, ...input }: PendingViewPatch & { openTab?: boolean } = {}
+): PendingView {
   const id = newViewId()
-  return updateWorkspaceState(ws, state => {
-    const created: PendingViewState = { status: 'draft', requirements: '' }
-    applyPatch(created, input)
-    state.pendingViews[id] = created
-    return { id, ...created }
-  })
+  const created: PendingViewState = { status: 'draft', requirements: '' }
+  applyPatch(created, input)
+  state.pendingViews[id] = created
+  // An absent list already includes every view.
+  if (openTab) state.openTabs?.push(viewTabId(id))
+  return { id, ...created }
 }
 
 export async function patchPendingView(
@@ -136,23 +136,4 @@ export function renameBuildSession(state: WorkspaceState, from: string, to: stri
   for (const view of Object.values(state.pendingViews)) {
     if (view.buildSessionId === from) view.buildSessionId = to
   }
-}
-
-export async function discardPendingView(
-  ws: WorkspaceEntry,
-  id: string,
-  activeSessionIds: Set<string>
-) {
-  const view = (await readWorkspaceState(ws)).pendingViews[id]
-  if (!view) throw new PendingViewError('Pending view not found', 404)
-  if (
-    view.status === 'starting' ||
-    (view.buildSessionId && activeSessionIds.has(view.buildSessionId))
-  )
-    throw new PendingViewError('A starting or building view can only be closed', 409)
-  // Archiving talks to the harness, so it runs before the state transaction.
-  await archiveViewSessions(ws, id)
-  await updateWorkspaceState(ws, state => {
-    delete state.pendingViews[id]
-  })
 }

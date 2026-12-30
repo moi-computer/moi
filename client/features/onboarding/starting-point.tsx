@@ -14,13 +14,13 @@ import {
 import { OnboardingIdeaDisk } from './onboarding-idea-disk'
 import { cancelDiscovery, useOnboardingJob, useStartFromScratch } from './api'
 
-type WorkspaceSetupProps = {
+type StartingPointProps = {
   harness: LoginHarnessType
   onFinish: (workspaceId?: string) => void
   finishing: boolean
   finishError?: string
 }
-export function WorkspaceSetup({ harness, onFinish, finishing, finishError }: WorkspaceSetupProps) {
+export function StartingPoint({ harness, onFinish, finishing, finishError }: StartingPointProps) {
   const [discovery, setDiscovery] = useState<IdeaDiscovery>()
   const [selection, setSelection] = useState<{ ideaId: string; operationId: string }>()
   const [retry, setRetry] = useState(false)

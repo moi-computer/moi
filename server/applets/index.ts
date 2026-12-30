@@ -74,8 +74,8 @@ export function getAppletRevision(
 async function needsRebuild(buildDir: string, name: string, srcPath: string): Promise<boolean> {
   const built = Bun.file(join(buildDir, name, 'index.js'))
   if (!(await built.exists())) return true
-  const graph = await analyzeDependencies([srcPath], built.lastModified)
-  return !graph.complete
+  const scan = await analyzeDependencies([srcPath], built.lastModified)
+  return !scan.complete
 }
 
 // Built applets: subdirectories of `buildDir` that hold an `index.js`

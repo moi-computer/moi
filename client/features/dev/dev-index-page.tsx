@@ -13,9 +13,14 @@ const DEV_ROUTES: DevRouteEntry[] = [
     description: 'Polish the real idea cards with fixed mock data and inactive build actions.'
   },
   {
-    path: '/dev/workspace-setup',
-    title: 'Workspace setup',
-    description: 'Try agent selection, installation, login, and workspace recovery with mock data.'
+    path: '/dev/workspace-build',
+    title: 'Workspace build',
+    description: 'Preview the workspace and view build screens with sample data.'
+  },
+  {
+    path: '/dev/workspace-onboarding',
+    title: 'Workspace onboarding',
+    description: 'Preview the welcome screen, agent setup, and workspace recovery with mock data.'
   },
   {
     path: '/dev/collab',

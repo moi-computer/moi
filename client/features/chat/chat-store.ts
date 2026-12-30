@@ -79,6 +79,8 @@ export type LivePreview = {
 }
 
 export type LiveStore = {
+  // Until the first snapshot, a missing session may still be running.
+  activityLoaded: boolean
   // Per-session activity mirrored from server `status` frames. Missing key = idle.
   activity: Record<string, SessionActivity>
   errors: Record<string, string | null>
@@ -133,6 +135,7 @@ export function findAttachment(
 }
 
 export const liveStore = createStore<LiveStore>()(set => ({
+  activityLoaded: false,
   activity: {},
   errors: {},
   previews: {},
@@ -143,6 +146,7 @@ export const liveStore = createStore<LiveStore>()(set => ({
 
   reconcileActivity: sessions =>
     set(() => ({
+      activityLoaded: true,
       activity: Object.fromEntries(sessions.map(r => [key(r.workspaceId, r.sessionId), r.activity]))
     })),
 

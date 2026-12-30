@@ -1,9 +1,14 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
-import { DEFAULT_WORKSPACE_STATE_ROOT, setWorkspaceStateRoot } from '../workspace-state'
+import {
+  DEFAULT_WORKSPACE_STATE_ROOT,
+  setWorkspaceStateRoot,
+  updateWorkspaceState
+} from '../workspace-state'
 import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+import type { ServerEvent } from '@/lib/events'
 import type { PendingView, WorkspaceState } from '@/lib/types'
 
 import { api } from './index'
@@ -17,7 +22,7 @@ import { viewTabId } from '@/lib/workspace-tabs'
 import { addUpload } from '../uploads'
 
 let tempDir: string
-let events: { type: string; workspaceId?: string; sessionId?: string | null }[]
+let events: ServerEvent[]
 const originalAuth = codexHarness.authStatus
 const originalCodexAvailability = codexHarness.availability
 const originalCodexSendMessage = codexHarness.sendMessage
@@ -47,6 +52,26 @@ afterEach(async () => {
   setRegistryPath(DEFAULT_REGISTRY_PATH)
   setWorkspaceStateRoot(DEFAULT_WORKSPACE_STATE_ROOT)
   await rm(tempDir, { recursive: true, force: true })
+})
+
+test('dismissing the build screen survives registration retries and leaves pending views alone', async () => {
+  const options = { fromIdea: true }
+  const ws = await registerWorkspace(tempDir, options)
+  const base = `/api/workspaces/${ws.id}`
+  const info = async () => (await api.request(base)).json()
+  await updateWorkspaceState(ws, state => {
+    state.pendingViews.garden = { status: 'starting', requirements: 'Garden' }
+  })
+  const before = await workspaceState(ws.id)
+  await api.request(`${base}/screens/welcome`, { method: 'DELETE' })
+  expect((await info()).pendingScreens).toEqual({ build: true })
+  const dismiss = async () =>
+    (await api.request(`${base}/screens/build`, { method: 'DELETE' })).json()
+  expect(await dismiss()).toEqual({ dismissed: true })
+  await registerWorkspace(tempDir, options)
+  expect((await info()).pendingScreens).toBeUndefined()
+  expect(await dismiss()).toEqual({ dismissed: false })
+  expect(await workspaceState(ws.id)).toEqual(before)
 })
 
 describe('pending view sketch submission', () => {
@@ -233,9 +258,7 @@ describe('pending view chat selection', () => {
         result.sessionId
       )
       // Other browser tabs hear the selection through the published state.
-      const published = events.filter(event => event.type === 'personal-state:changed').at(-1) as
-        | { state: WorkspaceState }
-        | undefined
+      const published = events.findLast(event => event.type === 'personal-state:changed')
       expect(published?.state.selected[viewTabId(draft.id)]).toBe(result.sessionId)
     }
   )

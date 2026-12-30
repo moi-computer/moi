@@ -15,6 +15,7 @@ import type { HarnessType } from '@/lib/harnesses'
 import { workspaceApiBase, type RemoteWorkspaceTarget } from '@/lib/workspace-config'
 import type {
   WorkspaceEntry,
+  WorkspaceScreenName,
   WorkspaceHarness,
   WorkspaceLayoutResponse,
   WorkspaceInfoResponse,
@@ -137,18 +138,59 @@ export function useWorkspaceLayout(workspaceId: string) {
       )
       if (context.signal.aborted) throw context.signal.reason
       if (owner.isRemote) throw new Error('The owner address points to another remote reference')
-      // Shared content comes from the owner; the folder and agent are this visitor's.
+      // The folder, onboarding screens and agent belong to this visitor.
       return {
         ...owner,
         apiBase: local.apiBase,
         isRemote: local.isRemote,
         cwd: local.cwd,
+        pendingScreens: local.pendingScreens,
         harness: local.harness,
         agentId: local.agentId
       }
     },
     ...WORKSPACE_RESOURCE_OPTIONS,
     retry: false
+  })
+}
+
+function applyWorkspaceScreenDismissal(
+  client: QueryClient,
+  workspaceId: string,
+  screen: WorkspaceScreenName
+) {
+  const queryKey = workspaceKeys.layout(workspaceId)
+  function clearScreen() {
+    client.setQueryData<WorkspaceLayoutResponse>(queryKey, current => {
+      if (!current?.pendingScreens?.[screen]) return
+      const pendingScreens = { ...current.pendingScreens }
+      delete pendingScreens[screen]
+      return { ...current, pendingScreens }
+    })
+  }
+  clearScreen()
+  // An older request can still bring a new name or theme. Keep those changes
+  // and clear the dismissed screen again when the response arrives.
+  const query = client.getQueryCache().find({ queryKey })
+  if (query?.state.fetchStatus === 'fetching') void query.promise?.then(clearScreen, clearScreen)
+}
+
+export function useDismissWorkspaceScreen(workspaceId: string, screen: WorkspaceScreenName) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: () =>
+      requestJson<{ dismissed: boolean }>(`${workspaceApiBase(workspaceId)}/screens/${screen}`, {
+        method: 'DELETE'
+      }),
+    onSuccess: () => applyWorkspaceScreenDismissal(client, workspaceId, screen),
+    onError: error => {
+      if (screen !== 'build') return
+      toast.add({
+        title: 'Couldn’t save your Overview preference',
+        description: error.message,
+        type: 'error'
+      })
+    }
   })
 }
 

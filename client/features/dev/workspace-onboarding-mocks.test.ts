@@ -2,11 +2,11 @@ import { afterEach, beforeEach, expect, test } from 'bun:test'
 
 import { holdTimers } from '@/lib/testing/held-timers'
 import {
-  createSetupMocks,
+  createOnboardingMocks,
   MOCK_CODE_SIGN_IN_URL,
   MOCK_SIGN_IN_URL,
   PREVIEW_WORKSPACE_ID
-} from './workspace-setup-mocks'
+} from './workspace-onboarding-mocks'
 
 // The mocks pause like a real installer and sign-in. Skip those pauses here.
 let timers: ReturnType<typeof holdTimers>
@@ -18,7 +18,7 @@ afterEach(() => timers.restore())
 for (const environment of ['local', 'cloud'] as const) {
   for (const harness of ['claude-code', 'codex'] as const) {
     test(`${environment} ${harness} uses mock instructions and completes without credentials`, async () => {
-      const mocks = createSetupMocks(environment, harness, 'login')
+      const mocks = createOnboardingMocks(environment, harness, 'login')
       const base = `/api/harnesses/${harness}/auth`
       const starting = mocks.request(`${base}/login`, { method: 'POST' })
       expect(
@@ -58,7 +58,7 @@ for (const environment of ['local', 'cloud'] as const) {
 }
 
 test('the mock picker starts login for the selected agent and only offers ACP locally', async () => {
-  const mocks = createSetupMocks('local', 'claude-code', 'picker')
+  const mocks = createOnboardingMocks('local', 'claude-code', 'picker')
   const starting = mocks.request('/api/harnesses/codex/auth/login', { method: 'POST' })
   await timers.advance(500)
   await starting
@@ -66,14 +66,14 @@ test('the mock picker starts login for the selected agent and only offers ACP lo
   expect(statuses.codex.login.state).toBe('pending')
   expect(statuses['claude-code'].login).toBeUndefined()
   expect(statuses['acp:gemini'].availability.status).toBe('available')
-  const cloud = createSetupMocks('cloud', 'codex', 'picker')
+  const cloud = createOnboardingMocks('cloud', 'codex', 'picker')
   expect(await (await cloud.request('/api/harnesses/status')).json()).not.toHaveProperty(
     'acp:gemini'
   )
 })
 
 test('the install failure preview succeeds on retry', async () => {
-  const mocks = createSetupMocks('local', 'codex', 'install-error')
+  const mocks = createOnboardingMocks('local', 'codex', 'install-error')
   for (const ok of [false, true]) {
     const install = mocks.request('/api/harnesses/codex/auth/install', { method: 'POST' })
     await timers.advance(2000)
@@ -82,7 +82,7 @@ test('the install failure preview succeeds on retry', async () => {
 })
 
 test('unexpected requests and real workspace IDs cannot fall through to a server', async () => {
-  const mocks = createSetupMocks('local', 'codex', 'welcome')
+  const mocks = createOnboardingMocks('local', 'codex', 'welcome')
   for (const path of [
     '/api/workspaces/real-id',
     '/api/unknown',
@@ -100,7 +100,7 @@ test('unexpected requests and real workspace IDs cannot fall through to a server
 
 test('missing installation and folder scenarios return the real recovery shapes', async () => {
   for (const scenario of ['install', 'missing-folder'] as const) {
-    const mocks = createSetupMocks('local', 'codex', scenario)
+    const mocks = createOnboardingMocks('local', 'codex', scenario)
     const data = await (
       await mocks.request(`/api/workspaces/${PREVIEW_WORKSPACE_ID}/harness?refresh=true`)
     ).json()
@@ -111,7 +111,7 @@ test('missing installation and folder scenarios return the real recovery shapes'
 
 for (const harness of ['claude-code', 'codex'] as const) {
   test(`${harness} installation leads into the existing mock login`, async () => {
-    const mocks = createSetupMocks('local', harness, 'install')
+    const mocks = createOnboardingMocks('local', harness, 'install')
     const base = `/api/harnesses/${harness}/auth`
     expect(
       (await (await mocks.request('/api/harnesses/status?refresh=true')).json())[harness]

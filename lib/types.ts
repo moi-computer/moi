@@ -543,7 +543,17 @@ export type McpServer = {
   iconUrl?: string
 }
 
+// Personal to this registration. The first window claims the welcome, while
+// the build screen stays on Overview until the user chooses Go to overview.
+export type PendingWorkspaceScreens = {
+  welcome?: boolean
+  build?: boolean
+}
+
+export type WorkspaceScreenName = keyof PendingWorkspaceScreens
+
 export type WorkspaceEntry = {
+  pendingScreens?: PendingWorkspaceScreens
   preview?: WorkspacePreview
   // Derived from .moi/.workspace.json; not persisted in workspaces.json.
   remote?: RemoteWorkspaceTarget
@@ -663,7 +673,7 @@ export type WorkspaceLayout = {
 export type WorkspaceLayoutPatch = Partial<Pick<WorkspaceLayout, 'widgetGrid' | 'theme'>>
 
 // GET /api/workspaces/:id returns either a complete local layout or a remote reference.
-type WorkspaceRouting = { apiBase: string; cwd: string }
+type WorkspaceRouting = { apiBase: string; cwd: string; pendingScreens?: PendingWorkspaceScreens }
 type WorkspaceMetadata = { name: string; harness?: HarnessType; agentId?: string }
 export type WorkspaceInfoResponse =
   | (WorkspaceLayout &

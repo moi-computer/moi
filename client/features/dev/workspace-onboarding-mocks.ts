@@ -6,10 +6,10 @@ import type {
 } from '@/lib/types'
 import { LOGIN_HARNESSES, type LoginHarnessType } from '@/lib/harnesses'
 
-export const PREVIEW_WORKSPACE_ID = 'setup-preview'
+export const PREVIEW_WORKSPACE_ID = 'workspace-onboarding-preview'
 export const MOCK_CODE_SIGN_IN_URL = 'https://example.invalid/moi-code-sign-in'
 export const MOCK_SIGN_IN_URL = 'https://example.invalid/moi-sign-in'
-export const SETUP_SCENARIOS = [
+export const ONBOARDING_SCENARIOS = [
   'picker',
   'install',
   'install-error',
@@ -21,16 +21,16 @@ export const SETUP_SCENARIOS = [
   'missing-folder',
   'loading'
 ] as const
-export type SetupScenario = (typeof SETUP_SCENARIOS)[number]
+export type OnboardingScenario = (typeof ONBOARDING_SCENARIOS)[number]
 
-export function isInstallScenario(scenario: SetupScenario) {
+export function isInstallScenario(scenario: OnboardingScenario) {
   return scenario === 'install' || scenario === 'install-error'
 }
 
-export function createSetupMocks(
+export function createOnboardingMocks(
   environment: AppEnvironment,
   initialHarness: LoginHarnessType,
-  scenario: SetupScenario
+  scenario: OnboardingScenario
 ) {
   let harness = initialHarness
   const signedOut = { status: 'login-required', reason: 'Sign in to continue' } as const
