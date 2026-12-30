@@ -1,5 +1,5 @@
 import { expect, takeSnapshot, type Page } from '@uiverify/bun'
-import type { OnboardingIdea } from '@/lib/onboarding'
+import { onboardingIdeas } from '@/client/features/dev/onboarding-ideas'
 import type {
   CompiledView,
   WorkspaceFirstRun,
@@ -126,25 +126,33 @@ test(
   'choosing an idea shows the workspace welcome before the build screen',
   async page => {
     await setup(page, structuredClone(initial), { firstRun: { welcome: true, build: true } })
-    const idea: OnboardingIdea = {
-      id: 'notes',
-      name: WORKSPACE,
-      icon: 'book',
-      theme: { font: 'geometric', color: 'sky' },
-      description: 'Plan the next project',
-      views: [],
-      widgets: []
-    }
     await page.route('**/api/onboarding/discover', route =>
-      route.fulfill({ json: { status: 'done', ideas: [idea] } })
+      route.fulfill({ json: { status: 'done', ideas: onboardingIdeas } })
     )
-    await page.route('**/api/onboarding/create', route =>
-      route.fulfill({ json: { status: 'done', workspaceId: WORKSPACE } })
-    )
+    const firstAttempt = Promise.withResolvers<void>()
+    let attempts = 0
+    await page.route('**/api/onboarding/create', async route => {
+      if (++attempts === 1) {
+        await firstAttempt.promise
+        return route.fulfill({ json: { status: 'failed', error: 'Connection failed' } })
+      }
+      return route.fulfill({ json: { status: 'done', workspaceId: WORKSPACE } })
+    })
     await page.goto('/?history#/onboarding')
     await page.getByRole('button', { name: /Claude/ }).click()
     await page.getByRole('button', { name: 'Find ideas' }).click()
-    await page.getByRole('button', { name: `Build ${WORKSPACE}` }).click()
+    await expect(page.getByText('Design decisions')).toBeVisible()
+    await takeSnapshot('onboarding idea folders')
+    const folder = page.getByRole('button', { name: 'Build Moi review desk' })
+    await folder.click()
+    await expect(folder).toHaveAttribute('aria-busy', 'true')
+    await expect(page.getByRole('button', { name: /^Build / })).toHaveCount(1)
+    await takeSnapshot('onboarding idea selected')
+    firstAttempt.resolve()
+    await expect(page.getByText('Connection failed')).toBeVisible()
+    await expect(folder).toHaveAttribute('aria-busy', 'false')
+    await takeSnapshot('onboarding idea creation failed')
+    await page.getByRole('button', { name: 'Try again' }).click()
     const welcome = page.getByLabel('Workspace welcome')
     const overview = page.getByRole('button', { name: 'Go to overview' })
     await expect(welcome).toBeVisible()
@@ -157,7 +165,7 @@ test(
     await expect(welcome).toHaveCount(0)
     await expectHiddenChat(page)
   },
-  { api: { '/api/settings': { showOnboarding: true } } }
+  { viewports: responsive, api: { '/api/settings': { showOnboarding: true } } }
 )
 
 test(

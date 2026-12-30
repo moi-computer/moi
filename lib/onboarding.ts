@@ -1,6 +1,6 @@
 import type { LoginHarnessType } from '@/lib/harnesses'
 import type { IdentityIconId } from './identity-icons'
-import type { WorkspaceTheme } from './themes'
+import type { ColorTheme, FontTheme } from './themes'
 import { z } from 'zod'
 
 export const discoveryProgressSchema = z
@@ -19,7 +19,7 @@ export type OnboardingIdea = {
   id: string
   name: string
   icon: IdentityIconId
-  theme: Pick<WorkspaceTheme, 'font' | 'color'>
+  theme: { font: FontTheme; color: Exclude<ColorTheme, 'default'> }
   description: string
   views: OnboardingViewPlan[]
   widgets: OnboardingAppletPlan[]
