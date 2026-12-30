@@ -5,7 +5,6 @@ import { ChatStatesPage } from './chat-states-page'
 import { BlobatarShapesPage } from './blobatar-shapes-page'
 import { DevIndexPage } from './dev-index-page'
 import { WorkspaceOnboardingPage } from './workspace-onboarding-page'
-import { WorkspaceBuildPreviewPage } from './workspace-build-preview-page'
 import { HarnessDebugPage } from './harness-debug-page'
 import { TextureLabPage } from './texture-lab-page'
 import { ToolCallsPage } from './tool-calls-page'
@@ -32,7 +31,6 @@ export default function DevRoutes() {
         </Suspense>
       </Route>
       <Route path="/dev/workspace-onboarding" component={WorkspaceOnboardingPage} />
-      <Route path="/dev/workspace-build" component={WorkspaceBuildPreviewPage} />
       <Route path="/dev/harness" component={HarnessDebugPage} />
       <Route path="/dev/blobatar-shapes" component={BlobatarShapesPage} />
       <Route path="/dev/chat-states" component={ChatStatesPage} />
