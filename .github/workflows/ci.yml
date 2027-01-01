@@ -31,6 +31,15 @@ jobs:
           set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y acl bubblewrap unzip
+          if [[ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]]; then
+            sudo apparmor_parser -r <<'PROFILE'
+          abi <abi/4.0>,
+          include <tunables/global>
+          profile bwrap /usr/bin/bwrap flags=(unconfined) {
+            userns,
+          }
+          PROFILE
+          fi
           getent passwd 65534
           getent group 65534
           sudo install -m 755 "$(command -v bun)" /usr/local/bin/bun
