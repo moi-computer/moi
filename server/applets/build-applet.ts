@@ -296,7 +296,7 @@ export async function writeSyntheticTailwindCss(moiRoot: string): Promise<string
     writeCssEntry(dir, 'vocabulary.css', vocabulary.join('\n')),
     writeCssEntry(dir, 'entry.css', contents)
   ])
-  return realpathSync(join(dir, 'entry.css'))
+  return join(realpathSync(dir), 'entry.css')
 }
 
 function widgetEntryPlugin(widgetPath: string, syntheticCssPath: string): BunPlugin {

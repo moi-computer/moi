@@ -1,10 +1,18 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, test } from 'bun:test'
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync
+} from 'node:fs'
 import { dirname, join } from 'path'
 
 import { buildApplets, scanSources } from '../applets'
 import { scanRelativeImports } from '../applets/dependencies'
-import { buildApplet } from '../applets/build-applet'
+import { buildApplet, writeSyntheticTailwindCss } from '../applets/build-applet'
 
 // Entry-point and staleness rules for the applet build loop: `_`-prefixed
 // files are shared modules (never entries), and a bundle goes stale when
@@ -185,6 +193,23 @@ describe('dependency staleness', () => {
       `import './caption.css'; export default () => <span className="label"/>`
     )
     expect(caption).not.toContain('__moiWidgetScope')
+  })
+
+  test('parallel batches can read the same Tailwind entry through a symlinked root', async () => {
+    const root = join(WS, '.moi')
+    const alias = join(WS, 'alias')
+    mkdirSync(root)
+    symlinkSync(root, alias, 'dir')
+    const expected = join(realpathSync(root), '.build', 'tailwind', 'entry.css')
+    for (let round = 0; round < 8; round++) {
+      await Promise.all(
+        Array.from({ length: 32 }, async (_, i) => {
+          const entry = await writeSyntheticTailwindCss(i % 2 ? alias : root)
+          expect(entry).toBe(expected)
+          expect(await Bun.file(entry).text()).toContain('tailwindcss/utilities.css')
+        })
+      )
+    }
   })
 
   test('concurrent sibling entries only emit utilities from their own module graphs', async () => {
