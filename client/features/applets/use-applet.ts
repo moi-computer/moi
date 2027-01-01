@@ -9,6 +9,7 @@ import { workspaceKeys } from '@/client/api/workspace-keys'
 import {
   type AppletSegment,
   appletKey,
+  appletStyleKey,
   appletUrl,
   getCachedApplet,
   invalidateApplet,
@@ -17,6 +18,7 @@ import {
   setCachedApplet
 } from '@/client/features/applets/applet-cache'
 import { attachAppletBridge } from '@/client/features/applets/applet-runtime'
+import { registerAppletStyle } from '@/client/features/applets/applet-styles'
 import { reportAppletError } from '@/client/features/applets/applet-log'
 import { useLatestRef } from '@/client/lib/use-latest-ref'
 import { useWorkspaceId } from '@/client/features/workspace/workspace-context'
@@ -79,11 +81,13 @@ function loadApplet(
   const promise = import(/* @vite-ignore */ appletUrl(segment, workspaceId, name, revision)).then(
     mod => {
       if (!mod.default) throw new Error(`"${name}" has no default export`)
+      if (getCachedApplet(key) !== promise) return mod.default
       // Wire this module instance's `moi` bridge to the workspace's applet
       // runtime — the only moment the namespace is in hand, before React renders
       // the component. Disposal rides invalidateApplet (same key). The identity
       // passed here is what the applet's chat messages are attributed to.
       attachAppletBridge(mod, workspaceId, key, { kind: kind.kind, name }, base)
+      registerAppletStyle(appletStyleKey(segment, workspaceId, name), mod.__moiAppletCss)
       return mod.default as ComponentType<AppletComponentProps>
     }
   )
@@ -154,12 +158,8 @@ function useApplet(kind: AppletKindSpec, name: string, revision?: string): Apple
     }
   }, [load])
 
-  // Reload the MOUNTED applet the moment the server says its bundle changed or
-  // `moi refresh` targets its kind. Invalidate first so we don't re-read a stale
-  // cache entry — `useAppletCacheInvalidation` may already have done so for the
-  // unmounted case, but doing it here keeps this self-sufficient and
-  // order-independent. The bumped version remounts the component and re-runs its
-  // `rpc()` calls.
+  // Let all listeners (including useAppletCacheInvalidation) invalidate this
+  // build before starting a shared import, regardless of subscription order.
   useWorkspaceEvent(workspaceId, event => {
     if (kind.shouldReload(event, name)) {
       invalidateApplet(kind.segment, workspaceId, name)
@@ -168,7 +168,10 @@ function useApplet(kind: AppletKindSpec, name: string, revision?: string): Apple
         event.type === 'widget:changed' || event.type === 'view:changed'
           ? event.revision
           : undefined
-      load(built ?? revisionRef.current)
+      const request = ++generation.current
+      queueMicrotask(() => {
+        if (request === generation.current) load(built ?? revisionRef.current)
+      })
     }
   })
 

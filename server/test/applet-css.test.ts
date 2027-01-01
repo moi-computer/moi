@@ -33,6 +33,37 @@ describe('scopeAppletCss', () => {
     expect(out).toContain(`${ATTR} bodycopy`)
   })
 
+  test('collapses a document root and body onto the same applet mount', () => {
+    const css =
+      'html body .title, html > body > main, :root body.dark, html:root > body .list { color: red }'
+    expect(scopeAppletCss(css, SCOPE)).toBe(
+      `${ATTR} .title, ${ATTR} > main, ${ATTR}.dark, ${ATTR} .list { color: red }`
+    )
+  })
+
+  test('limits relational wildcards to their subject without changing specificity or order', () => {
+    const group = ':where(.group\\/items):has(> [data-size="lg"])'
+    const peer = ':where(.peer):has(:checked)'
+    const subject = '.sm\\:wide'
+    const css = `.panel ${subject}:is(.dark *):is(${group} *):is(${peer} ~ *) > svg { width: 2rem }`
+    expect(scopeAppletCss(css, SCOPE)).toBe(
+      `${ATTR} .panel ${subject}:is(.dark *):is(${group} :where(${subject})):is(${peer} ~ :where(${subject})) > svg { width: 2rem }`
+    )
+  })
+
+  test('never borrows an ancestor class or restricts an unrelated wildcard', () => {
+    for (const selector of [
+      '.parent :is(.group:has(input) *)',
+      '.child:has(.item *)',
+      '.child:is(.group:has(*) .descendant)',
+      '.child:is(.group:has(input) *.selected)',
+      '.child:is(.dark *, .other:has(.item))'
+    ]) {
+      const css = `${selector} { color: red }`
+      expect(scopeAppletCss(css, SCOPE)).toBe(`${ATTR} ${css}`)
+    }
+  })
+
   test('scopes rules nested in @media and @layer', () => {
     const css = '@layer utilities { @media (min-width: 768px) { .md\\:flex { display: flex } } }'
     const out = scopeAppletCss(css, SCOPE)

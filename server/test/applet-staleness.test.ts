@@ -139,6 +139,129 @@ describe('dependency staleness', () => {
     seed('.moi/lib/deep.ts', DEEP)
   }
 
+  test('compiles legacy group and peer utilities without universal subjects', async () => {
+    const group = 'group-has-data-[size=lg]/avatar-group'
+    const peer = 'peer-has-checked'
+    const src = seed(
+      '.moi/widgets/avatars.tsx',
+      `export default () => <div className="${group}:size-10 ${peer}:hidden" />`
+    )
+    const { js } = await buildApplet(src, join(WS, '.moi'))
+    expect(js).toMatch(/:has\(\[data-size=[^)]*\]\) :where\(\.group-has-data-/)
+    expect(js).toContain(':has(:checked) ~ :where(.peer-has-checked')
+    expect(js).not.toMatch(/:has\([^)]*\) (?:~ )?\*\)/)
+  })
+
+  test('concurrent sibling entries only emit utilities from their own module graphs', async () => {
+    seed(
+      '.moi/widgets/first.tsx',
+      `import { width } from '../ui/label'
+       export default () => <div className={width} onClick={() => import('./_later')} />`
+    )
+    seed('.moi/ui/label.ts', `export const width = 'w-[701px]'`)
+    seed('.moi/widgets/_later.tsx', `export default () => <div className="w-[702px]" />`)
+    seed('.moi/widgets/second.tsx', `export default () => <div className="w-[703px]" />`)
+    seed('.moi/.build/views/cached/index.js', `const stale = "w-[704px]"`)
+
+    const results = await build()
+    expect(results.map(result => result.status)).toEqual(['built', 'built'])
+    const bundle = (name: string) =>
+      Bun.file(join(WS, '.moi', '.build', 'widgets', name, 'index.js')).text()
+    const first = await bundle('first')
+    const second = await bundle('second')
+    expect(first).toContain('width: 701px;')
+    expect(first).toContain('width: 702px;')
+    expect(first).not.toContain('width: 703px;')
+    expect(second).toContain('width: 703px;')
+    expect(second).not.toContain('width: 702px;')
+    expect(second).not.toContain('width: 701px;')
+    expect(first + second).not.toContain('width: 704px;')
+  })
+
+  test('changes and deletions in nested stylesheet imports invalidate only their consumers', async () => {
+    seed('.moi/widgets/label.tsx', `import './label.css'; export default () => <div />`)
+    seed('.moi/widgets/label.css', `@import '../ui/theme.css';`)
+    seed('.moi/ui/theme.css', `@import url('./colors.css') layer(theme);`)
+    const colors = seed('.moi/ui/colors.css', `.label { color: red }`)
+    seed('.moi/widgets/other.tsx', 'export default () => <div />')
+    const statuses = async () =>
+      Object.fromEntries((await build()).map(result => [result.name, result.status]))
+
+    expect(await statuses()).toEqual({ label: 'built', other: 'built' })
+    expect(await statuses()).toEqual({ label: 'skipped', other: 'skipped' })
+    writeFileSync(colors, `.label { color: blue }`)
+    expect(await statuses()).toEqual({ label: 'built', other: 'skipped' })
+    rmSync(colors)
+    expect(await statuses()).toEqual({ label: 'failed', other: 'skipped' })
+  })
+
+  test('tracks local stylesheets inlined by Tailwind before Bun sees the imports', async () => {
+    seed('.moi/widgets/label.tsx', `import './label.css'; export default () => <div />`)
+    seed(
+      '.moi/widgets/label.css',
+      `@reference '../ui/theme.css'; @import '../ui/text.css'; .label { @apply flex; }`
+    )
+    seed('.moi/ui/theme.css', `@theme { --color-label: red; }`)
+    seed('.moi/ui/text.css', `@import './colors.css' layer(components);`)
+    const colors = seed('.moi/ui/colors.css', `.label { color: red }`)
+    expect((await build())[0].status).toBe('built')
+    expect((await build())[0].status).toBe('skipped')
+    writeFileSync(colors, `.label { color: blue }`)
+    expect((await build())[0].status).toBe('built')
+    seed('.moi/ui/theme.css', `@theme { --color-label: blue; }`)
+    expect((await build())[0].status).toBe('built')
+  })
+
+  test('CSS images and fonts share hashed assets with JS and trigger rebuilds', async () => {
+    seed(
+      '.moi/widgets/badge.tsx',
+      `import '../ui/badge.css'
+       import logo from '../ui/brand logo.svg'
+       export default () => <img className="badge" src={logo} />`
+    )
+    seed(
+      '.moi/ui/badge.css',
+      `@font-face { font-family: Brand; src: url(font.woff2) format("woff2") }
+       .badge { mask-image: url("./brand logo.svg?v=2#mark"); background: url("/static/img.png") }
+       .external { background: url("https://example.org/img.png") }`
+    )
+    seed('.moi/ui/brand logo.svg', '<svg />')
+    const font = seed('.moi/ui/font.woff2', 'first-font')
+    const out = join(WS, '.moi', '.build', 'widgets', 'badge')
+
+    expect((await build())[0]).toMatchObject({ status: 'built' })
+    const code = await Bun.file(join(out, 'index.js')).text()
+    const imageName = code.match(/brand-logo-[0-9a-f]+\.svg/)?.[0]
+    const fontName = code.match(/font-[0-9a-f]+\.woff2/)?.[0]
+    expect(imageName).toBeDefined()
+    expect(fontName).toBeDefined()
+    expect(code).toContain(`${imageName}?v=2#mark`)
+    expect(code).toContain('/static/img.png')
+    expect(code).toContain('https://example.org/img.png')
+    expect(await Bun.file(join(out, imageName!)).text()).toBe('<svg />')
+    expect(await Bun.file(join(out, fontName!)).text()).toBe('first-font')
+    expect((await build())[0]).toMatchObject({ status: 'skipped' })
+    writeFileSync(font, 'second-font')
+    expect((await build())[0]).toMatchObject({ status: 'built' })
+    expect(await Bun.file(join(out, 'index.js')).text()).not.toContain(fontName!)
+  })
+
+  test('resolves Tailwind background URLs from the applet, not the generated CSS directory', async () => {
+    const image = '../assets/pattern.svg'
+    seed('.moi/widgets/banner.tsx', `export default () => <div className="bg-[url(${image})]" />`)
+    const path = seed('.moi/assets/pattern.svg', '<svg />')
+    const out = join(WS, '.moi', '.build', 'widgets', 'banner')
+    expect((await build())[0].status).toBe('built')
+    const code = await Bun.file(join(out, 'index.js')).text()
+    const asset = code.match(/pattern-[0-9a-f]+\.svg/)?.[0]
+    expect(asset).toBeDefined()
+    expect(await Bun.file(join(out, asset!)).text()).toBe('<svg />')
+    expect((await build())[0].status).toBe('skipped')
+    writeFileSync(path, '<svg><circle /></svg>')
+    expect((await build())[0].status).toBe('built')
+    expect(await Bun.file(join(out, 'index.js')).text()).not.toContain(asset!)
+  })
+
   test('editing a shared sibling module marks the applet stale', async () => {
     seedGraph()
 

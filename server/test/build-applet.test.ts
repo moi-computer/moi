@@ -346,14 +346,23 @@ describe('buildApplet', () => {
     )
   })
 
+  test('uses the host reset once and keeps the applet theme and utilities local', async () => {
+    const css = injectedCss((await buildApplet(join(FIXTURES, 'hello.tsx'))).js)
+    expect(css).toContain('[data-applet="widgets/hello"] .gap-2')
+    expect(css).toContain('--spacing: .25rem')
+    expect(css).toContain('font-family: var(--sans)')
+    expect(css).not.toContain('::file-selector-button')
+    expect(css).not.toContain('.texture-checker')
+  })
+
+  test('emits classes passed to twMerge without including its entire class dictionary', async () => {
+    const css = injectedCss((await buildApplet(join(FIXTURES, 'merged-classes.tsx'))).js)
+    expect(css).toContain('.table-row-group')
+    expect(css).toContain('width: 705px')
+    expect(css).not.toContain('.table-column-group')
+  })
+
   test('emits classes used only by imported modules outside the applet dir (.moi/ui/ layout)', async () => {
-    // `moi ui-components` installs components in `.moi/ui/`, a SIBLING of the
-    // applet source dir — outside the synthetic entry's `@source` and the
-    // Tailwind auto-detect root. Their classes still compile because
-    // bun-plugin-tailwind scans the bundle's module graph, so every imported
-    // file contributes candidates. This is the contract the ui/ layout leans
-    // on (and what keeps emission usage-driven: only IMPORTED components add
-    // CSS); lock it against plugin upgrades.
     const result = await buildApplet(
       join(FIXTURES, 'ui-dep', 'widgets', 'consumer.tsx'),
       join(FIXTURES, 'ui-dep')
@@ -607,20 +616,11 @@ describe('mixed widget + view build (Tailwind isolation)', () => {
     rmSync(join(ROOT, '.build'), { recursive: true, force: true })
   })
 
-  // Regression guard for the shared-synthetic-CSS race: widgets and views build
-  // concurrently under one moiRoot but from different source dirs. Each kind
-  // must write its OWN `@source` (per-kind synthetic CSS file) so neither
-  // compiles against the other's directory.
   test('each kind compiles only its own utilities', async () => {
     const [widget, view] = await Promise.all([
       buildApplet(join(ROOT, 'widgets', 'wmix.tsx'), ROOT, 'widget'),
       buildApplet(join(ROOT, 'views', 'vmix.tsx'), ROOT, 'view')
     ])
-    // Assert on the compiled utility SELECTOR (`.tabular-nums` / `.tracking-widest`),
-    // which is emitted only when that kind's @source actually saw the class — a
-    // leaked @source would produce the sibling's selector. (Bare property names
-    // like `letter-spacing` are unreliable: they also appear in Tailwind's
-    // preflight reset.)
     expect(widget.js).toContain('.tabular-nums')
     expect(widget.js).not.toContain('.tracking-widest')
     expect(view.js).toContain('.tracking-widest')

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence } from 'motion/react'
 import { IconBrowserPlus, IconChevronLeft, IconLayout2, IconSketching } from '@tabler/icons-react'
 import { Link } from 'wouter'
@@ -152,8 +152,14 @@ export function WorkspaceContent({
   const [chatFocusRequest, setChatFocusRequest] = useState(0)
   const pendingViewRefs = useRef(new Map<string, PendingViewHandle>())
   const sessionActivity = useLive(state => state.activity)
-  const views = allViews.filter((view): view is CompiledView => view.status === 'compiled')
-  const pendingViews = allViews.filter((view): view is PendingView => view.status !== 'compiled')
+  const views = useMemo(
+    () => allViews.filter((view): view is CompiledView => view.status === 'compiled'),
+    [allViews]
+  )
+  const pendingViews = useMemo(
+    () => allViews.filter((view): view is PendingView => view.status !== 'compiled'),
+    [allViews]
+  )
   const hasRunningSession = hasRunningWorkspaceActivity(sessionActivity, workspaceId)
   const viewDrafts = useViewDrafts({
     workspaceId,

@@ -36,7 +36,9 @@ import { join } from 'path'
 import type { AppletKind, ViewConfig, WidgetConfig } from '@/lib/types'
 
 import { agentCommand } from '../agent-launcher'
-import { buildApplet } from './build-applet'
+import { buildApplet, writeSyntheticTailwindCss } from './build-applet'
+
+export const CSS_INPUTS_FILE = '.css-inputs.json'
 
 export type BuildJob = {
   name: string
@@ -89,10 +91,12 @@ export function killBuildWorkers(): void {
 // plain function so the batch semantics (parallel jobs, per-job failure
 // isolation, clear-then-write) are testable without spawning.
 export async function runBuildJobs(req: BuildRequest): Promise<BuildJobResult[]> {
+  if (!req.jobs.length) return []
+  const cssPath = writeSyntheticTailwindCss(req.moiRoot)
   return Promise.all(
     req.jobs.map(async (job): Promise<BuildJobResult> => {
       try {
-        const artifact = await buildApplet(job.srcPath, req.moiRoot, req.kind)
+        const artifact = await buildApplet(job.srcPath, req.moiRoot, req.kind, await cssPath)
         // Clear the dir first so stale hashed assets from a prior build don't
         // accumulate, then write the fresh entry + chunks + assets.
         await rm(job.outDir, { recursive: true, force: true })
@@ -100,6 +104,7 @@ export async function runBuildJobs(req: BuildRequest): Promise<BuildJobResult[]>
         for (const f of artifact.files) {
           await Bun.write(join(job.outDir, f.name), f.data)
         }
+        await Bun.write(join(job.outDir, CSS_INPUTS_FILE), JSON.stringify(artifact.cssInputs))
         return {
           name: job.name,
           status: 'built',

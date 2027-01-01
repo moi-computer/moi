@@ -15,11 +15,11 @@
 // workspace-agnostic.
 import { realpathSync, statSync, type Stats } from 'node:fs'
 import { mkdir, readdir, rm, stat } from 'node:fs/promises'
-import { join, resolve, sep } from 'path'
+import { dirname, join, resolve, sep } from 'path'
 
-import { analyzeDependencies, resolveSource, scanSources } from './dependencies'
+import { analyzeDependencies, MODULE_FILE_RE, resolveSource, scanSources } from './dependencies'
 import type { AppletKind } from './build-applet'
-import { buildAppletsInChild } from './build-worker'
+import { buildAppletsInChild, CSS_INPUTS_FILE } from './build-worker'
 import { APPLET_API_BASE_SENTINEL } from './api-base'
 import { etagMatches } from '../etag'
 import { fileValidator } from './file-validator'
@@ -74,7 +74,16 @@ export function getAppletRevision(
 async function needsRebuild(buildDir: string, name: string, srcPath: string): Promise<boolean> {
   const built = Bun.file(join(buildDir, name, 'index.js'))
   if (!(await built.exists())) return true
-  const graph = await analyzeDependencies([srcPath], built.lastModified)
+  const cssInputs: unknown = await Bun.file(join(buildDir, name, CSS_INPUTS_FILE))
+    .json()
+    .catch(() => null)
+  if (!Array.isArray(cssInputs)) return true
+  const inputs = [srcPath]
+  for (const path of cssInputs) {
+    if (typeof path !== 'string' || MODULE_FILE_RE.test(path)) return true
+    inputs.push(join(dirname(srcPath), path))
+  }
+  const graph = await analyzeDependencies(inputs, built.lastModified)
   return !graph.complete
 }
 

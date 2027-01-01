@@ -1,13 +1,8 @@
 import { useInsertionEffect } from 'react'
 
-// Host-managed applet styles. An applet bundle no longer appends its own
-// <style> to <head> (which stuck around forever — a cached ES module is never
-// re-evaluated, let alone disposed). Instead its module side effect registers
-// the compiled, container-scoped CSS on `window.__moiAppletCss`, keyed by the
-// bundle-dir path (`/api/workspaces/<id>/<segment>/<name>` — see injectCss in
-// server/applets/build-applet.ts and `appletStyleKey`). The host injects a <style> for
-// that key while at least one instance of the applet is mounted, and removes it
-// when the last one unmounts.
+// Older bundles deposit their CSS here during module evaluation. The host
+// keeps the accepted build's styles separate from this inbox: an obsolete
+// import can still finish after the current build has mounted.
 declare global {
   interface Window {
     __moiAppletCss?: Map<string, string>
@@ -20,11 +15,16 @@ type ActiveStyle = {
 }
 
 const active = new Map<string, ActiveStyle>()
+const registered = new Map<string, string>()
+
+export function registerAppletStyle(key: string, css: unknown): void {
+  registered.set(key, typeof css === 'string' ? css : (window.__moiAppletCss?.get(key) ?? ''))
+}
 
 // Mount the applet's registered CSS (refcounted); returns the release fn.
 // Exported for tests — components should use `useAppletStyle`.
 export function acquireAppletStyle(key: string): () => void {
-  const css = window.__moiAppletCss?.get(key) ?? ''
+  const css = registered.get(key) ?? ''
 
   let entry = active.get(key)
   if (!entry) {

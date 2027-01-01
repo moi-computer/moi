@@ -6,12 +6,103 @@ import { parseHTML } from 'linkedom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { workspaceKeys } from '@/client/api/workspace-keys'
 import { AppContext } from '@/client/runtime/app-context'
-import type { ClientEvent, AppEventsClient } from '@/client/runtime/app-events'
+import { AppEventsClient, type ClientEvent } from '@/client/runtime/app-events'
 import { useAppletCacheInvalidation, useView } from './use-applet'
+import { useAppletStyle } from './applet-styles'
 import * as cache from './applet-cache'
 import * as journal from './applet-log'
 import { Workspace } from '../workspace/workspace-context'
 import { queryClient } from '@/client/api/query-client'
+
+test('a view keeps the winning build’s stylesheet through remounts and live rebuilds', async () => {
+  const { window, document } = parseHTML(
+    '<html><head></head><body><div id="root"></div></body></html>'
+  )
+  const globals = {
+    window,
+    document,
+    HTMLElement: window.HTMLElement,
+    IS_REACT_ACT_ENVIRONMENT: true
+  }
+  const descriptors = new Map(
+    Object.keys(globals).map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)])
+  )
+  for (const [key, value] of Object.entries(globals))
+    Object.defineProperty(globalThis, key, { configurable: true, value })
+
+  const workspace = `local-${crypto.randomUUID()}`
+  seedWorkspaceInfo(workspace)
+  const events = new AppEventsClient()
+  const key = cache.appletKey('views', workspace, 'board')
+  const styleKey = cache.appletStyleKey('views', workspace, 'board')
+  const release = Promise.withResolvers<void>()
+  Object.assign(window, { firstResponse: release.promise })
+  const url = spyOn(cache, 'appletUrl').mockImplementation((_segment, _id, _name, revision) => {
+    const code = [
+      revision === 'old' ? 'await window.firstResponse;' : '',
+      `export const __moiAppletCss = ".${revision} { color: red }";`,
+      `(window.__moiAppletCss ||= new Map()).set(${JSON.stringify(styleKey)}, __moiAppletCss);`,
+      `export default () => "${revision}";`
+    ].join('\n')
+    return `data:text/javascript;base64,${btoa(code)}`
+  })
+  const root = createRoot(document.getElementById('root')!)
+  type BoardProps = { revision: string }
+  function Board({ revision }: BoardProps) {
+    const state = useView('board', revision)
+    useAppletStyle(styleKey, state.version)
+    useAppletCacheInvalidation()
+    return state.status === 'ready' ? <state.Component /> : null
+  }
+  const show = (revision: string) =>
+    act(async () =>
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <AppContext value={{ events }}>
+            <Workspace id={workspace}>
+              <Board revision={revision} />
+            </Workspace>
+          </AppContext>
+        </QueryClientProvider>
+      )
+    )
+  try {
+    await show('old')
+    const old = cache.getCachedApplet(key)
+    await show('new')
+    await act(async () => {
+      await cache.getCachedApplet(key)
+    })
+    expect(document.body.textContent).toBe('new')
+    expect(document.head.textContent).toContain('.new')
+    release.resolve()
+    await act(async () => {
+      await old
+    })
+    await act(async () => root.render(null))
+    await show('new')
+    expect(document.body.textContent).toBe('new')
+    expect(document.head.textContent).toContain('.new')
+    expect(document.head.textContent).not.toContain('.old')
+    await act(async () => {
+      events.emit({ type: 'view:changed', workspaceId: workspace, name: 'board', revision: 'live' })
+      await Promise.resolve()
+      await cache.getCachedApplet(key)
+    })
+    expect(document.head.textContent).toContain('.live')
+    expect(document.body.textContent).toBe('live')
+  } finally {
+    release.resolve()
+    await act(async () => root.unmount())
+    url.mockRestore()
+    cache.invalidateApplet('views', workspace, 'board')
+    queryClient.clear()
+    for (const [key, descriptor] of descriptors) {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor)
+      else Reflect.deleteProperty(globalThis, key)
+    }
+  }
+})
 
 test('a remote view reloads only when its revision changes, staying visible meanwhile', async () => {
   const { window, document } = parseHTML('<html><body><div id="root"></div></body></html>')

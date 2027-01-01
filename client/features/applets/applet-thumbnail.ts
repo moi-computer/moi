@@ -17,6 +17,7 @@ export const SLOW_CAPTURE_MS = 1_000
 
 const THUMBNAIL_FORMAT_REVISION = '1000px-3x-webp-q80-v1'
 const SETTLE_MS = 5_000
+const INPUT_IDLE_MS = 1_500
 const ASSET_TIMEOUT_MS = 1_000
 const CAPTURE_TIMEOUT_MS = 10_000
 
@@ -35,7 +36,7 @@ type AppletThumbnailCaptureTarget = AppletThumbnailTarget & {
   element: HTMLElement | null
 }
 
-type UseAppletThumbnailsArgs = {
+type AppletThumbnailsProps = {
   kind: AppletKind
   enabled: boolean
   targets: readonly AppletThumbnailTarget[]
@@ -187,7 +188,7 @@ export async function collectAppletThumbnailUpdates(
 
 // Widgets provide every visible grid cell; a view provides only its active
 // frame. The lifecycle and persistence stay identical for both kinds.
-export function useAppletThumbnails({ kind, enabled, targets }: UseAppletThumbnailsArgs): void {
+export function AppletThumbnails({ kind, enabled, targets }: AppletThumbnailsProps) {
   const workspaceId = useWorkspaceId()
   const records = useAppletThumbnailRecords(workspaceId).data
   const save = useSaveAppletThumbnails(workspaceId)
@@ -206,13 +207,22 @@ export function useAppletThumbnails({ kind, enabled, targets }: UseAppletThumbna
     let generation = 0
     let timer: ReturnType<typeof setTimeout> | undefined
 
+    let idleAt = 0
+    const onInput = () => {
+      idleAt = performance.now() + INPUT_IDLE_MS
+    }
     const schedule = () => {
       generation += 1
       const scheduledGeneration = generation
       if (timer !== undefined) clearTimeout(timer)
       if (document.visibilityState !== 'visible') return
 
-      timer = setTimeout(async () => {
+      timer = setTimeout(async function captureWhenIdle() {
+        const remaining = idleAt - performance.now()
+        if (remaining > 0) {
+          timer = setTimeout(captureWhenIdle, remaining)
+          return
+        }
         timer = undefined
         const thumbnails = await collectAppletThumbnailUpdates(
           kind,
@@ -233,12 +243,16 @@ export function useAppletThumbnails({ kind, enabled, targets }: UseAppletThumbna
       }, SETTLE_MS)
     }
 
+    document.addEventListener('input', onInput, true)
     document.addEventListener('visibilitychange', schedule)
     schedule()
     return () => {
       cancelled = true
       if (timer !== undefined) clearTimeout(timer)
+      document.removeEventListener('input', onInput, true)
       document.removeEventListener('visibilitychange', schedule)
     }
   }, [enabled, kind, ready, recordsRef, saveRef, targetKey, targetsRef])
+
+  return null
 }

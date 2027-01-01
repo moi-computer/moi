@@ -11,7 +11,7 @@ import {
   type TablerIcon
 } from '@tabler/icons-react'
 
-import { useAppletThumbnails } from '@/client/features/applets/applet-thumbnail'
+import { AppletThumbnails } from '@/client/features/applets/applet-thumbnail'
 import {
   WorkspaceSettingsDialog,
   WorkspaceSettingsDialogTrigger
@@ -211,17 +211,6 @@ export function Overview({
 
   const [panelRef, panelHeight] = usePanelHeight()
 
-  useAppletThumbnails({
-    kind: 'widget',
-    enabled: !customizing,
-    targets: visibleItems
-      .filter(item => !isDefaultWidget(item.id))
-      .map(item => ({
-        id: item.id,
-        revision: widgetById.get(item.id)?.revision
-      }))
-  })
-
   function renderItem(id: string) {
     const defaultWidget = renderDefaultWidget(id, {
       views,
@@ -274,6 +263,13 @@ export function Overview({
   return (
     // Shared working area below the header and positioning context for the bottom panel.
     <div className="relative min-h-0 flex-1 bg-background">
+      <AppletThumbnails
+        kind="widget"
+        enabled={!customizing}
+        targets={visibleItems
+          .filter(item => !isDefaultWidget(item.id))
+          .map(item => ({ id: item.id, revision: widgetById.get(item.id)?.revision }))}
+      />
       <LayoutGroup>
         <WidgetCanvas
           items={visibleItems}

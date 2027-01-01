@@ -60,13 +60,35 @@ the same files available from packed or published installs.
 
 ## Build integration
 
-Every applet build starts from a CSS entry Moi generates
-(`writeSyntheticTailwindCss` → `.moi/.build/<kind>-tailwind.css`):
-`@import 'tailwindcss'`, followed by the shared theme, `tw-animate-css`,
-`shadcn/tailwind.css`, the applet variants, and `@source`. Moi inlines these
-styles from its own dependencies. Workspaces gain no CSS dependencies, and
-Tailwind emits only utilities used by the applet and its imported `.moi/ui/`
-files.
+Moi generates one CSS entry per build batch in `.moi/.build/tailwind/`.
+The host already applies Tailwind preflight to the page, so the entry imports
+only the theme and utilities in their original layers. It includes Moi's shared
+theme, `tw-animate-css`, `shadcn/tailwind.css` and scoped base defaults.
+
+`bun-plugin-tailwind` scans both the configured root and the bundle's module
+graph. The root contains only the CSS entry, not sibling applets or previous
+bundles. The graph supplies the classes, including imports from `.moi/ui/` and
+lazy modules. `source(none)` would disable that graph scan too. Moi excludes
+`tailwind-merge` itself from the scanner: its dictionary lists utilities to
+resolve conflicts, not styles to emit. Calls to `twMerge` and `cn` are still
+scanned, and the workspace's own library is bundled unchanged.
+
+Imported CSS is scoped to the applet. For relational variants, the scoper
+narrows `.item:is(.group:has(input) *)` to
+`.item:is(.group:has(input) :where(.item))`. This lets the browser skip
+unrelated elements without changing specificity or ancestor order.
+Local images and fonts referenced by `url()` use the same hashed files as JS
+imports. Relative URLs in stylesheets resolve from that stylesheet. URLs in
+Tailwind utilities resolve from the applet entry's directory, not `.build/`.
+Each bundle records its stylesheet and asset inputs in a private
+`.css-inputs.json` so changes to nested imports trigger a rebuild. This
+includes local `@import` and `@reference` files that Tailwind inlines before
+Bun processes the CSS.
+
+The entry exports its CSS with the component. The host accepts styles from
+the current import only, so a late response from an older build cannot change
+the colors on the next mount. The legacy CSS registry still supports older
+hosts and bundles.
 
 ## Portals
 

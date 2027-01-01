@@ -18,7 +18,7 @@ import { Activity, type ComponentType, memo, useCallback, useEffect, useState } 
 import { Spinner } from '@/client/components/ui/spinner'
 import { appletId, appletStyleKey } from '@/client/features/applets/applet-cache'
 import { useAppletStyle } from '@/client/features/applets/applet-styles'
-import { useAppletThumbnails } from '@/client/features/applets/applet-thumbnail'
+import { AppletThumbnails } from '@/client/features/applets/applet-thumbnail'
 import {
   type AppletComponentProps,
   type AppletState,
@@ -151,19 +151,14 @@ function ViewSlot({ view, active, params }: ViewSlotProps) {
   )
 
   const failed = bundle.status === 'error'
-  useAppletThumbnails({
-    kind: 'view',
-    enabled: active && Boolean(current) && !failed,
-    targets: [
-      {
-        id: view.id,
-        revision: view.revision
-      }
-    ]
-  })
 
   return (
     <>
+      <AppletThumbnails
+        kind="view"
+        enabled={active && Boolean(current) && !failed}
+        targets={[{ id: view.id, revision: view.revision }]}
+      />
       {active && failed && (
         <p className="absolute inset-0 p-4 text-xs text-destructive">{bundle.error}</p>
       )}
