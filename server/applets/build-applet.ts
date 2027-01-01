@@ -6,6 +6,7 @@ import { rename } from 'node:fs/promises'
 import { basename, dirname, join, relative, sep } from 'path'
 
 import { storeName } from '@/lib/store'
+import { WIDGET_PROPERTY_BOUNDARY, WIDGET_UTILITY_BREAK } from '@/lib/applet-css'
 import type { AppletKind, ViewConfig, WidgetConfig } from '@/lib/types'
 
 import { collectCssInputs, scopeAppletCss } from './applet-css'
@@ -230,15 +231,9 @@ function appletRuntimePlugin(
 // provides the same texture utilities available to host components.
 const HOST_THEME_PATH = packagePath('client', 'theme.css')
 
-// The shadcn styling vocabulary, text-inlined from Moi's OWN node_modules the
-// same way theme.css is. Tailwind v4 only emits utilities it can resolve:
-// installed ui components lean on `tw-animate-css` (animate-in/out, fade,
-// zoom, slide) and `shadcn/tailwind.css` (data-open/data-closed variants,
-// accordion keyframes, scroll-fade, cn-* helpers) — both imported by the host
-// stylesheet but invisible to an applet's synthetic entry, so those classes
-// were silently dropped and components rendered half-styled. Inlining keeps
-// the workspace dependency-free; emission stays usage-driven, so applets that
-// use none of the vocabulary pay nothing.
+// The applet entry references Moi's own shadcn vocabulary. Tailwind emits
+// the utilities, variants and keyframes used by installed UI components
+// without repeating the host's unconditional property registrations.
 // (`tw-animate-css` exposes its css only under the `style` export condition,
 // which Bun.resolveSync doesn't match — locate it via its package.json.)
 const SHADCN_VOCABULARY_PATHS = isBundled
@@ -272,16 +267,21 @@ const appletTailwind: BunPlugin = {
   }
 }
 
+async function writeCssEntry(dir: string, name: string, contents: string) {
+  const temp = join(dir, `${crypto.randomUUID()}.css`)
+  await Bun.write(temp, contents)
+  await rename(temp, join(dir, name))
+}
+
 export async function writeSyntheticTailwindCss(moiRoot: string): Promise<string> {
   const dir = join(moiRoot, '.build', 'tailwind')
-  const cssPath = join(dir, 'entry.css')
   const vocabulary = await Promise.all(SHADCN_VOCABULARY_PATHS.map(path => Bun.file(path).text()))
   const contents = [
     `@layer theme, base, components, utilities;`,
     `@import 'tailwindcss/theme.css' layer(theme);`,
     `@import 'tailwindcss/utilities.css' layer(utilities);`,
     await Bun.file(HOST_THEME_PATH).text(),
-    ...vocabulary,
+    `@reference './vocabulary.css';`,
     `@layer base {
       :root {
         --default-font-family: var(--sans);
@@ -292,10 +292,11 @@ export async function writeSyntheticTailwindCss(moiRoot: string): Promise<string
       * { @apply border-border outline-ring/50; }
     }`
   ].join('\n')
-  const temp = join(dir, `${crypto.randomUUID()}.css`)
-  await Bun.write(temp, contents)
-  await rename(temp, cssPath)
-  return realpathSync(cssPath)
+  await Promise.all([
+    writeCssEntry(dir, 'vocabulary.css', vocabulary.join('\n')),
+    writeCssEntry(dir, 'entry.css', contents)
+  ])
+  return realpathSync(join(dir, 'entry.css'))
 }
 
 function widgetEntryPlugin(widgetPath: string, syntheticCssPath: string): BunPlugin {
@@ -332,10 +333,11 @@ function widgetEntryPlugin(widgetPath: string, syntheticCssPath: string): BunPlu
 // screen and removes it on unmount (client/features/applets/applet-styles.ts) —
 // the old direct-append left every applet's rules in <head> forever, because a
 // cached ES module is never re-evaluated, let alone disposed.
-function injectCss(js: string, css: string): string {
+function injectCss(js: string, css: string, widgetScope?: string): string {
   if (!css.trim()) return js
 
   const injection = [
+    ...(widgetScope ? [`export const __moiWidgetScope = ${JSON.stringify(widgetScope)};`] : []),
     `export const __moiAppletCss =`,
     `(css => {`,
     `  const key = new URL(".", import.meta.url).pathname.replace(/\\/$/, "");`,
@@ -456,6 +458,13 @@ export async function buildApplet(
     throw new Error(`Build produced no JS output for "${widgetName}"`)
   }
 
+  const chunks = await Promise.all(
+    chunkOutputs.map(async chunk => ({
+      name: basename(chunk.path),
+      data: await chunk.text(),
+      kind: 'code' as const
+    }))
+  )
   let js = await entryOutput.text()
 
   if (cssOutput) {
@@ -464,15 +473,25 @@ export async function buildApplet(
     // leaks into the host page. Kind-namespaced so a widget and a view sharing
     // a name scope independently.
     const segment = kind === 'widget' ? 'widgets' : 'views'
-    const css = scopeAppletCss(await cssOutput.text(), `${segment}/${widgetName}`)
-    js = injectCss(js, css)
+    const source = await cssOutput.text()
+    const copiesScope = /data-applet|\bdataset\b|createPortal/i
+    const widgetScope =
+      kind === 'widget' &&
+      /^[a-zA-Z0-9_-]+$/.test(widgetName) &&
+      !source.includes('data-applet') &&
+      !source.includes(WIDGET_UTILITY_BREAK) &&
+      !source.includes(WIDGET_PROPERTY_BOUNDARY) &&
+      !copiesScope.test(js) &&
+      !chunks.some(chunk => copiesScope.test(chunk.data))
+        ? widgetName
+        : undefined
+    const css = scopeAppletCss(source, `${segment}/${widgetName}`, {
+      shareUtilities: !!widgetScope
+    })
+    js = injectCss(js, css, widgetScope)
   }
 
-  const files: AppletFile[] = [{ name: 'index.js', data: js, kind: 'code' }]
-  for (const chunk of chunkOutputs) {
-    files.push({ name: basename(chunk.path), data: await chunk.text(), kind: 'code' })
-  }
-  files.push(...assets)
+  const files: AppletFile[] = [{ name: 'index.js', data: js, kind: 'code' }, ...chunks, ...assets]
 
   const config =
     kind === 'view' ? await extractViewConfig(entrypoint) : await extractWidgetConfig(entrypoint)

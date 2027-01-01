@@ -1,10 +1,13 @@
 import { type QueryClient, queryOptions, skipToken } from '@tanstack/react-query'
 import { z } from 'zod'
 import { isWorkspaceIcon } from '@/lib/workspace-icon'
+import { HOME_THUMBNAIL_LIMIT } from '@/lib/workspace-layout'
 import { workspaceThemeSchema } from '@/lib/workspace-theme-schema'
 import type { WorkspaceIcon, WorkspacePreview } from '@/lib/types'
 
-const thumbnailPaths = z.array(z.string().regex(/^(widget|view)\/[a-zA-Z0-9_-]+:[a-z0-9]+$/)).max(3)
+const thumbnailPaths = z
+  .array(z.string().regex(/^(widget|view)\/[a-zA-Z0-9_-]+:[a-z0-9]+$/))
+  .max(HOME_THUMBNAIL_LIMIT)
 const workspaceDetailsSchema = z.object({
   name: z.string().min(1),
   icon: z.custom<WorkspaceIcon>(isWorkspaceIcon).optional(),

@@ -1,4 +1,5 @@
 import { useInsertionEffect } from 'react'
+import { forgetWidgetUtilities, mountWidgetUtilities, prepareWidgetStyle } from './widget-utilities'
 
 // Older bundles deposit their CSS here during module evaluation. The host
 // keeps the accepted build's styles separate from this inbox: an obsolete
@@ -15,16 +16,24 @@ type ActiveStyle = {
 }
 
 const active = new Map<string, ActiveStyle>()
-const registered = new Map<string, string>()
+const registered = new Map<string, ReturnType<typeof prepareWidgetStyle>>()
 
-export function registerAppletStyle(key: string, css: unknown): void {
-  registered.set(key, typeof css === 'string' ? css : (window.__moiAppletCss?.get(key) ?? ''))
+export function registerAppletStyle(key: string, css: unknown, widgetScope?: string): void {
+  const text = typeof css === 'string' ? css : (window.__moiAppletCss?.get(key) ?? '')
+  const previous = registered.get(key)
+  const style =
+    widgetScope && typeof CSSLayerBlockRule !== 'undefined'
+      ? prepareWidgetStyle(text, widgetScope)
+      : { css: text, classes: '', groups: [] }
+  if (previous) forgetWidgetUtilities(previous.groups)
+  registered.set(key, style)
 }
 
 // Mount the applet's registered CSS (refcounted); returns the release fn.
 // Exported for tests — components should use `useAppletStyle`.
-export function acquireAppletStyle(key: string): () => void {
-  const css = registered.get(key) ?? ''
+export function acquireAppletStyle(key: string, style = registered.get(key)): () => void {
+  const css = style?.css ?? ''
+  const unmount = mountWidgetUtilities(style?.groups ?? [])
 
   let entry = active.get(key)
   if (!entry) {
@@ -44,6 +53,7 @@ export function acquireAppletStyle(key: string): () => void {
   return () => {
     if (released) return
     released = true
+    unmount()
     acquired.refs--
     if (acquired.refs <= 0) {
       acquired.el.remove()
@@ -73,9 +83,11 @@ export function raiseAppletStyle(key: string): void {
 // `onTop` marks the applet as the visible one — see `raiseAppletStyle`. Only
 // ever set it on one mounted applet at a time; with several claiming it the
 // winner is whichever effect React happens to run last.
-export function useAppletStyle(key: string, version: number, onTop = false): void {
-  useInsertionEffect(() => acquireAppletStyle(key), [key, version])
+export function useAppletStyle(key: string, version: number, onTop = false) {
+  const style = registered.get(key)
+  useInsertionEffect(() => acquireAppletStyle(key, style), [key, style, version])
   useInsertionEffect(() => {
     if (onTop) raiseAppletStyle(key)
   }, [key, onTop, version])
+  return style?.classes
 }

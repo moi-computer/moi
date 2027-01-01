@@ -78,6 +78,7 @@ export function WidgetFrame({
         data-vivid={builtIn ? undefined : true}
         className={cn(
           'absolute inset-0 overflow-hidden rounded-2xl text-foreground squircle',
+          !builtIn && '[content-visibility:auto]',
           customizing && 'pointer-events-none'
         )}
       >

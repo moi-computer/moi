@@ -27,6 +27,7 @@ import { Skeleton } from '@/client/components/ui/skeleton'
 import { cn } from '@/client/lib/cn'
 import type { ViewInfo } from '@/lib/types'
 import { isDefaultWidget } from '@/lib/default-widgets'
+import { homeWidgetThumbnails } from '@/lib/workspace-layout'
 
 import { HiddenPanel } from './hidden-panel'
 import { WorkspaceName } from './workspace-name'
@@ -266,9 +267,7 @@ export function Overview({
       <AppletThumbnails
         kind="widget"
         enabled={!customizing}
-        targets={visibleItems
-          .filter(item => !isDefaultWidget(item.id))
-          .map(item => ({ id: item.id, revision: widgetById.get(item.id)?.revision }))}
+        targets={homeWidgetThumbnails(layout.widgetGrid, widgetById)}
       />
       <LayoutGroup>
         <WidgetCanvas

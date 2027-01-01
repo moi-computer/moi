@@ -87,7 +87,11 @@ function loadApplet(
       // the component. Disposal rides invalidateApplet (same key). The identity
       // passed here is what the applet's chat messages are attributed to.
       attachAppletBridge(mod, workspaceId, key, { kind: kind.kind, name }, base)
-      registerAppletStyle(appletStyleKey(segment, workspaceId, name), mod.__moiAppletCss)
+      registerAppletStyle(
+        appletStyleKey(segment, workspaceId, name),
+        mod.__moiAppletCss,
+        segment === 'widgets' && mod.__moiWidgetScope === name ? name : undefined
+      )
       return mod.default as ComponentType<AppletComponentProps>
     }
   )

@@ -23,8 +23,9 @@
 // (e.g. to document.body) escapes the scope and won't receive applet styles.
 import { existsSync, realpathSync } from 'node:fs'
 import { dirname, join, relative } from 'node:path'
-import postcss, { type Container, type Document } from 'postcss'
+import postcss, { type AtRule, type Container, type Document, type Root } from 'postcss'
 import parser from 'postcss-selector-parser'
+import { WIDGET_PROPERTY_BOUNDARY, WIDGET_UTILITY_BREAK } from '@/lib/applet-css'
 
 // A selector's leading page-root token, if any. `(?![\w-])` keeps `body` from
 // matching an unrelated tag/class prefix like `bodycopy`.
@@ -84,7 +85,11 @@ function insideKeyframes(parent: Container | Document | undefined): boolean {
   )
 }
 
-export function scopeAppletCss(css: string, scope: string): string {
+export function scopeAppletCss(
+  css: string,
+  scope: string,
+  bundle?: { shareUtilities: boolean }
+): string {
   const container = `[data-applet=${JSON.stringify(scope)}]`
   const root = postcss.parse(css)
 
@@ -98,5 +103,56 @@ export function scopeAppletCss(css: string, scope: string): string {
     })
   })
 
+  if (bundle) {
+    root.walk(node => {
+      node.raws.before = ''
+      if (node.type === 'rule' || node.type === 'atrule') node.raws.after = ''
+    })
+    if (bundle.shareUtilities) {
+      const layer = root.nodes.find(
+        node => node.type === 'atrule' && node.name === 'layer' && node.params === 'utilities'
+      )
+      if (layer?.type === 'atrule') markUtilityGroups(layer)
+      markFrameworkProperties(root)
+    }
+  }
   return root.toString()
+}
+
+function markUtilityGroups(layer: AtRule) {
+  if (!layer.nodes?.length) return
+  const supported = layer.walkAtRules(rule => {
+    if (!['media', 'supports', 'container', 'starting-style'].includes(rule.name)) return false
+  })
+  if (supported === false) return
+  for (let i = 0; i < layer.nodes.length; i += 4) {
+    layer.nodes[i].raws.before = WIDGET_UTILITY_BREAK
+  }
+  layer.raws.after = WIDGET_UTILITY_BREAK
+}
+
+function markFrameworkProperties(root: Root) {
+  const start =
+    root.nodes.findIndex(
+      node => node.type === 'atrule' && node.name === 'layer' && node.params === 'base'
+    ) + 1
+  if (!start) return
+  let end = start
+  for (; end < root.nodes.length; end++) {
+    const node = root.nodes[end]
+    if (node.type !== 'atrule' || node.name !== 'property' || !node.params.startsWith('--tw-'))
+      break
+  }
+  const reset = root.nodes[end]
+  if (
+    start === end ||
+    reset?.type !== 'atrule' ||
+    reset.name !== 'layer' ||
+    reset.params !== 'properties'
+  )
+    return
+  root.nodes[start].raws.before = WIDGET_PROPERTY_BOUNDARY
+  const next = root.nodes[end + 1]
+  if (next) next.raws.before = WIDGET_PROPERTY_BOUNDARY
+  else root.raws.after = WIDGET_PROPERTY_BOUNDARY
 }

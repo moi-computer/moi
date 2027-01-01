@@ -154,11 +154,13 @@ export async function collectAppletThumbnailUpdates(
   targets: readonly AppletThumbnailCaptureTarget[],
   isCancelled: () => boolean,
   capture: CaptureThumbnail = captureThumbnail,
-  now = Date.now()
+  now = Date.now(),
+  waitForIdle?: () => Promise<void>
 ): Promise<AppletThumbnailUpdate[] | null> {
   const updates: AppletThumbnailUpdate[] = []
 
   for (const target of targets) {
+    await waitForIdle?.()
     if (isCancelled()) return null
     const revision = appletThumbnailRevision(target.revision)
     const record = records.find(item => item.kind === kind && item.id === target.id)
@@ -186,8 +188,6 @@ export async function collectAppletThumbnailUpdates(
   return updates
 }
 
-// Widgets provide every visible grid cell; a view provides only its active
-// frame. The lifecycle and persistence stay identical for both kinds.
 export function AppletThumbnails({ kind, enabled, targets }: AppletThumbnailsProps) {
   const workspaceId = useWorkspaceId()
   const records = useAppletThumbnailRecords(workspaceId).data
@@ -217,12 +217,14 @@ export function AppletThumbnails({ kind, enabled, targets }: AppletThumbnailsPro
       if (timer !== undefined) clearTimeout(timer)
       if (document.visibilityState !== 'visible') return
 
-      timer = setTimeout(async function captureWhenIdle() {
-        const remaining = idleAt - performance.now()
-        if (remaining > 0) {
-          timer = setTimeout(captureWhenIdle, remaining)
-          return
+      const isCancelled = () =>
+        cancelled || generation !== scheduledGeneration || document.visibilityState !== 'visible'
+      const waitForIdle = async () => {
+        while (!isCancelled() && idleAt > performance.now()) {
+          await timeoutNull(idleAt - performance.now())
         }
+      }
+      timer = setTimeout(async () => {
         timer = undefined
         const thumbnails = await collectAppletThumbnailUpdates(
           kind,
@@ -233,12 +235,15 @@ export function AppletThumbnails({ kind, enabled, targets }: AppletThumbnailsPro
               `[data-applet-thumbnail="${CSS.escape(appletId(kind === 'view' ? 'views' : 'widgets', target.id))}"]`
             )
           })),
-          () =>
-            cancelled ||
-            generation !== scheduledGeneration ||
-            document.visibilityState !== 'visible'
+          isCancelled,
+          captureThumbnail,
+          Date.now(),
+          waitForIdle
         )
-        if (!thumbnails || cancelled || document.visibilityState !== 'visible') return
+        if (!thumbnails || isCancelled()) return
+        if (kind === 'widget' && thumbnails.every(update => update.image === undefined)) return
+        await waitForIdle()
+        if (isCancelled()) return
         saveRef.current({ kind, thumbnails })
       }, SETTLE_MS)
     }

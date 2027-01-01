@@ -313,7 +313,7 @@ describe('buildApplet', () => {
   test('compiles the shadcn styling vocabulary (tw-animate-css + shadcn/tailwind.css)', async () => {
     // Installed ui components (.moi/ui/) use animation utilities and data-*
     // variants defined outside the plain tailwindcss import. The synthetic
-    // entry inlines both vocabulary files from Moi's node_modules; without
+    // entry references both vocabulary files from Moi's node_modules; without
     // them Tailwind silently drops every one of these classes. Assert on the
     // extracted stylesheet, NOT result.js — the raw class strings also sit in
     // the bundled JSX source, which would mask dropped CSS.

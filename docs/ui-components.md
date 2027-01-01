@@ -60,13 +60,15 @@ the same files available from packed or published installs.
 
 ## Build integration
 
-Moi generates one CSS entry per build batch in `.moi/.build/tailwind/`.
-The host already applies Tailwind preflight to the page, so the entry imports
-only the theme and utilities in their original layers. It includes Moi's shared
-theme, `tw-animate-css`, `shadcn/tailwind.css` and scoped base defaults.
+Moi generates a shared entry and a vocabulary file in `.moi/.build/tailwind/`
+for each build batch. The host applies Tailwind preflight once. The entry
+imports the theme and utilities in their original layers, adds Moi's theme
+and scoped base defaults, and uses `@reference` for `tw-animate-css` and
+`shadcn/tailwind.css`. Applets get the variants, utilities and keyframes they
+use without repeating the host's unconditional animation registrations.
 
 `bun-plugin-tailwind` scans both the configured root and the bundle's module
-graph. The root contains only the CSS entry, not sibling applets or previous
+graph. The root contains only these CSS inputs, not sibling applets or previous
 bundles. The graph supplies the classes, including imports from `.moi/ui/` and
 lazy modules. `source(none)` would disable that graph scan too. Moi excludes
 `tailwind-merge` itself from the scanner: its dictionary lists utilities to
@@ -88,7 +90,38 @@ Bun processes the CSS.
 The entry exports its CSS with the component. The host accepts styles from
 the current import only, so a late response from an older build cannot change
 the colors on the next mount. The legacy CSS registry still supports older
-hosts and bundles.
+hosts and bundles. Run `moi bundle` to rebuild applets that predate the
+stylesheet input manifest.
+
+### Sharing widget styles
+
+Overview can mount many widgets at once. A single union of their utilities
+would make a class from one widget work in another and could change which
+rule wins. Instead, [the compiler](../server/applets/applet-css.ts) marks
+groups of four top-level rules in the generated utilities layer. A form feed
+is valid CSS whitespace, so the full sheet still works on older hosts. Groups
+never split a media query. Layers containing keyframes or other unsupported
+at-rules stay local.
+
+[The host](../client/features/applets/widget-utilities.ts) shares groups only
+when their CSS is identical apart from the mount selector **and** they occupy
+the same position in the layer. Each position has an ordered stylesheet.
+Only participating roots get the group's class. `:where()` keeps the scope's
+specificity unchanged. Replacing a cached build releases its group references;
+the last mounted copy removes the live rules. Themes, base styles and authored
+overrides stay with the widget. Global names such as `@keyframes` still belong
+to the document.
+
+The host skips a marked Tailwind `@property` block only if its registrations
+match the loaded host CSS and its fallback resets are inactive. If the browser
+can't verify that, the block stays in place. Views, older bundles and browsers
+without CSS layer support use ordinary scoped sheets. Widgets that reference
+`data-applet`, `dataset` or `createPortal` in the entry or a lazy chunk also
+keep their attribute selectors: copied portal roots may lack the extra classes.
+
+Offscreen widget contents can skip rendering without losing React state.
+Home only needs the first three available custom widgets in grid order, so
+Overview captures those previews, waiting for a pause in input before each.
 
 ## Portals
 

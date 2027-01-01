@@ -248,4 +248,37 @@ describe('applet thumbnails', () => {
     expect(cancelledUpdates).toBeNull()
     expect(captures).toBe(1)
   })
+
+  test('waits for idle before each capture and discards a batch cancelled during the wait', async () => {
+    const waiting = Promise.withResolvers<void>()
+    const idle = Promise.withResolvers<void>()
+    const events: string[] = []
+    let cancelled = false
+    const batch = collectAppletThumbnailUpdates(
+      'widget',
+      [],
+      [
+        { id: 'one', element: element() },
+        { id: 'two', element: element() }
+      ],
+      () => cancelled,
+      async () => {
+        events.push('capture')
+        return 'image'
+      },
+      10_000,
+      async () => {
+        events.push('idle')
+        if (events.length === 1) return
+        waiting.resolve()
+        await idle.promise
+      }
+    )
+    await waiting.promise
+    expect(events).toEqual(['idle', 'capture', 'idle'])
+    cancelled = true
+    idle.resolve()
+    expect(await batch).toBeNull()
+    expect(events).toEqual(['idle', 'capture', 'idle'])
+  })
 })

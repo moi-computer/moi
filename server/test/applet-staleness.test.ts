@@ -152,6 +152,41 @@ describe('dependency staleness', () => {
     expect(js).not.toMatch(/:has\([^)]*\) (?:~ )?\*\)/)
   })
 
+  test('only opts ordinary widgets into shared rules, not scope copies or authored scope literals', async () => {
+    const widget = async (name: string, source: string) => {
+      const entry = seed(`.moi/widgets/${name}.tsx`, source)
+      return (await buildApplet(entry, join(WS, '.moi'))).js
+    }
+    const basic = await widget('basic', `export default () => <div className="gap-2 shadow-md"/>`)
+    expect(basic).toContain('export const __moiWidgetScope = "basic"')
+    expect(basic).toContain('widgets/basic')
+    expect(basic).not.toContain('@property --shimmer-angle')
+    seed(
+      '.moi/ui/portal.tsx',
+      `export default () => <div data-applet="widgets/menu" className="contents"/>`
+    )
+    const menu = await widget(
+      'menu',
+      `export default () => <button onClick={() => import('../ui/portal')}/>`
+    )
+    expect(menu).not.toContain('__moiWidgetScope')
+    expect(menu).toContain('widgets/menu')
+    const copy = await widget(
+      'copy',
+      `export default () => <div>{document.body.dataset.applet}</div>`
+    )
+    expect(copy).not.toContain('__moiWidgetScope')
+    seed(
+      '.moi/widgets/caption.css',
+      `.label::before { content: '[data-applet="widgets/caption"]' }`
+    )
+    const caption = await widget(
+      'caption',
+      `import './caption.css'; export default () => <span className="label"/>`
+    )
+    expect(caption).not.toContain('__moiWidgetScope')
+  })
+
   test('concurrent sibling entries only emit utilities from their own module graphs', async () => {
     seed(
       '.moi/widgets/first.tsx',

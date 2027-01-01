@@ -40,6 +40,7 @@ import { useViewActions } from '@/client/features/views/use-view-actions'
 import { useViewDrafts } from '@/client/features/views/use-view-drafts'
 import { ViewManager } from '@/client/features/views/view-manager'
 import { getViewIcon, getViewLabel } from '@/client/features/views/view-presentation'
+import { useLatestRef } from '@/client/lib/use-latest-ref'
 import { useMobile } from '@/client/lib/use-mobile'
 import { useWorkspaceEvent } from '@/client/runtime/use-client-events'
 import { isDefaultWidget } from '@/lib/default-widgets'
@@ -371,6 +372,25 @@ export function WorkspaceContent({
     )
   }
 
+  const overviewActionsRef = useLatestRef({ createView, navigateToTab, editWidget, onCreateWidget })
+  const overview = useMemo(
+    () => (
+      <Overview
+        customizing={widgetMode === 'customizing'}
+        theming={widgetMode === 'theming'}
+        onThemingChange={theming => setWidgetMode(theming ? 'theming' : 'idle')}
+        onCustomizingChange={customizing => setWidgetMode(customizing ? 'customizing' : 'idle')}
+        widgets={widgets}
+        views={allViews}
+        onOpenView={id => overviewActionsRef.current.navigateToTab(viewTabId(id))}
+        onCreateView={() => overviewActionsRef.current.createView()}
+        onEditWidget={id => overviewActionsRef.current.editWidget(id)}
+        onCreateWidget={() => overviewActionsRef.current.onCreateWidget()}
+      />
+    ),
+    [widgetMode, widgets, allViews, overviewActionsRef]
+  )
+
   const createItems: CreateWorkspaceTabItem[] = []
   if (!openSet.has('scratchpad')) {
     createItems.push({
@@ -477,20 +497,7 @@ export function WorkspaceContent({
           {isUnavailable ? (
             <UnavailablePage onOpenOverview={() => navigateToTab('overview')} />
           ) : activeTab === 'overview' ? (
-            <Overview
-              customizing={widgetMode === 'customizing'}
-              theming={widgetMode === 'theming'}
-              onThemingChange={theming => setWidgetMode(theming ? 'theming' : 'idle')}
-              onCustomizingChange={customizing =>
-                setWidgetMode(customizing ? 'customizing' : 'idle')
-              }
-              widgets={widgets}
-              views={allViews}
-              onOpenView={viewId => navigateToTab(viewTabId(viewId))}
-              onCreateView={createView}
-              onEditWidget={editWidget}
-              onCreateWidget={onCreateWidget}
-            />
+            overview
           ) : activeTab === 'scratchpad' ? (
             <Suspense fallback={null}>
               <Scratchpad />

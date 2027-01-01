@@ -2,6 +2,7 @@ import { type ReactNode } from 'react'
 
 import { AppletPresenceProvider } from '@/client/features/collab'
 import { useWorkspaceId } from '@/client/features/workspace/workspace-context'
+import { cn } from '@/client/lib/cn'
 
 import { type AppletSegment, appletId, appletStyleKey } from './applet-cache'
 import { useAppletStyle } from './applet-styles'
@@ -23,10 +24,10 @@ type AppletContainerProps = {
 export function AppletContainer({ segment, name, version, children }: AppletContainerProps) {
   const workspaceId = useWorkspaceId()
   const id = appletId(segment, name)
-  useAppletStyle(appletStyleKey(segment, workspaceId, name), version)
+  const classes = useAppletStyle(appletStyleKey(segment, workspaceId, name), version)
 
   return (
-    <div data-applet={id} className="size-full">
+    <div data-applet={id} className={cn('size-full', classes)}>
       <AppletPresenceProvider appletId={id}>{children}</AppletPresenceProvider>
     </div>
   )
