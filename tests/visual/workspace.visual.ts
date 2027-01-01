@@ -29,7 +29,7 @@ const cloudMachineFixture = {
       name: 'Owner',
       email: 'owner@example.com',
       isAnonymous: false
-    }
+    } satisfies Identity
   }
 }
 
@@ -104,6 +104,7 @@ test(
     }
   },
   {
+    viewports: { '': DEFAULT_VIEWPORT, narrow: { width: 640, height: 800 } },
     api: {
       [`/api/workspaces/${WORKSPACE}/state`]: {
         ...(API[`/api/workspaces/${WORKSPACE}/state`] as WorkspaceState),
@@ -138,6 +139,88 @@ test('Overview shows widget loading and offers a retry', async page => {
   await page.getByRole('button', { name: 'Try again', exact: true }).click()
   await expect(page.getByRole('button', { name: 'New widget', exact: true })).toBeVisible()
 })
+
+test(
+  'mobile workspace hides the Home chevron while loading and when not found',
+  async page => {
+    const loading = Promise.withResolvers<void>()
+    await page.route(`**/api/workspaces/${WORKSPACE}`, async route => {
+      await loading.promise
+      return route.fulfill({ status: 404, body: 'Workspace not found' })
+    })
+    await page.goto(WORKSPACE_PAGE)
+    const home = page.getByRole('link', { name: 'Home', exact: true })
+    try {
+      await expect(page.getByRole('status', { name: 'Loading', exact: true })).toBeVisible()
+      await expect(home).not.toBeVisible()
+      await takeSnapshot('mobile workspace loading')
+    } finally {
+      loading.resolve()
+    }
+    const back = page.getByRole('button', { name: 'Back to home' })
+    await expect(back).toBeVisible()
+    await expect(home).not.toBeVisible()
+    await takeSnapshot('mobile workspace unavailable')
+    await back.click()
+    await expect(page.getByRole('heading', { name: 'Workspaces' })).toBeVisible()
+  },
+  { viewports: { mobile: { width: 390, height: 844 } } }
+)
+
+test(
+  'mobile workspace navigation and chat drawer',
+  async page => {
+    const [first, ...others] = API['/api/workspaces'] as WorkspaceEntry[]
+    const thumbnails = [320, 340, 1280].map(
+      width =>
+        `data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="320"/>`
+    )
+    await page.route('**/api/workspaces', route =>
+      route.fulfill({ json: [{ ...first, preview: { thumbnails } }, ...others] })
+    )
+    await page.goto('/#/')
+    const folder = page.getByRole('link', { name: `Open ${WORKSPACE}`, exact: true })
+    await expect(folder).toBeVisible()
+    await expect(folder.locator('..').locator('img')).toHaveCount(3)
+    await expect(page.getByRole('button', { name: 'User menu' })).toBeVisible()
+    await takeSnapshot('mobile home')
+    await folder.click()
+    await expect(page.getByRole('button', { name: 'Create tab' })).toBeVisible()
+    const share = page.getByRole('button', { name: 'Owner (You), open sharing' })
+    await expect(share).toBeVisible()
+    await expect(page.getByRole('button', { name: 'New widget' })).toBeVisible()
+    for (const name of ['Customize', 'Theme', 'Settings']) {
+      await expect(page.getByRole('button', { name, exact: true })).toBeVisible()
+    }
+    await takeSnapshot('mobile overview')
+    await share.click()
+    await expect(page.getByRole('textbox', { name: 'Email', exact: true })).toBeVisible()
+    await share.click()
+
+    const openChat = page.getByRole('button', { name: 'Do anything' })
+    await openChat.click()
+    const chat = page.getByRole('dialog', { name: 'Chat', exact: true })
+    const composer = chat.getByPlaceholder('Do anything')
+    const closeChat = chat.getByRole('button', { name: 'Close chat' })
+    await expect(composer).toBeVisible()
+    await takeSnapshot('chat drawer')
+    await composer.fill('Draft')
+    await closeChat.click()
+    await expect(chat).not.toBeVisible()
+    await openChat.click()
+    await expect(composer).toHaveValue('Draft')
+    await closeChat.click()
+    await page.locator('header').getByRole('link', { name: 'Home', exact: true }).click()
+    await expect(folder).toBeVisible()
+  },
+  {
+    ...cloudMachineFixture,
+    members: [
+      { id: WORKSPACE, members: [cloudMachineFixture.api['/cloud/api/me']], invitations: [] }
+    ],
+    viewports: { mobile: { width: 390, height: 844 } }
+  }
+)
 
 test('floating chat keeps its open and closed state after reload', async page => {
   await page.addInitScript(() => {
@@ -822,7 +905,13 @@ describe('Workspace', () => {
       await page.getByRole('button', { name: 'Theme' }).click()
       await expect(page.getByRole('button', { name: 'Close panel' })).toBeVisible()
     },
-    { viewports: { '': DEFAULT_VIEWPORT, short: { width: 920, height: 420 } } }
+    {
+      viewports: {
+        '': DEFAULT_VIEWPORT,
+        short: { width: 920, height: 420 },
+        mobile: { width: 393, height: 852 }
+      }
+    }
   )
 
   test(
@@ -1828,11 +1917,12 @@ test(
     await expect(setup.getByRole('link', { name: 'Connect ChatGPT' })).toBeVisible()
     await expect(setup.getByRole('heading', { name: 'Choose your agent' })).toHaveCount(0)
     await expect(page.getByRole('dialog')).toHaveCount(0)
-    await expect(page.getByRole('link', { name: 'Home', exact: true })).toBeVisible()
+    await expect(page.locator('header').getByRole('link', { name: 'Home' })).not.toBeVisible()
     expect(starts).toBe(1)
     await takeSnapshot('sign in from workspace')
     await setup.getByRole('button', { name: 'Skip for now' }).click()
     await expect(setup).toHaveCount(0)
+    await expect(page.getByRole('link', { name: 'Home', exact: true })).toBeVisible()
     const addAgent = page.getByRole('button', { name: 'Add agent' })
     await addAgent.click()
     await expect(setup.getByRole('link', { name: 'Connect ChatGPT' })).toBeVisible()

@@ -5,10 +5,12 @@ import { motion } from 'motion/react'
 import { Resizable } from 'react-resizable'
 
 import { AgentBlobatar } from '@/client/components/shared/agent-blobatar'
+import { Button } from '@/client/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/client/components/ui/popover'
 import { cn } from '@/client/lib/cn'
 import { useWorkspaceUi } from '@/client/features/workspace/workspace-preferences'
 import type { AgentTheme } from '@/lib/types'
+import { Drawer, DrawerContent, DrawerTitle, DrawerTrigger } from '@/ui-components/drawer'
 
 type ChatPopupProps = {
   agent: AgentTheme
@@ -16,7 +18,7 @@ type ChatPopupProps = {
   open: boolean
   onOpenChange: (open: boolean) => void
   onOpenChangeComplete: (open: boolean) => void
-  children: (onClose: () => void) => ReactNode
+  children: ReactNode
 }
 
 export function ChatPopup({
@@ -64,7 +66,7 @@ export function ChatPopup({
       Math.round(Math.min(parseFloat(maxWidth), Math.max(parseFloat(minWidth), width)))
     )
   }
-  const onClose = () => onOpenChange(false)
+
   const handleOpenChange: NonNullable<ComponentProps<typeof Popover>['onOpenChange']> = (
     nextOpen,
     eventDetails
@@ -167,9 +169,33 @@ export function ChatPopup({
           className="relative flex h-[calc(100vh-2rem)] w-(--chat-popup-width) max-w-[calc(100vw-1.5rem)] min-w-[min(440px,calc(100vw-1.5rem))] flex-col gap-0 rounded-3xl p-0 transition-[opacity,transform] sm:h-[calc(100vh-8rem)]"
           keepMounted
         >
-          {children(onClose)}
+          {children}
         </PopoverContent>
       </Resizable>
     </Popover>
+  )
+}
+
+type ChatDrawerProps = Pick<ChatPopupProps, 'open' | 'onOpenChange' | 'children'>
+
+export function ChatDrawer({ open, onOpenChange, children }: ChatDrawerProps) {
+  return (
+    <Drawer modal swipeDirection="down" open={open} onOpenChange={onOpenChange}>
+      <DrawerTrigger
+        render={
+          <Button
+            variant="outline"
+            size="lg"
+            className="m-3 h-12 justify-start font-normal text-muted-foreground"
+          />
+        }
+      >
+        Do anything
+      </DrawerTrigger>
+      <DrawerContent showCloseButton={false} className="m-0 h-full rounded-b-none">
+        <DrawerTitle className="sr-only">Chat</DrawerTitle>
+        {children}
+      </DrawerContent>
+    </Drawer>
   )
 }

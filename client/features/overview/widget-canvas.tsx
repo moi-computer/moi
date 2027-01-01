@@ -123,8 +123,8 @@ export function WidgetCanvas({
   onRemove
 }: WidgetCanvasProps) {
   return (
-    <div className="size-full overflow-y-auto p-4">
-      <div className="mx-auto h-32 w-full max-w-(--column-w)">{header}</div>
+    <div className="size-full overflow-y-auto p-4 not-sm:pt-0">
+      <div className="mx-auto h-32 w-full max-w-(--column-w) not-sm:h-24">{header}</div>
       <motion.div
         className="mx-auto flex min-h-0 w-full max-w-(--column-w) flex-col gap-2"
         animate={{ marginBottom: bottomInset }}

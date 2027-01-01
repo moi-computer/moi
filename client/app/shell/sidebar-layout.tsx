@@ -44,28 +44,34 @@ type SidebarLayoutProps = {
 // App shell: a slim icon rail beside the page content. The page owns the panel's
 // header and body.
 export function SidebarLayout({ children, showWorkspaces = true }: SidebarLayoutProps) {
-  const { data: workspaces } = useWorkspaces()
-
   return (
-    <div className="flex h-dvh bg-muted transition-colors duration-100 ease-out motion-reduce:transition-none">
-      <Sidebar workspaces={showWorkspaces ? (workspaces ?? []) : []} />
-      <main className="flex min-w-0 flex-1 flex-col">{children}</main>
+    <div className="flex h-dvh bg-muted transition-colors duration-100 ease-out not-sm:flex-col motion-reduce:transition-none">
+      <Sidebar showWorkspaces={showWorkspaces} />
+      <main className="flex min-w-0 flex-1 flex-col not-sm:min-h-0">{children}</main>
     </div>
   )
 }
 
 type SidebarProps = {
-  workspaces: WorkspaceEntry[]
+  showWorkspaces: boolean
 }
 
-function Sidebar({ workspaces }: SidebarProps) {
+function Sidebar({ showWorkspaces }: SidebarProps) {
+  const { data: workspaces = [] } = useWorkspaces()
   const { environment } = useAppConfig()
   const { demo } = useAccount()
   const reorder = useReorderWorkspaces()
 
   return (
     <TooltipProvider delay={500}>
-      <aside className="flex h-full shrink-0 flex-col items-center gap-4 px-2 py-5 [font-family:var(--default-sans)]">
+      <aside
+        className={cn(
+          'flex h-full shrink-0 flex-col items-center gap-4 px-2 py-5 [font-family:var(--default-sans)]',
+          showWorkspaces
+            ? 'not-sm:hidden'
+            : 'not-sm:h-auto not-sm:flex-row not-sm:justify-between not-sm:p-2'
+        )}
+      >
         <Tooltip>
           <TooltipTrigger
             render={
@@ -77,8 +83,8 @@ function Sidebar({ workspaces }: SidebarProps) {
           <TooltipContent side="right">Home</TooltipContent>
         </Tooltip>
 
-        <nav className="flex max-h-full min-h-0 w-14 flex-1 flex-col items-center justify-center gap-4">
-          {workspaces.length > 0 && (
+        <nav className="flex max-h-full min-h-0 w-14 flex-1 flex-col items-center justify-center gap-4 not-sm:hidden">
+          {showWorkspaces && workspaces.length > 0 && (
             <>
               <div className="no-scrollbar min-h-0 scroll-fade overflow-y-auto [--scroll-fade-reveal:16px]">
                 <ReorderableList
@@ -120,7 +126,7 @@ function Sidebar({ workspaces }: SidebarProps) {
           )}
         </nav>
 
-        <div className="flex shrink-0 flex-col items-center gap-4 empty:hidden">
+        <div className="flex shrink-0 flex-col items-center gap-4 not-sm:flex-row empty:hidden">
           {environment === 'local' && <UpdateButton />}
           {!demo && <AccountMenu />}
         </div>
