@@ -7,6 +7,8 @@ import { createRoot } from 'react-dom/client'
 import { parseHTML } from 'linkedom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useSaveLayout, useWorkspaceLayout, workspaceInfoOptions } from './api'
+import { workspaceKeys } from '@/client/api/workspace-keys'
+import { DEFAULT_WORKSPACE_THEME } from '@/lib/themes'
 import type { WorkspaceLayoutPatch } from '@/lib/types'
 import { createDefaultWorkspaceLayout } from '@/lib/workspace-layout'
 
@@ -27,6 +29,7 @@ test.each([false, true])(
       Object.defineProperty(globalThis, key, { configurable: true, value })
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     let failSave = false
+    let duringSave: (() => void) | undefined
     const reads: string[] = []
     const writes: { url: string; body: Record<string, unknown> }[] = []
     const remote = { user_id: 'alice', workspace_id: 'board' }
@@ -52,6 +55,7 @@ test.each([false, true])(
           if (url === '/api/workspaces')
             return Response.json([{ id: 'visitor', path: '/visitor', addedAt: '', remote }])
           if (init?.method === 'PUT') {
+            duringSave?.()
             if (failSave) return new Response('Save failed', { status: 500 })
             writes.push({ url, body: JSON.parse(String(init.body)) })
             return new Response(null, { status: 204 })
@@ -119,6 +123,20 @@ test.each([false, true])(
         })
       expect(document.body.textContent).toContain('Updated board')
       expect(reads).toContain(visitor.apiBase)
+
+      const key = workspaceKeys.layout('visitor')
+      const first = { ...DEFAULT_WORKSPACE_THEME, font: 'serif' as const }
+      const latest = { ...DEFAULT_WORKSPACE_THEME, font: 'mono' as const }
+      reads.length = 0
+      duringSave = () => client.setQueryData(key, { ...loaded, theme: latest })
+      await act(async () => {
+        client.setQueryData(key, { ...loaded, theme: first })
+        await save({ theme: first })
+      })
+      duringSave = undefined
+      expect(reads).toEqual([])
+      expect(client.getQueryData(key)).toMatchObject({ theme: latest })
+
       failSave = true
       owner.name = 'Changed by owner'
       await act(async () => {
