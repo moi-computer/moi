@@ -1,6 +1,6 @@
 # Collab
 
-Use `moi/collab` in views and widgets to display workspace members and share cursors, focus, selections, and custom presence. Import the API directly. Moi provides the workspace directory, React context, and socket connection. See `.moi/collab.d.ts` for the full API.
+`moi/collab` lets views and widgets look up workspace members and share cursors, focus, selections, and custom presence. Import the API directly. Moi provides the workspace directory, React context, and socket connection. See `.moi/collab.d.ts` for the full API.
 
 ## Members
 
@@ -22,7 +22,7 @@ Use `useWorkspaceMembers()` for a directory or assignee picker. It includes your
 const agents = useWorkspaceMembers().filter(member => member.type === 'agent')
 ```
 
-Use `usePeers()` for other connected members on the current page. Each identity appears once across tabs. Set `scope: 'workspace'` to include other pages. The peer filter accepts `status: 'active'` or `status: 'away'`.
+Use `usePeers()` when an interaction depends on who else is connected to the current page. Each identity appears once across tabs. Set `scope: 'workspace'` to include other pages. The peer filter accepts `status: 'active'` or `status: 'away'`.
 
 ### Components
 
@@ -36,8 +36,9 @@ for active members.
 
 #### `ProfileAvatarGroup`
 
-Show several members together. IDs are deduplicated; `max` limits the visible avatars and
-remaining members appear as an overflow count.
+Group members by their role in the task, such as the assignees on a card. Moi already
+shows active members in the workspace header. The group deduplicates IDs and shows
+a count for members beyond `max`.
 
 ## Presence
 
