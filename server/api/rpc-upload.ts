@@ -188,22 +188,21 @@ export async function invokeRpc(req: Request, module: string, name: string, work
   const dir = join(root, crypto.randomUUID())
   mkdirSync(dir, { mode: 0o300 })
   activeUploads.add(dir)
+  let retained = false
+  async function cleanup() {
+    await chmod(dir, 0o700)
+    await rm(dir, { recursive: true, force: true })
+    activeUploads.delete(dir)
+  }
   try {
     const { args, files } = await multipart(req, dir, signal)
     await shareWithWorker(workspacePath, dir, files)
     signal.throwIfAborted()
-    const aborted = new Promise<never>((_, reject) => {
-      signal.addEventListener('abort', () => reject(new RpcRequestError('RPC upload cancelled')), {
-        once: true
-      })
+    return await callFunction(module, name, args, workspacePath, files, signal, until => {
+      retained = true
+      void until.then(cleanup, cleanup).catch(() => console.warn('Could not remove RPC upload'))
     })
-    return await Promise.race([
-      callFunction(module, name, args, workspacePath, files, signal),
-      aborted
-    ])
   } finally {
-    activeUploads.delete(dir)
-    await chmod(dir, 0o700)
-    await rm(dir, { recursive: true, force: true })
+    if (!retained) await cleanup()
   }
 }

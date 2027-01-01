@@ -3,7 +3,8 @@ import { z } from 'zod'
 import { RemoteOperationError, type RemoteRequestOptions } from './client'
 
 export const maxFileUploadBytes = 100_000_000
-const chunkBytes = 1_000_000
+const fileChunkBytes = 4_000_000
+const imageChunkBytes = 1_000_000
 const hex = z.string().regex(/^[a-f0-9]{64}$/)
 const receipt = z.object({
   ok: z.literal(true),
@@ -69,7 +70,7 @@ async function sourceVersion(path: string) {
   }
 }
 
-async function* chunks(path: string) {
+async function* chunks(path: string, chunkBytes: number) {
   const stream = path === '-' ? Bun.stdin.stream() : Bun.file(path).stream()
   const buffer = new Uint8Array(chunkBytes)
   let used = 0,
@@ -98,13 +99,13 @@ function checkFailure(error: unknown) {
   if (error.status < 500 && error.status !== 408) throw error
 }
 
-async function stage(path: string, request: RequestFile, id: string) {
+async function stage(path: string, request: RequestFile, id: string, chunkBytes: number) {
   const hash = new Bun.CryptoHasher('sha256')
   let bytes = 0
   let pending: Promise<boolean> = Promise.resolve(true)
   let failure: unknown
   try {
-    for await (const data of chunks(path)) {
+    for await (const data of chunks(path, chunkBytes)) {
       hash.update(data)
       if (await pending) {
         const end = bytes + data.length
@@ -133,7 +134,7 @@ export async function uploadImage(path: string, edit: object, request: RequestFi
   if (!version?.size) throw new Error('Image file is empty')
   const id = crypto.randomUUID()
   try {
-    const { bytes, sha256, ready } = await stage(path, request, id)
+    const { bytes, sha256, ready } = await stage(path, request, id, imageChunkBytes)
     if (!ready) throw new Error('Image transfer interrupted')
     if (bytes !== version.size || (await sourceVersion(path))?.id !== version.id) throw changed()
     return await send(request, { op: 'image', id, bytes, sha256, edit })
@@ -149,11 +150,12 @@ export async function uploadFile(path: string, request: RequestFile, condition?:
   const ifMatch = original.exists ? original.revision : null
   if (condition !== undefined && condition !== ifMatch) throw conflict()
   let expected: string | undefined
+  let commitAttempted = false
   for (let attempt = 0; ; attempt++) {
     const id = crypto.randomUUID()
     let committed = false
     try {
-      const { bytes, sha256, ready } = await stage(path, request, id)
+      const { bytes, sha256, ready } = await stage(path, request, id, fileChunkBytes)
       if (
         (version && (bytes !== version.size || (await sourceVersion(path))?.id !== version.id)) ||
         (expected && expected !== sha256)
@@ -161,6 +163,7 @@ export async function uploadFile(path: string, request: RequestFile, condition?:
         throw changed()
       expected = sha256
       if (ready) {
+        commitAttempted = true
         try {
           const reply = receipt.safeParse(
             await send(request, { op: 'commit', id, bytes, sha256, ifMatch })
@@ -176,7 +179,7 @@ export async function uploadFile(path: string, request: RequestFile, condition?:
       const current = await remoteFileStat(request).catch(() => {
         throw unknownOutcome()
       })
-      if (current.exists && current.bytes === bytes && current.sha256 === sha256)
+      if (commitAttempted && current.exists && current.bytes === bytes && current.sha256 === sha256)
         return receipt.parse(current)
       if ((current.exists ? current.revision : null) !== ifMatch) throw conflict()
       if (attempt || !version) throw unknownOutcome()

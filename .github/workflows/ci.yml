@@ -14,6 +14,35 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  managed-linux:
+    name: Managed workers (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+      - run: bun install --frozen-lockfile
+      - name: Test separate service and worker accounts and isolated shells
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y acl bubblewrap unzip
+          getent passwd 65534
+          getent group 65534
+          sudo install -m 755 "$(command -v bun)" /usr/local/bin/bun
+          setfacl -m u:nobody:--x "$HOME"
+          sudo -u nobody test -r "$PWD/server/operations/file-worker.ts"
+          sudo env -i PATH=/usr/local/bin:/usr/bin:/bin HOME=/tmp MOI_TEST_SPLIT=1 NO_COLOR=1 \
+            bun test server/operations/{managed,cancellation}.test.ts 2>&1 | tee "$RUNNER_TEMP/split.log"
+          NO_COLOR=1 MOI_TEST_BWRAP=1 bun test server/operations/sandbox.test.ts 2>&1 | tee "$RUNNER_TEMP/shell.log"
+          grep -Eq '^ *10 pass$' "$RUNNER_TEMP/split.log"
+          grep -Eq '^ *1 pass$' "$RUNNER_TEMP/shell.log"
+          if grep -q '(skip)' "$RUNNER_TEMP"/{split,shell}.log; then exit 1; fi
+
   check:
     name: Checks (Linux)
     runs-on: ubuntu-latest

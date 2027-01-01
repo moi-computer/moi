@@ -76,6 +76,24 @@ function disconnect(before: object, after: object | undefined, onLoss?: () => Pr
   return { ops, commits, request }
 }
 
+test('identical bytes from a competing writer cannot confirm a failed create-only stage', async () => {
+  const ops: string[] = []
+  await expect(
+    uploadFile(
+      path,
+      async ({ body }) => {
+        if (!(body instanceof Uint8Array)) throw new Error('Missing frame')
+        const { header } = decode(body)
+        ops.push(header.op)
+        if (header.op === 'chunk') throw new RemoteOperationError(502)
+        return Response.json(ops.length === 1 ? missing : existing('hello'))
+      },
+      null
+    )
+  ).rejects.toThrow('conflict')
+  expect(ops).toEqual(['stat', 'chunk', 'stat', 'abort'])
+})
+
 test('a lost commit reply is confirmed by full content without sending the file again', async () => {
   const { request, ops } = disconnect(missing, existing('hello'))
   expect(await uploadFile(path, request)).toMatchObject({
@@ -134,7 +152,7 @@ test('rejects oversized files before contacting the owner', async () => {
 })
 
 test('an interrupted prefix never confirms a full upload and retry is bounded', async () => {
-  const prefix = 'a'.repeat(1_000_000)
+  const prefix = 'a'.repeat(4_000_000)
   await Bun.write(path, prefix + 'b')
   const ids = new Set<string>()
   const ops: string[] = []
@@ -177,7 +195,7 @@ test('agent broker signs bounded frames up to the exact file limit', async () =>
       const { header, data } = decode(bytes)
       if (header.op === 'stat') return Response.json(missing)
       if (header.op === 'chunk') {
-        expect(data.length).toBeLessThanOrEqual(4_000_000)
+        expect(data.length).toBe(4_000_000)
         expect(header.offset).toBe(count)
         hash.update(data)
         count += data.length

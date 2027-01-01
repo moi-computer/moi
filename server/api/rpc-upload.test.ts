@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, test } from 'bun:test'
+import { afterAll, beforeAll, expect, spyOn, test } from 'bun:test'
 import { parse, stringify } from 'devalue'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -9,6 +9,7 @@ import { rpc } from '../applets/runtime/rpc'
 import { DEFAULT_REGISTRY_PATH, registerWorkspace, setRegistryPath } from '../workspaces/registry'
 import { DEFAULT_WORKSPACE_STATE_ROOT, setWorkspaceStateRoot } from '../workspace-state'
 import { api } from './index'
+import { invokeRpc } from './rpc-upload'
 
 let root: string
 let workspace: string
@@ -25,6 +26,13 @@ beforeAll(async () => {
     let calls = 0
     let previous
     export async function count() { return calls }
+    export async function delayed(id, file) {
+      previous = file
+      await Bun.write(id + '.started', 'started')
+      while (!(await Bun.file(id + '.release').exists())) await Bun.sleep(10)
+      await Bun.write(id + '.result', await file.text())
+      return true
+    }
     export async function expired() {
       try { await previous.text(); return false } catch { return true }
     }
@@ -103,6 +111,45 @@ test('browser RPC preserves nested, repeated, empty and binary files through HTT
 
 const args = '[[1,2],"id",["MoiFile",3],"0"]'
 const metadata = JSON.stringify([{ name: 'input', type: '', lastModified: 0 }])
+
+for (const cause of ['disconnect', 'timeout']) {
+  test(`a dispatched upload remains readable after ${cause} until the worker replies`, async () => {
+    const form = new FormData()
+    const id = join(workspace, cause)
+    form.append('args', args.replace('"id"', JSON.stringify(id)))
+    form.append('metadata', metadata)
+    form.append('file-0', new File(['attachment'], 'input'))
+    const controller = new AbortController()
+    const request = new Request(endpoint + 'delayed', {
+      method: 'POST',
+      body: form,
+      signal: controller.signal
+    })
+    const timers = spyOn(globalThis, 'setTimeout')
+    const response = invokeRpc(request, 'example', 'delayed', workspace).catch(error => error)
+    try {
+      for (let i = 0; i < 200 && !(await Bun.file(id + '.started').exists()); i++)
+        await Bun.sleep(10)
+      expect(await Bun.file(id + '.started').exists()).toBe(true)
+      if (cause === 'disconnect') controller.abort()
+      else {
+        const timeout = timers.mock.calls.find(([, ms]) => ms === 30_000)
+        expect(timeout).toBeDefined()
+        timeout![0]()
+        expect(await response).toMatchObject({
+          message: 'Function call timed out: example/delayed'
+        })
+      }
+    } finally {
+      timers.mockRestore()
+      await Bun.write(id + '.release', 'release')
+    }
+    if (cause === 'disconnect') expect(parse(await response)).toBe(true)
+    for (let i = 0; i < 200 && !(await invoke('expired')); i++) await Bun.sleep(10)
+    expect(await invoke('expired')).toBe(true)
+    expect(await Bun.file(id + '.result').text()).toBe('attachment')
+  })
+}
 
 test('invalid references, duplicate parts, missing bytes and oversized arguments never invoke the function', async () => {
   const before = await invoke('count')
