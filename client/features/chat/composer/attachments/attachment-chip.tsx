@@ -1,12 +1,12 @@
 import type { ComponentPropsWithRef } from 'react'
 import {
   IconLayoutGridAdd,
-  IconLoader2,
   IconScribble,
   IconTextScan2,
   IconX,
   type TablerIcon
 } from '@tabler/icons-react'
+import { Spinner } from '@/client/components/ui/spinner'
 import { Button } from '@/client/components/ui/button'
 import { cn } from '@/client/lib/cn'
 import type { AttachmentIconId } from '@/lib/types'
@@ -48,7 +48,7 @@ export function AttachmentChip({
     >
       {loading && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-background/70">
-          <IconLoader2 size={16} stroke={1.75} className="animate-spin text-muted-foreground" />
+          <Spinner className="text-muted-foreground" />
         </div>
       )}
       {previewUrl ? (

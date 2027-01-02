@@ -3,7 +3,7 @@ import { WorkspaceInvitations } from './workspace-invitations'
 import { WorkspaceTrash } from './workspace-trash'
 import { workspaceDisplayName } from '@/client/features/workspace/workspace-display-name'
 
-import { IconEggCracked, IconLoader2, IconPlus } from '@tabler/icons-react'
+import { IconEggCracked, IconPlus } from '@tabler/icons-react'
 import { Link } from 'wouter'
 
 import { useWorkspaces } from './api'
@@ -14,6 +14,7 @@ import { HomeLogo } from './home-logo'
 import { useAppConfig } from '@/client/api/app-config'
 import { AgentBlobatar } from '@/client/components/shared/agent-blobatar'
 import { WorkspaceIcon } from '@/client/components/shared/workspace-icon'
+import { Spinner } from '@/client/components/ui/spinner'
 import { Button } from '@/client/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/client/components/ui/tooltip'
 import { hasRunningWorkspaceActivity, useLive } from '@/client/features/chat/chat-store'
@@ -33,7 +34,7 @@ export function HomePage() {
   if (workspacesQuery.isPending) {
     return (
       <div className="flex min-h-full items-center justify-center">
-        <IconLoader2 size={20} stroke={1.5} className="animate-spin text-muted-foreground" />
+        <Spinner size={20} stroke={1.5} className="text-muted-foreground" />
       </div>
     )
   }

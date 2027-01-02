@@ -524,8 +524,6 @@ export function InputGroupDropdown() {
 ## Spinner
 
 ```tsx
-import { IconLoader } from '@tabler/icons-react'
-
 import {
   InputGroup,
   InputGroupAddon,
@@ -559,7 +557,7 @@ export function InputGroupSpinner() {
       <InputGroup>
         <InputGroupInput placeholder="Refreshing data..." />
         <InputGroupAddon>
-          <IconLoader stroke={1.75} className="animate-spin" />
+          <Spinner />
         </InputGroupAddon>
         <InputGroupAddon align="inline-end">
           <InputGroupText className="text-muted-foreground">Please wait...</InputGroupText>

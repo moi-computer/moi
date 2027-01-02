@@ -5,10 +5,11 @@
 // can build on them without a cycle.
 import type { ReactNode } from 'react'
 
-import { IconChevronRight, IconLoader2, type TablerIcon } from '@tabler/icons-react'
+import { IconChevronRight, type TablerIcon } from '@tabler/icons-react'
 import { motion } from 'motion/react'
 
 import { IconMcp } from '@/client/features/connectors/icon-mcp'
+import { Spinner } from '@/client/components/ui/spinner'
 import { cn } from '@/client/lib/cn'
 
 // Where a row sits in the group — drives which rail segments to draw so the rule
@@ -73,7 +74,7 @@ export function TimelineRow({
         ) : loading ? (
           // A spinner node stands in for the dot.
           <span className="absolute top-[15px] left-1/2 z-10 flex -translate-x-1/2 -translate-y-1/2 p-0.5">
-            <IconLoader2 size={12} stroke={1.75} className="animate-spin text-muted-foreground" />
+            <Spinner size={12} className="text-muted-foreground" />
           </span>
         ) : (
           <span

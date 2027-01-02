@@ -1,6 +1,5 @@
-import { IconLoader2 } from '@tabler/icons-react'
-
 import { WorkspaceIcon } from '@/client/components/shared/workspace-icon'
+import { Spinner } from '@/client/components/ui/spinner'
 import { Button } from '@/client/components/ui/button'
 import { WorkspaceListRow, WorkspaceListSection } from './workspace-list-section'
 import { toast } from '@/client/components/ui/toast'
@@ -54,9 +53,7 @@ function TrashRow({ workspace }: TrashRowProps) {
           })
         }
       >
-        {restore.isPending && (
-          <IconLoader2 data-icon="inline-start" stroke={1.75} className="animate-spin" />
-        )}
+        {restore.isPending && <Spinner data-icon="inline-start" />}
         Restore
       </Button>
     </WorkspaceListRow>

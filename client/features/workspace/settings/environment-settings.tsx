@@ -1,7 +1,8 @@
 import { useState } from 'react'
 
-import { IconLoader2, IconPlus, IconTrash } from '@tabler/icons-react'
+import { IconPlus, IconTrash } from '@tabler/icons-react'
 
+import { Spinner } from '@/client/components/ui/spinner'
 import { Button } from '@/client/components/ui/button'
 import { Input } from '@/client/components/ui/input'
 import { Switch } from '@/client/components/ui/switch'
@@ -54,7 +55,7 @@ export function EnvironmentSettings() {
       <SettingsSection label="Variables">
         {env.isLoading ? (
           <div className="flex items-center justify-center px-3.5 py-6 text-muted-foreground">
-            <IconLoader2 className="size-4 animate-spin" stroke={1.75} />
+            <Spinner />
           </div>
         ) : variables.length === 0 ? (
           <p className="px-3.5 py-4 text-sm text-muted-foreground">No variables yet</p>
@@ -117,11 +118,7 @@ export function EnvironmentSettings() {
             className="h-7 flex-1 text-xs"
           />
           <Button variant="outline" size="sm" onClick={addVariable} disabled={!canAdd}>
-            {update.isPending ? (
-              <IconLoader2 stroke={1.75} className="animate-spin" />
-            ) : (
-              <IconPlus stroke={1.75} />
-            )}
+            {update.isPending ? <Spinner /> : <IconPlus stroke={1.75} />}
             Add
           </Button>
         </div>

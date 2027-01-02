@@ -556,8 +556,6 @@
     {
       "name": "spinner",
       "type": "registry:ui",
-      "dependencies": ["@tabler/icons-react"],
-      "registryDependencies": ["moi-computer/moi/utils"],
       "files": [
         {
           "path": "ui-components/spinner.tsx",

@@ -1,5 +1,6 @@
-import { IconFolderExclamation, IconLoader2, IconX } from '@tabler/icons-react'
+import { IconFolderExclamation, IconX } from '@tabler/icons-react'
 
+import { Spinner } from '@/client/components/ui/spinner'
 import { Button } from '@/client/components/ui/button'
 import { cn } from '@/client/lib/cn'
 
@@ -26,7 +27,7 @@ export function SkillUpdateBanner({
         role="status"
         className="flex items-center gap-1.5 text-muted-foreground"
       >
-        <IconLoader2 size={20} stroke={1.5} className="shrink-0 animate-spin" />
+        <Spinner size={20} stroke={1.5} className="shrink-0" />
         <span className="wrap-break-word">Updating Moi skills…</span>
       </ComposerBannerShell>
     )
@@ -72,7 +73,7 @@ export function SkillUpdateBanner({
           disabled={pending}
           className="@xl:order-2"
         >
-          {pendingAction === 'auto' && <IconLoader2 stroke={1.75} className="animate-spin" />}
+          {pendingAction === 'auto' && <Spinner />}
           {pendingAction === 'auto' ? 'Updating…' : 'Auto-update'}
         </Button>
 
@@ -84,7 +85,7 @@ export function SkillUpdateBanner({
           disabled={pending}
           className="@xl:order-3"
         >
-          {pendingAction === 'once' && <IconLoader2 stroke={1.75} className="animate-spin" />}
+          {pendingAction === 'once' && <Spinner />}
           {pendingAction === 'once' ? 'Updating…' : 'Update once'}
         </Button>
       </div>

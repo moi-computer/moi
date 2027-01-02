@@ -63,11 +63,15 @@ test('shared Slider uses array values for thumb count and otherwise renders one 
 })
 
 test('shared Spinner keeps its accessible label and accepts icon props', () => {
-  const html = renderToStaticMarkup(<HostSpinner.Spinner aria-label="Saving" stroke={1.5} />)
+  const html = renderToStaticMarkup(
+    <HostSpinner.Spinner aria-label="Saving" size={20} stroke={1.5} />
+  )
 
   expect(html).toContain('role="status"')
   expect(html).toContain('aria-label="Saving"')
+  expect(html).toMatch(/<svg [^>]*width="20" height="20"/)
   expect(html).toContain('stroke-width="1.5"')
+  expect(html).toContain('stroke="currentColor"')
 })
 
 test('shared Popover forwards keepMounted to the portal', () => {

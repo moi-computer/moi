@@ -1,4 +1,4 @@
-import { IconChevronDown, IconLoader2 } from '@tabler/icons-react'
+import { IconChevronDown } from '@tabler/icons-react'
 
 import { useAppConfig } from '@/client/api/app-config'
 import {
@@ -12,6 +12,7 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger
 } from '@/client/components/ui/alert-dialog'
+import { Spinner } from '@/client/components/ui/spinner'
 import { Button } from '@/client/components/ui/button'
 import { Input } from '@/client/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/client/components/ui/popover'
@@ -192,9 +193,7 @@ function WorkspaceActionRow() {
                   disabled={deleteWorkspace.isPending}
                   onClick={() => deleteWorkspace.mutate(workspaceId)}
                 >
-                  {deleteWorkspace.isPending && (
-                    <IconLoader2 data-icon="inline-start" stroke={1.75} className="animate-spin" />
-                  )}
+                  {deleteWorkspace.isPending && <Spinner data-icon="inline-start" />}
                   Delete workspace
                 </AlertDialogAction>
               </AlertDialogFooter>

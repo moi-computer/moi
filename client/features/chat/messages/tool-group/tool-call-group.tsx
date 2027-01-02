@@ -12,8 +12,9 @@
 // ./format and ./detect.
 import { type ReactNode, useState } from 'react'
 
-import { IconLoader2, IconPackage } from '@tabler/icons-react'
+import { IconPackage } from '@tabler/icons-react'
 
+import { Spinner } from '@/client/components/ui/spinner'
 import { cn } from '@/client/lib/cn'
 import { PlainMarkdownText } from '@/client/features/chat/messages/markdown-content'
 import { formatMcpServerName, getMcpIcon } from '@/client/features/connectors/mcp-icons'
@@ -123,13 +124,7 @@ function ToolRow({ isFirst, isLast, call, leading, marker, name, brief, preview 
           )}
           {/* Dotted rows spin at the node instead; only icon (MCP) rows, whose
               node can't spin, keep a header spinner. */}
-          {isRunning && marker && (
-            <IconLoader2
-              size={12}
-              stroke={1.75}
-              className="shrink-0 animate-spin text-muted-foreground"
-            />
-          )}
+          {isRunning && marker && <Spinner size={12} className="shrink-0 text-muted-foreground" />}
           {hasBody && <RowChevron open={open} />}
         </button>
         {hasBody && (
