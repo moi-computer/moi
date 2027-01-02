@@ -29,7 +29,6 @@ test.each([false, true])(
       Object.defineProperty(globalThis, key, { configurable: true, value })
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     let failSave = false
-    let duringSave: (() => void) | undefined
     const reads: string[] = []
     const writes: { url: string; body: Record<string, unknown> }[] = []
     const remote = { user_id: 'alice', workspace_id: 'board' }
@@ -55,7 +54,6 @@ test.each([false, true])(
           if (url === '/api/workspaces')
             return Response.json([{ id: 'visitor', path: '/visitor', addedAt: '', remote }])
           if (init?.method === 'PUT') {
-            duringSave?.()
             if (failSave) return new Response('Save failed', { status: 500 })
             writes.push({ url, body: JSON.parse(String(init.body)) })
             return new Response(null, { status: 204 })
@@ -128,12 +126,22 @@ test.each([false, true])(
       const first = { ...DEFAULT_WORKSPACE_THEME, font: 'serif' as const }
       const latest = { ...DEFAULT_WORKSPACE_THEME, font: 'mono' as const }
       reads.length = 0
-      duringSave = () => client.setQueryData(key, { ...loaded, theme: latest })
+      const put = Promise.withResolvers<Response>()
+      fetchSpy.mockReturnValueOnce(put.promise)
+      let saving: Promise<void>
       await act(async () => {
         client.setQueryData(key, { ...loaded, theme: first })
-        await save({ theme: first })
+        saving = save({ theme: first })
       })
-      duringSave = undefined
+      expect(fetchSpy).toHaveBeenLastCalledWith(
+        visitor.apiBase,
+        expect.objectContaining({ method: 'PUT' })
+      )
+      await act(async () => {
+        client.setQueryData(key, { ...loaded, theme: latest })
+        put.resolve(new Response(null, { status: 204 }))
+        await saving
+      })
       expect(reads).toEqual([])
       expect(client.getQueryData(key)).toMatchObject({ theme: latest })
 
