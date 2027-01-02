@@ -29,7 +29,12 @@ const CALL_TIMEOUT_MS = 30_000
 const WORKER_IDLE_TTL_MS = 10 * 60_000
 const MAX_WORKERS = 8
 
+export type RpcFile = { path: string; name: string; type: string; lastModified: number }
+export class InvalidRpcArguments extends Error {}
+
 type Pending = {
+  retainFiles?: (until: Promise<unknown>) => void
+  finish?: () => void
   resolve: (data: string) => void
   reject: (err: Error) => void
   timer: ReturnType<typeof setTimeout>
@@ -58,10 +63,12 @@ type Slot = {
 }
 
 function rejectPending(slot: Slot, reason: string, keepStoreRequests = false) {
-  for (const [id, { reject, timer, store }] of slot.pending) {
+  for (const [id, { reject, timer, store, retainFiles, finish }] of slot.pending) {
     if (store && keepStoreRequests) continue
     slot.pending.delete(id)
     clearTimeout(timer)
+    if (finish) void slot.worker.exited.then(finish, finish)
+    else retainFiles?.(slot.worker.exited)
     reject(new Error(reason))
   }
 }
@@ -215,9 +222,12 @@ function spawnSlot(workspacePath: string, workspaceEnv: Record<string, string>):
         if (!p) return
         slot.pending.delete(msg.id)
         clearTimeout(p.timer)
+        p.finish?.()
 
         if (msg.type === 'result') {
           p.resolve(msg.data!)
+        } else if (msg.type === 'invalid-arguments') {
+          p.reject(new InvalidRpcArguments('Invalid arguments or file references'))
         } else if (msg.type === 'error') {
           slot.errors++
           p.reject(new Error(msg.message ?? 'Unknown error'))
@@ -262,7 +272,8 @@ function callInSlot(
   name: string,
   args: string,
   // The IPC frame to send; a plain function call unless the caller says otherwise.
-  message: Record<string, unknown> = { type: 'call', module, name, args }
+  message: Record<string, unknown> = { type: 'call', module, name, args },
+  retainFiles?: Pending['retainFiles']
 ): Promise<string> {
   if (slot.killed) return Promise.reject(new Error('Functions worker exited'))
   slot.calls++
@@ -271,12 +282,23 @@ function callInSlot(
   const id = crypto.randomUUID()
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
-      slot.pending.delete(id)
+      if (retainFiles) {
+        const done = Promise.withResolvers<void>()
+        pending.finish = done.resolve
+        retainFiles(done.promise)
+      } else slot.pending.delete(id)
       slot.timeouts++
       reject(new Error(`Function call timed out: ${module}/${name}`))
     }, CALL_TIMEOUT_MS)
 
-    slot.pending.set(id, { resolve, reject, timer, store: message.type === 'store' })
+    const pending: Pending = {
+      resolve,
+      reject,
+      timer,
+      store: message.type === 'store',
+      retainFiles
+    }
+    slot.pending.set(id, pending)
 
     try {
       slot.worker.send({ id, ...message })
@@ -292,7 +314,10 @@ export async function callFunction(
   module: string,
   name: string,
   args: string,
-  workspacePath: string
+  workspacePath: string,
+  files?: RpcFile[],
+  signal?: AbortSignal,
+  retainFiles?: Pending['retainFiles']
 ): Promise<string> {
   // Resolve the workspace env before (maybe) spawning, so a fresh worker picks
   // up current .env + custom overrides. Env is fixed at spawn — an already-warm
@@ -301,7 +326,15 @@ export async function callFunction(
   const workspaceEnv = await resolveWorkspaceEnv(workspacePath)
   const slot = getOrSpawn(workspacePath, workspaceEnv)
   await slot.readyPromise
-  return callInSlot(slot, module, name, args)
+  signal?.throwIfAborted()
+  return callInSlot(
+    slot,
+    module,
+    name,
+    args,
+    { type: 'call', module, name, args, files },
+    retainFiles
+  )
 }
 
 // Tail of each workspace's line of store requests waiting to be handed to the worker.

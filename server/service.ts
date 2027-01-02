@@ -343,6 +343,7 @@ function username(): string {
 // ---- running-server introspection -------------------------------------------
 
 export type ServerInfo = {
+  checkTarget?: 'server' | 'standalone' | { linkedRoot: string }
   version: string
   pid: number
   port: number
@@ -360,7 +361,7 @@ export function webAddress(info: ServerInfo | null): string {
 // Ask the running server who it is over the control port. Resolves null when
 // no server is up — or when an older server (without `server:info`) is; pair
 // with a plain connect check to tell those apart.
-export function queryServerInfo(timeoutMs = 1500): Promise<ServerInfo | null> {
+export function queryServerInfo(timeoutMs = 1500, checkPath?: string): Promise<ServerInfo | null> {
   return new Promise(resolvePromise => {
     let settled = false
     const settle = (value: ServerInfo | null) => {
@@ -381,13 +382,20 @@ export function queryServerInfo(timeoutMs = 1500): Promise<ServerInfo | null> {
       } catch {}
       settle(null)
     }, timeoutMs)
-    ws.onopen = () => ws.send(JSON.stringify({ type: 'server:info' }))
+    ws.onopen = () => ws.send(JSON.stringify({ type: 'server:info', checkPath }))
     ws.onmessage = event => {
       clearTimeout(timer)
       try {
         const data = JSON.parse(String(event.data)) as Partial<ServerInfo>
         if (typeof data.version === 'string') {
+          const target = data.checkTarget
           settle({
+            checkTarget:
+              target === 'server' ||
+              target === 'standalone' ||
+              (typeof target === 'object' && typeof target?.linkedRoot === 'string')
+                ? target
+                : undefined,
             version: data.version,
             pid: typeof data.pid === 'number' ? data.pid : 0,
             port: typeof data.port === 'number' ? data.port : 0,

@@ -3,6 +3,7 @@ import open from 'open'
 import { remoteOperations } from '../remote-operations'
 import { clearLine, cursorTo } from 'node:readline'
 import { currentRemoteWorkspace } from '../../remote/workspace'
+import { maxFileUploadBytes } from '../../remote/upload'
 import { parseRemoteWorkspaceAddress } from '@/lib/workspace-config'
 import pc from '../pc'
 import { columns, keyValue } from '../ui'
@@ -275,6 +276,7 @@ export const remote = defineCommand({
     await reportErrors(async () => {
       const status = {
         ...(await remoteStatus()),
+        maxFileUploadBytes,
         currentWorkspace: await currentRemoteWorkspace()
       }
       if (args.json) {
@@ -301,10 +303,15 @@ export const remote = defineCommand({
           '\n' +
             keyValue([
               [pc.cyan('moi remote read <remote-path>'), 'Read a file'],
+              [pc.cyan('moi remote stat <remote-path>'), 'Check size, SHA-256 and revision'],
               [pc.cyan('moi remote write <remote-path> "content"'), 'Write a file'],
               [pc.cyan('moi remote patch <remote-path>'), 'Apply a diff from stdin'],
               [pc.cyan('moi remote exec "command"'), 'Run a command remotely'],
-              [pc.cyan('moi remote file-upload <local-path> <remote-path>'), 'Upload a local file'],
+              [pc.cyan('moi remote access <file> --as-worker'), 'Check worker read access'],
+              [
+                pc.cyan('moi remote file-upload <local-path> <remote-path>'),
+                'Upload up to 100 MB (100,000,000 bytes)'
+              ],
               [
                 pc.cyan('moi remote file-download <remote-path> <local-path>'),
                 'Download a remote file'

@@ -5,6 +5,7 @@ import { createDraft, enablePatches, finishDraft, type Patch } from 'immer'
 import { join, resolve, sep } from 'path'
 
 import { parseStoreName, type StoreCallReply, type StoreSnapshot } from '../../lib/store'
+import type { RpcFile } from './functions'
 
 enablePatches()
 
@@ -192,7 +193,14 @@ type StoreMessage = {
   input?: unknown
   callId?: string
 }
-type CallMessage = { id: string; type: 'call'; module: string; name: string; args: string }
+type CallMessage = {
+  id: string
+  type: 'call'
+  module: string
+  name: string
+  args: string
+  files?: RpcFile[]
+}
 type ShutdownMessage = { type: 'shutdown' }
 type IncomingMessage = CallMessage | ShutdownMessage | StoreMessage
 
@@ -245,6 +253,32 @@ process.on('message', async (raw: IncomingMessage) => {
       return
     }
 
+    let parsedArgs: unknown[]
+    try {
+      const files = raw.files ?? []
+      const used = new Set<string>()
+      parsedArgs = parse(args, {
+        MoiFile(index: unknown) {
+          if (typeof index !== 'string' || !/^(0|[1-9]\d*)$/.test(index) || used.has(index))
+            throw new Error('Invalid file reference')
+          const entry = files[Number(index)]
+          if (!entry) throw new Error('Missing file')
+          used.add(index)
+          const file = new File([Bun.file(entry.path)], entry.name, { type: entry.type })
+          Object.defineProperties(file, {
+            type: { value: entry.type },
+            lastModified: { value: entry.lastModified }
+          })
+          return file
+        }
+      })
+      if (!Array.isArray(parsedArgs) || used.size !== files.length)
+        throw new Error('Invalid arguments')
+    } catch {
+      send({ id, type: 'invalid-arguments' })
+      return
+    }
+
     try {
       const mod = await loadModule(moduleName)
       const fn = mod[name]
@@ -253,7 +287,6 @@ process.on('message', async (raw: IncomingMessage) => {
         throw new Error(`"${name}" in ${moduleName}.server.ts is not a function`)
       }
 
-      const parsedArgs = parse(args) as unknown[]
       const result = await fn(...parsedArgs)
 
       send({ id, type: 'result', data: stringify(result) })

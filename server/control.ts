@@ -9,6 +9,8 @@ import { isWorkspaceTabId } from '@/lib/workspace-tabs'
 import { navigationRelay } from './navigation-relay'
 
 import { getAppConfig } from './app-config'
+import { agentCommand } from './agent-launcher'
+import { serverEntry } from './package-paths'
 import { clearAppletLog, getAppletLog, getAppletLogCount } from './applets/log'
 import { serializeWorkspaceBundle } from './applets/bundle-queue'
 import { CONTROL_HOST, CONTROL_PORT, PORT } from './constants'
@@ -38,6 +40,7 @@ import {
   type WorkspaceConfigPatch
 } from './workspaces/config'
 import { VERSION } from './version'
+import type { ServerInfo } from './service'
 import { createRemoteBroker } from './remote/broker'
 import {
   getWorkspaceEnvView,
@@ -116,15 +119,56 @@ export const control = Bun.serve({
         // reports the code actually running even after the install tree on
         // disk was replaced by an update.
         if (data.type === 'server:info') {
+          const config = getAppConfig()
+          let checkTarget: ServerInfo['checkTarget']
+          if (typeof data.checkPath === 'string') {
+            const match = findWorkspaceForPath(await listWorkspaces(), resolve(data.checkPath))
+            if (match?.remote) checkTarget = { linkedRoot: match.path }
+            else checkTarget = match || config.agentLauncher ? 'server' : 'standalone'
+          }
           ws.send(
             JSON.stringify({
               version: VERSION,
               pid: process.pid,
               port: PORT,
-              unixSocket: getAppConfig().unixSocket ?? undefined,
+              unixSocket: config.unixSocket ?? undefined,
+              checkTarget,
               service: !!process.env.MOI_SERVICE
             })
           )
+          return
+        }
+
+        if (data.type === 'check') {
+          const match = await resolveWorkspace(ws, data.path)
+          if (!match) return
+          if (match.remote) {
+            ws.send(JSON.stringify({ error: 'Check a linked workspace on its owner’s machine' }))
+            return
+          }
+          if (
+            data.only !== undefined &&
+            (typeof data.only !== 'string' || !parseAppletSelector(data.only))
+          ) {
+            ws.send(JSON.stringify({ error: `Invalid applet selector "${data.only}"` }))
+            return
+          }
+          const worker = Bun.spawn(
+            agentCommand([
+              process.execPath,
+              serverEntry('applets/check-worker.ts'),
+              match.path,
+              getAppConfig().environment,
+              data.only ?? ''
+            ]),
+            { stdin: 'ignore', stdout: 'pipe', stderr: 'inherit' }
+          )
+          const [code, output] = await Promise.all([
+            worker.exited,
+            new Response(worker.stdout).text()
+          ])
+          if (code !== 0) throw new Error(`Applet check worker exited with code ${code}`)
+          ws.send(output)
           return
         }
 

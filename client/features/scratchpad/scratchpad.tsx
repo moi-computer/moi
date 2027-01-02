@@ -26,6 +26,7 @@ import { persistScratchSession } from '@/client/features/scratchpad/scratch-sess
 import { BROWSER_TAB_ID } from '@/client/lib/browser-tab-id'
 import { useWorkspaceEvent } from '@/client/runtime/use-client-events'
 import type { ScratchOp, ScratchOpResult } from '@/lib/types'
+import { MAX_ASSET_BYTES } from '@/lib/scratchpad'
 import {
   type ScratchpadFetch,
   ScratchpadSkewNotice,
@@ -33,6 +34,7 @@ import {
   useScratchpadSnapshot
 } from './use-scratchpad-snapshot'
 import { ScratchStyleBar, ScratchToolbar } from './scratchpad-controls'
+import { MAX_IMAGE_DIMENSION, ScratchFileDrops } from './scratch-file-drops'
 
 const AUTOSAVE_MS = 500
 
@@ -167,15 +169,6 @@ const SCRATCH_OVERRIDES: TLUiOverrides = {
 
 // One page only — disables the page selector and all multi-page UI.
 const SCRATCH_OPTIONS = { maxPages: 1 }
-
-// Browser drag/drop/paste limits (tldraw defaults: reject >10MB, no rescale). We
-// accept larger drops and rescale big images to fit so a phone-sized photo lands
-// as a lightweight asset instead of bloating the snapshot's sidecar files. The
-// size check runs BEFORE the rescale, so a 32MB drop is admitted and then shrunk.
-// (The agent's `moi scratch add image` path has its own presets — see the
-// executor's IMAGE_PRESETS; this only governs what the browser accepts.)
-const MAX_DROP_BYTES = 32 * 1024 * 1024
-const MAX_IMAGE_DIMENSION = 2048
 
 // The Scratchpad surface: a real tldraw editor, hydrated from and autosaved to
 // `.moi/.scratchpad.json` via REST. One canvas shared by the user and the agent —
@@ -342,16 +335,16 @@ function WorkspaceScratchpad({ workspaceId }: { workspaceId: string }) {
           components={SCRATCH_COMPONENTS}
           overrides={SCRATCH_OVERRIDES}
           options={SCRATCH_OPTIONS}
-          // Accept drops up to 32MB and rescale big images to fit (tldraw checks
-          // the size before rescaling, so a large photo is admitted then shrunk).
-          maxAssetSize={MAX_DROP_BYTES}
+          maxAssetSize={MAX_ASSET_BYTES}
           maxImageDimension={MAX_IMAGE_DIMENSION}
           // Hand focus control entirely to us: tldraw's own `autoFocus` only seeds
           // the `isFocused` flag (hotkeys would fire window-wide, even from the
           // chat) without ever DOM-focusing the canvas. Instead onMount focuses
           // the editor on open and a pointerdown handler toggles it thereafter.
           autoFocus={false}
-        />
+        >
+          <ScratchFileDrops />
+        </Tldraw>
       </div>
       {editor && <ScratchToolbar editor={editor} />}
       {editor && <ScratchStyleBar editor={editor} />}

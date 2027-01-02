@@ -1,0 +1,1 @@
+export const MAX_ASSET_BYTES = 100_000_000

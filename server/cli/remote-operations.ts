@@ -3,6 +3,7 @@ import { mkdir, rename, rm } from 'node:fs/promises'
 import { basename, dirname, resolve } from 'node:path'
 import { z } from 'zod'
 import { remoteRequest } from '../remote/client'
+import { remoteFileStat, uploadFile } from '../remote/upload'
 import { cloudRoutes } from '../remote/routes'
 import { currentRemoteWorkspace } from '../remote/workspace'
 import { resolveWorkspaceRoot } from '../skills/version'
@@ -59,6 +60,12 @@ async function target() {
   }
   type Options = Parameters<typeof remoteRequest>[1]
   return {
+    access: (file: string) =>
+      remoteRequest(cloudRoutes.commands.path(current), {
+        method: 'POST',
+        body: JSON.stringify({ command: 'access', args: [file] }),
+        contentType: 'application/json'
+      }),
     file: (file: string, options?: Options) =>
       remoteRequest(cloudRoutes.files.path(current, file), options),
     exec: (options?: Options) => remoteRequest(cloudRoutes.exec.path(current), options)
@@ -70,6 +77,29 @@ async function stdin() {
 }
 
 export function remoteOperations(report: (action: () => Promise<void>) => Promise<void>) {
+  const access = defineCommand({
+    meta: { name: 'access', description: 'Check whether the app worker can read a remote file' },
+    args: {
+      file: { type: 'positional', required: true },
+      'as-worker': { type: 'boolean', description: 'Check as the app worker (default)' },
+      json
+    },
+    run: ({ args }) =>
+      report(async () => {
+        const response = await (await target()).access(args.file)
+        const result = z
+          .object({ readable: z.boolean(), error: z.string().optional() })
+          .parse(await response.json())
+        console.log(
+          args.json
+            ? JSON.stringify(result)
+            : result.readable
+              ? 'Readable'
+              : `Not readable: ${result.error}`
+        )
+        if (!result.readable) process.exitCode = 1
+      })
+  })
   const read = defineCommand({
     meta: { name: 'read', description: 'Read a remote workspace file to stdout' },
     args: { file: { type: 'positional', required: true } },
@@ -124,27 +154,45 @@ export function remoteOperations(report: (action: () => Promise<void>) => Promis
         console.log(args.json ? JSON.stringify(await response.json()) : `Patched ${args.file}`)
       })
   })
+  const stat = defineCommand({
+    meta: { name: 'stat', description: 'Check remote file size, SHA-256 and revision' },
+    args: { file: { type: 'positional', required: true }, json },
+    run: ({ args }) =>
+      report(async () => {
+        const remote = await target()
+        const result = await remoteFileStat(options => remote.file(args.file, options))
+        console.log(
+          args.json
+            ? JSON.stringify(result)
+            : result.exists
+              ? `${result.bytes} bytes\nSHA-256: ${result.sha256}\nRevision: ${result.revision}`
+              : 'File not found'
+        )
+      })
+  })
   const upload = defineCommand({
-    meta: { name: 'file-upload', description: 'Upload a local file to a remote workspace path' },
+    meta: {
+      name: 'file-upload',
+      description: 'Upload a file or - for stdin, up to 100 MB (100,000,000 bytes)'
+    },
     args: {
       source: { type: 'positional', required: true },
       destination: { type: 'positional', required: true },
+      'if-match': { type: 'string', description: 'Replace only this remote revision' },
+      'create-only': { type: 'boolean', description: 'Fail if the remote file exists' },
       json
     },
     run: ({ args }) =>
       report(async () => {
-        const file = Bun.file(resolve(args.source))
-        if (!(await file.exists())) throw new Error('Local source file not found')
-        const response = await (
-          await target()
-        ).file(args.destination, {
-          method: 'PUT',
-          body: file,
-          contentType: 'application/octet-stream'
-        })
-        console.log(
-          args.json ? JSON.stringify(await response.json()) : `Uploaded ${args.destination}`
+        if (args['create-only'] && args['if-match'] !== undefined)
+          throw new Error('Choose either --create-only or --if-match')
+        const remote = await target()
+        const result = await uploadFile(
+          args.source,
+          options => remote.file(args.destination, options),
+          args['create-only'] ? null : args['if-match']
         )
+        console.log(args.json ? JSON.stringify(result) : `Uploaded ${args.destination}`)
       })
   })
   const download = defineCommand({
@@ -243,5 +291,14 @@ export function remoteOperations(report: (action: () => Promise<void>) => Promis
         }
       })
   })
-  return { read, write, patch, exec, 'file-upload': upload, 'file-download': download }
+  return {
+    access,
+    read,
+    write,
+    patch,
+    stat,
+    exec,
+    'file-upload': upload,
+    'file-download': download
+  }
 }

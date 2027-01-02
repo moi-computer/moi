@@ -10,8 +10,8 @@ description: The Moi workspace — the web UI the user chats from, extended with
 "Workspace" or "Moi Workspace" — the web UI that the user works in, talks/collaborates with you,
 sees and interacts with "Applets".
 
-"Workspace dir" — the primary working folder _you_ (as an agent) work in. Workspace files are stored here;
-it also contains `.moi/`, which holds configuration, applets, applet, dependencies and other workspace extensions.
+"Workspace dir" — the project root. It contains the user's files and `.moi/`, which holds
+applets, dependencies, configuration and other Moi-specific state.
 
 "Remote workspace" - Moi Workspace running on a different machine that someone else shared with the user and you.
 
@@ -79,24 +79,22 @@ run `moi remote` to check.
 
 ### Boundaries
 
-- Never read or modify files outside the `.moi` directory, unless the user explicitly asks. If you
-  do need it -> ask for permission.
+- Read, create and edit project files throughout the workspace as needed for the user's request.
+  Follow the project's existing layout and leave unrelated files alone. Ask before accessing
+  anything outside the workspace unless the user already authorized it.
 - Do **not** start, stop, or inspect the Workspace web server — it is managed externally.
 - Do not run Git commands while building or verifying applets unless the user asks for Git work.
 
 ### Files and folders
 
-For local workspaces, the source of truth is the `.moi` folder inside the workspace dir. Contains source code of all
-Applets, bundled code, settings, etc. Can be committed to version control. Folder is partially
-initialised when Workspace starts, you have full ownership of it.
-
-You _do have_ access to the files in the workspace dir — you can reference and load them from the
-"Applets" and elsewhere.
+Keep files the user would use without Moi alongside their other project files. In a new
+workspace, put media for direct display under `assets/` and applet code under `.moi/`.
 
 Folder structure:
 
 ```
 my-agent-folder/
+  assets/people/avatar.webp   <- media the workspace can display
   .moi/
     widgets/                  <- source code of Widget React components
       total-users.tsx
@@ -121,7 +119,7 @@ without notice. Do not read, edit, or delete them, and never point
 tooling at them; go through the `moi` CLI instead. Version control needs no special handling: the
 scaffolded `.moi/.gitignore` already excludes the machine-local entries (e.g. `.build/`), while
 `.workspace.json` and `.scratchpad.json` are workspace state that ships
-with the repo — commit them as-is, just never hand-edit them. Your surface is the non-dot files:
+with the repo — commit them as-is, just never hand-edit them. Inside `.moi/`, work with non-dot files:
 `widgets/`, `views/`, `package.json`, and code you place under `.moi/` yourself.
 
 ### Using the Moi CLI
@@ -155,9 +153,24 @@ moi remote exec 'ls .moi/views'              # List files on the host
 moi remote read .moi/views/dashboard.tsx     # Read a host file
 moi remote write .moi/notes.txt "Hello"      # Create or overwrite a host file
 moi remote patch .moi/views/dashboard.tsx --patch-file ./change.diff  # Apply a local diff
-moi remote file-upload ./chart.png .moi/chart.png    # local → host
-moi remote file-download .moi/chart.png ./chart.png  # host → local
+moi remote file-upload ./chart.png assets/chart.png    # local → host
+moi remote stat assets/chart.png --json                # exists, bytes, sha256, revision
+moi remote file-download assets/chart.png ./chart.png  # host → local
+moi remote access assets/chart.png --as-worker --json  # Check after extraction
 ```
+
+`file-upload` accepts up to **100 MB (100,000,000 bytes)** for people and agents
+(`maxFileUploadBytes` in `moi remote --json`). Split or compress larger files. Use `--create-only`
+for new files or `--if-match "$revision"` to replace a known version. `--json` returns the installed
+`bytes`, `sha256` and `revision`. The CLI checks lost replies before retrying. If the outcome is
+unknown, compare the full local digest and size with `moi remote stat <destination> --json`.
+On conflict, reconcile changes instead of overwriting.
+
+On managed hosts, uploads, remote shells and server functions run as the same worker user.
+Each `remote exec` starts offline in `/workspace`. Its `/tmp` is shared by callers in this
+workspace until an hour of inactivity, removal or restart. Keep durable results in the workspace.
+Run `moi check` from the linked folder, not inside that shell. If `access` returns `EACCES`
+instead of `ENOENT`, report the denied file rather than broadening directory permissions.
 
 These regular commands work and get forwared to remote: `check`, `bundle`, `call-server-fn`, `debug`,
 `theme`, `ui-components`, `config`, `tabs`, `scratch`. Scratchpad reads and writes on owner's behalf,
@@ -274,12 +287,12 @@ enforced).
 // forecast.server.ts
 export async function getForecast(city: string) {
   const key = process.env.WEATHER_API_KEY // always current — env changes respawn the worker
-  if (!key) return { error: 'Add WEATHER_API_KEY to your env' }
+  if (!key) return { status: 'needs-key' } as const
   const res = await fetch(`https://api.example.com/forecast?city=${encodeURIComponent(city)}`, {
     headers: { Authorization: `Bearer ${key}` }
   })
-  if (!res.ok) return { error: `Weather API error ${res.status}` }
-  return { data: await res.json() }
+  if (!res.ok) throw new Error(`Weather service failed (HTTP ${res.status})`)
+  return { status: 'ready', data: await res.json() } as const
 }
 ```
 
@@ -458,6 +471,30 @@ The component fetches on mount; after you change underlying data a server fn rea
 It's plain Bun — every Bun API is available with no setup: `bun:sqlite`, `Bun.redis`, `Bun.s3`,
 `Bun.file`, `fetch`, …
 
+Return structured values for expected outcomes such as validation failures or edit conflicts.
+Let unexpected database, filesystem and upstream failures throw. If an exception contains
+credentials, raw response bodies or other sensitive details, throw a new error with a safe
+message instead. Moi records the message in the RPC error journal before sending it to the
+browser. Catch the rejection in the component and keep unsaved input available for retry.
+
+```ts
+// notes.server.ts
+export async function saveNote(text: string) {
+  if (!text.trim()) return { status: 'empty' } as const
+  await Bun.write('note.txt', text)
+  return { status: 'saved' } as const
+}
+
+// notes.tsx — inside the save handler
+try {
+  const result = await saveNote(draft)
+  if (result.status === 'empty') return showError('Enter a note')
+  markSaved()
+} catch {
+  showError('Could not save. Your draft is still here.')
+}
+```
+
 ### Live data and collaboration
 
 A workspace can be shared with other people and agents. One person can have it open in
@@ -480,6 +517,23 @@ shows what people are doing in real time.
 
 ### Files and assets
 
+- **File uploads** — pass a browser `File` directly to a server function. Moi streams up to
+  100 MB total across files per call (1 MB separately for other arguments). Files are temporary:
+  validate the contents and finish saving them before returning. Treat the name, MIME type
+  and modification time as untrusted; never use the supplied name as a filesystem path.
+
+  ```ts
+  // receipts.tsx — in the file input's change handler
+  const file = event.currentTarget.files?.[0]
+  if (file) await attachReceipt(expenseId, file)
+
+  // receipts.server.ts
+  export async function attachReceipt(expenseId: string, file: File) {
+    await persistReceipt(expenseId, file.stream()) // your validation and storage helper
+    return { name: file.name, size: file.size }
+  }
+  ```
+
 - **Bundled asset** — `import logo from './logo.png'` resolves to a URL at build time (images &
   fonts: `png jpg gif svg webp avif ico woff woff2 ttf otf`). For small art shipped beside the
   `.tsx`.
@@ -487,12 +541,18 @@ shows what people are doing in real time.
 
   ```tsx
   import { resolveUrl } from 'moi'
+  ;<img src={resolveUrl('moi:/files/assets/people/avatar.webp')} alt="Profile" />
   ;<video src={resolveUrl('moi:/files/clips/intro.mp4')} controls />
   ```
 
-  Paths are relative to the workspace root. Files stream with HTTP range support for media seeking.
-  Only media/asset extensions are served; dotfiles, source, and JSON are rejected.
-  File URLs can be resolved at module load.
+  Save the image at `assets/people/avatar.webp` relative to the workspace root (the owner dir
+  for a remote workspace). `resolveUrl` builds a URL even for a blocked path: a browser GET
+  for `moi:/files/.moi/people/avatar.webp` returns 403. Any hidden path segment blocks access.
+  Only supported media and asset extensions are served, not source files or JSON.
+
+  Anyone with access to the workspace can read shared media. Hidden paths are not private
+  storage from other members. Keep sensitive media out of shared workspaces. File URLs work
+  at module load and support HTTP ranges for seeking; no Base64 RPC or custom queue is needed.
 
   For a dynamic path, such as one returned by a server function, encode each segment:
 
@@ -524,6 +584,10 @@ For a frontend rebuild, use this stopping point:
    narrow layout.
 3. Inspect `moi debug logs --only <kind>/<id> --json` for runtime errors.
 
+When persistence changes, save a disposable test value and verify it with an independent read
+or reload. An empty journal does not prove a save worked. If a write still fails, stop and
+report the failure rather than handing off a broken save.
+
 Stop when these checks pass. Expand verification only when a check fails or the changed behavior
 needs another focused check. Do not search for repo tests by default. Run an existing applet test or
 `moi call-server-fn` only when the change touches the behavior it covers. If native-app inspection is
@@ -546,13 +610,13 @@ problem:
 - `moi call-server-fn widgets/hello/getGreeting` /
   `moi call-server-fn views/crm/searchUsers '["ann", 10]'` — run one `.server.ts` function
   directly (args are one JSON array). Each invocation runs in a fresh, isolated one-shot process
-  with the same env, module loading, and timeout as the browser's calls, so a pass means the real
-  path works — handy for trying a function without touching the UI. Server functions only; for
+  with the same env, module loading, and timeout as browser calls. The CLI reports exceptions
+  directly; it bypasses the browser HTTP handler and adds no RPC journal entry. Server functions only; for
   arbitrary scripts use `moi env exec`.
 - `moi debug logs` — the applet errors the workspace has seen since each applet's last good
-  build: browser-side load failures and render crashes, plus server-function (rpc) errors. The
-  user's tab reports these automatically, so when the user says something is broken, what
-  happened is usually already on record — a good first place to look. Entries clear when their
+  build: browser-side load failures and render crashes, plus browser RPC exceptions, even when
+  caught in the UI. Returning an ordinary value like `{ error }` resolves the promise and
+  records no RPC error. Inspect the journal before rebuilding. Entries clear when their
   applet next builds successfully. (`moi debug` is an experimental command group — expect its
   output and flags to evolve; use `--json` when you need to parse it.)
 
@@ -601,4 +665,4 @@ This skill is installed with Moi (via the CLI or the UI) and can fall behind whe
 - **Then** — if you updated, mention it.
 
 <!-- moi skill version marker — read by `moi skill` to detect drift; do not edit by hand -->
-<moi-skill version="0.22.1" />
+<moi-skill version="0.23.0" />

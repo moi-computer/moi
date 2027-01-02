@@ -47,7 +47,8 @@ async function collectAppletFiles(directory: string, id: string): Promise<string
 
 export async function typecheckApplets(
   workspaceRoot: string,
-  scope?: AppletSelector
+  scope?: AppletSelector,
+  includeCollab?: boolean
 ): Promise<AppletTypecheckResult> {
   const moiRoot = join(workspaceRoot, '.moi')
   const [kind, id] = scope?.split('/') ?? []
@@ -64,7 +65,7 @@ export async function typecheckApplets(
         .sort()
   if (files.length === 0) return { files, diagnostics: [] }
 
-  await syncAppletDeclarations(workspaceRoot)
+  await syncAppletDeclarations(workspaceRoot, includeCollab)
   const collabTypes = appletDeclarationPath(workspaceRoot, 'collab.d.ts')
   const storeTypes = appletDeclarationPath(workspaceRoot, 'store.d.ts')
   const program = ts.createProgram({
@@ -94,10 +95,21 @@ export async function typecheckApplets(
   return { files, diagnostics: ts.getPreEmitDiagnostics(program) }
 }
 
-export function formatAppletTypecheckDiagnostics(diagnostics: readonly ts.Diagnostic[]): string {
+export async function checkApplets(root: string, only?: AppletSelector, includeCollab?: boolean) {
+  const { files, diagnostics } = await typecheckApplets(root, only, includeCollab)
+  return {
+    fileCount: files.length,
+    diagnostics: formatAppletTypecheckDiagnostics(diagnostics, root)
+  }
+}
+
+export function formatAppletTypecheckDiagnostics(
+  diagnostics: readonly ts.Diagnostic[],
+  cwd = process.cwd()
+): string {
   return ts.formatDiagnosticsWithColorAndContext([...diagnostics], {
     getCanonicalFileName: fileName => fileName,
-    getCurrentDirectory: () => process.cwd(),
+    getCurrentDirectory: () => cwd,
     getNewLine: () => '\n'
   })
 }

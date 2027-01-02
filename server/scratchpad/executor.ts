@@ -31,6 +31,7 @@ import {
   loadScratchpadDoc,
   saveScratchpadDoc
 } from './document'
+import { MAX_ASSET_BYTES } from '@/lib/scratchpad'
 import { storeScratchpadAsset } from './assets'
 import { SHAPE_DEFAULTS } from './shape-defaults'
 
@@ -227,22 +228,21 @@ const IMAGE_PRESETS: Record<ScratchImageQuality, { dim: number; quality: number 
   lo: { dim: 768, quality: 78 },
   hi: { dim: 2048, quality: 88 }
 }
-const MAX_IMAGE_BYTES = 50 * 1024 * 1024
 
 async function processCanvasImage(
   path: string,
   quality: ScratchImageQuality,
-  imageBytes?: Uint8Array
+  uploadedPath?: string
 ): Promise<{ data: Buffer; w: number; h: number; mimeType: string; name: string }> {
-  const file = Bun.file(path)
-  if (!imageBytes && !(await file.exists())) throw new Error(`Image file not found: ${path}`)
-  const bytes = imageBytes ?? new Uint8Array(await file.arrayBuffer())
-  if (bytes.length === 0) throw new Error(`Image file is empty: ${path}`)
-  if (bytes.length > MAX_IMAGE_BYTES) {
-    throw new Error(`Image is too large (${Math.round(bytes.length / 1e6)}MB, max 50MB): ${path}`)
+  const input = uploadedPath ?? path
+  const file = Bun.file(input)
+  if (!(await file.exists())) throw new Error(`Image file not found: ${path}`)
+  if (file.size === 0) throw new Error(`Image file is empty: ${path}`)
+  if (file.size > MAX_ASSET_BYTES) {
+    throw new Error(`Image is too large (max 100 MB): ${path}`)
   }
   const preset = IMAGE_PRESETS[quality]
-  const { data, info } = await sharp(bytes)
+  const { data, info } = await sharp(input)
     .rotate()
     .resize(preset.dim, preset.dim, { fit: 'inside', withoutEnlargement: true })
     .webp({ quality: preset.quality })
@@ -258,7 +258,7 @@ async function applyAddImage(
   store: HeadlessStore,
   workspacePath: string,
   op: Extract<ScratchOp, { kind: 'add-image' }>,
-  imageBytes?: Uint8Array
+  uploadedPath?: string
 ): Promise<ScratchOpResult> {
   const pageId = firstPageId(store)
   // Re-adding under an existing id replaces that shape; note its current asset so
@@ -270,7 +270,7 @@ async function applyAddImage(
   const { data, w, h, mimeType, name } = await processCanvasImage(
     op.path,
     op.quality ?? 'lo',
-    imageBytes
+    uploadedPath
   )
   const { src } = await storeScratchpadAsset(workspacePath, data, mimeType)
   const assetId = AssetRecordType.createId()
@@ -481,7 +481,7 @@ export function executeScratchOp(
   workspacePath: string,
   workspaceId: string,
   op: ScratchOp,
-  imageBytes?: Uint8Array
+  uploadedPath?: string
 ): Promise<ScratchOpResult> {
   return withLock(workspacePath, async () => {
     const { document, writer } = await loadScratchpadDoc(workspacePath)
@@ -489,7 +489,7 @@ export function executeScratchOp(
     // add-image decodes/resizes the file first, so it's the one async op.
     const result =
       op.kind === 'add-image'
-        ? await applyAddImage(store, workspacePath, op, imageBytes)
+        ? await applyAddImage(store, workspacePath, op, uploadedPath)
         : applyOp(store, op)
     const next = store.getStoreSnapshot() as unknown as ScratchpadDoc
     await saveScratchpadDoc(next, workspacePath)

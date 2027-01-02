@@ -1,5 +1,6 @@
-import { readdir, rename, stat, unlink } from 'node:fs/promises'
-import { join } from 'node:path'
+import { lstat, mkdir, mkdtemp, open, readdir, rename, rmdir, stat, unlink } from 'node:fs/promises'
+import { basename, join } from 'node:path'
+import { MAX_ASSET_BYTES } from '@/lib/scratchpad'
 
 import type { ScratchpadDoc } from './document'
 
@@ -22,8 +23,11 @@ export function getScratchpadAssetsDir(workspacePath: string): string {
   return join(workspacePath, '.moi', '.scratchpad')
 }
 
-// Matches executor-side MAX_IMAGE_BYTES — the most anyone can hand us.
-export const MAX_ASSET_BYTES = 50 * 1024 * 1024
+export class AssetTooLarge extends Error {
+  constructor() {
+    super('Asset too large (max 100 MB)')
+  }
+}
 
 const ASSET_SRC_PREFIX = 'asset:'
 
@@ -74,30 +78,62 @@ export function scratchpadAssetFile(
   }
 }
 
-// Persist one asset's bytes and return the `asset:` src to store on the record.
-// Idempotent: identical bytes land on the same file. (Bun.write creates the
-// directory tree as needed.)
+type StagedAsset = { path: string; digest: string }
+
+export async function withStagedAsset<T>(
+  workspacePath: string,
+  chunks: AsyncIterable<Uint8Array> | Uint8Array[],
+  consume: (asset?: StagedAsset) => Promise<T>
+): Promise<T> {
+  const dir = getScratchpadAssetsDir(workspacePath)
+  const hasher = new Bun.CryptoHasher('sha256')
+  let size = 0
+  let staging: string | undefined
+  let file
+  try {
+    try {
+      for await (const chunk of chunks) {
+        if (!chunk.length) continue
+        size += chunk.length
+        if (size > MAX_ASSET_BYTES) throw new AssetTooLarge()
+        if (!file) {
+          await mkdir(dir, { recursive: true })
+          staging = await mkdtemp(join(dir, '.tmp-asset-'))
+          file = await open(join(staging, 'asset'), 'wx', 0o666)
+        }
+        hasher.update(chunk)
+        await file.writeFile(chunk)
+      }
+    } finally {
+      await file?.close()
+    }
+    return await consume(
+      staging ? { path: join(staging, 'asset'), digest: hasher.digest('hex') } : undefined
+    )
+  } finally {
+    if (staging) await removeStaging(staging)
+  }
+}
+
+async function removeStaging(dir: string) {
+  await unlink(join(dir, 'asset')).catch(() => {})
+  await rmdir(dir).catch(() => {})
+}
+
 export async function storeScratchpadAsset(
   workspacePath: string,
-  bytes: Uint8Array,
+  bytes: Uint8Array | AsyncIterable<Uint8Array>,
   mimeType: string
 ): Promise<{ src: string }> {
-  const hasher = new Bun.CryptoHasher('sha256')
-  hasher.update(bytes)
-  const ext = MIME_EXT[mimeType.split(';')[0].trim().toLowerCase()] ?? 'bin'
-  const fileName = `asset-${hasher.digest('hex')}.${ext}`
-  const dir = getScratchpadAssetsDir(workspacePath)
-  const path = join(dir, fileName)
-  // Content-addressed, so an existing file already holds these exact bytes.
-  // Write through a temp sibling + atomic rename: a crash or full disk mid-write
-  // must never leave a truncated file at `path`, whose name would then claim a
-  // hash its bytes don't match and be served forever by the exists() skip above.
-  if (!(await Bun.file(path).exists())) {
-    const tmp = join(dir, `.tmp-${crypto.randomUUID()}`)
-    await Bun.write(tmp, bytes)
-    await rename(tmp, path)
-  }
-  return { src: `${ASSET_SRC_PREFIX}${fileName}` }
+  const chunks = bytes instanceof Uint8Array ? [bytes] : bytes
+  return withStagedAsset(workspacePath, chunks, async asset => {
+    if (!asset) throw new Error('Empty body')
+    const ext = MIME_EXT[mimeType.split(';')[0].trim().toLowerCase()] ?? 'bin'
+    const fileName = `asset-${asset.digest}.${ext}`
+    const path = join(getScratchpadAssetsDir(workspacePath), fileName)
+    if (!(await Bun.file(path).exists())) await rename(asset.path, path)
+    return { src: `${ASSET_SRC_PREFIX}${fileName}` }
+  })
 }
 
 // A base64 data URL on an asset record — the shape tldraw's default (inline)
@@ -224,8 +260,7 @@ export async function sweepOrphanAssets(
     for (const name of files) {
       if (!ASSET_FILE_RE.test(name)) {
         // A `.tmp-*` sibling stranded by a crash between write and rename in
-        // storeScratchpadAsset. A live one exists for milliseconds, so anything
-        // older than the grace window (by mtime) is abandoned — reclaim it.
+        // withStagedAsset. Reclaim it after a full grace window without writes.
         if (name.startsWith('.tmp-')) await reclaimStaleTmp(join(dir, name), now)
         continue
       }
@@ -249,10 +284,16 @@ export async function sweepOrphanAssets(
   } catch {}
 }
 
-// Unlink an abandoned `.tmp-*` file once it's older than the grace window.
+// Reclaim abandoned staging directories and older single-file uploads.
 async function reclaimStaleTmp(path: string, now: number): Promise<void> {
   try {
-    const { mtimeMs } = await stat(path)
-    if (now - mtimeMs > SWEEP_GRACE_MS) await unlink(path)
+    const entry = await lstat(path)
+    if (!entry.isDirectory()) {
+      if (now - entry.mtimeMs > SWEEP_GRACE_MS) await unlink(path)
+      return
+    }
+    if (!basename(path).startsWith('.tmp-asset-')) return
+    const asset = await lstat(join(path, 'asset')).catch(() => entry)
+    if (now - asset.mtimeMs > SWEEP_GRACE_MS) await removeStaging(path)
   } catch {}
 }

@@ -24,8 +24,10 @@ beforeAll(async () => {
       const url = new URL(request.url)
       if (url.pathname === '/cloud/api/workspaces/owner:test/ops/commands') {
         const body = await request.clone().json()
-        bundleCalls.push(body)
-        return Response.json({ exitCode: 0, stdout: 'Built on remote host\n', stderr: '' })
+        if (body.command !== 'access') {
+          bundleCalls.push(body)
+          return Response.json({ exitCode: 0, stdout: 'Built on remote host\n', stderr: '' })
+        }
       }
       url.pathname = url.pathname.replace(
         '/cloud/api/workspaces/owner:test/ops',
@@ -95,12 +97,35 @@ test('standalone CLI writes, reads and patches without a local Moi server', asyn
   expect(patch.code).toBe(0)
   expect((await cli(['read', 'hello.txt'])).stdout).toBe('world\n')
 })
+
+test('remote access reports readability without returning content', async () => {
+  expect((await cli(['write', 'access.txt', 'private'])).code).toBe(0)
+  expect(await cli(['access', 'access.txt', '--as-worker', '--json'])).toEqual({
+    code: 0,
+    stdout: '{"readable":true}\n',
+    stderr: ''
+  })
+  expect(await cli(['access', 'missing.txt', '--as-worker', '--json'])).toEqual({
+    code: 1,
+    stdout: '{"readable":false,"error":"ENOENT"}\n',
+    stderr: ''
+  })
+})
 test('standalone CLI round trips binary files', async () => {
   const bytes = crypto.getRandomValues(new Uint8Array(32_768))
   await Bun.write(join(local, 'original.bin'), bytes)
   expect((await cli(['file-upload', 'original.bin', 'binary.bin', '--json'])).code).toBe(0)
   expect((await cli(['file-download', 'binary.bin', 'copy.bin', '--json'])).code).toBe(0)
   expect(new Uint8Array(await Bun.file(join(local, 'copy.bin')).arrayBuffer())).toEqual(bytes)
+})
+
+test('an invalid upload destination reports the path error rather than a stale owner', async () => {
+  await mkdir(join(root, 'host', 'directory'))
+  await Bun.write(join(local, 'sample.bin'), 'data')
+  const result = await cli(['file-upload', 'sample.bin', 'directory'])
+  expect(result.code).toBe(1)
+  expect(result.stderr).toContain('Invalid remote file path')
+  expect(result.stderr).not.toContain('update Moi')
 })
 test('CLI relays stdout, stderr, JSON events, nonzero exit and commands', async () => {
   expect(await cli(['exec', 'printf out; printf err >&2; exit 9'])).toEqual({

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { mkdtempSync, rmSync } from 'node:fs'
-import { readdir } from 'node:fs/promises'
+import { mkdir, open, readdir, stat, utimes } from 'node:fs/promises'
 import { join } from 'path'
 
 import {
@@ -59,6 +59,32 @@ function legacyDoc(): ScratchpadDoc {
 }
 
 describe('storeScratchpadAsset', () => {
+  test.skipIf(process.platform === 'win32')(
+    'publishes with normal workspace file permissions',
+    async () => {
+      const dir = getScratchpadAssetsDir(WS)
+      await mkdir(dir, { recursive: true })
+      const reference = join(dir, 'reference')
+      await (await open(reference, 'wx', 0o666)).close()
+      const { src } = await storeScratchpadAsset(WS, PNG_BYTES, 'image/png')
+      const installed = await stat(join(dir, src.slice(6)))
+      expect(installed.mode).toBe((await stat(reference)).mode)
+    }
+  )
+
+  test.skipIf(!Bun.which('setfacl') || !Bun.which('getfacl'))(
+    'inherits the sidecar directory default ACL including its mask',
+    async () => {
+      const dir = getScratchpadAssetsDir(WS)
+      await mkdir(dir, { recursive: true })
+      expect(Bun.spawnSync(['setfacl', '-dm', 'u:23456:r--,m::r-x,o::---', dir]).exitCode).toBe(0)
+      const { src } = await storeScratchpadAsset(WS, PNG_BYTES, 'image/png')
+      const path = join(dir, src.slice(6))
+      expect((await stat(path)).mode & 0o777).toBe(0o640)
+      expect(Bun.spawnSync(['getfacl', '-cn', path]).stdout.toString()).toContain('user:23456:r--')
+    }
+  )
+
   test('content-addresses the file and dedupes identical bytes', async () => {
     const a = await storeScratchpadAsset(WS, PNG_BYTES, 'image/png')
     const b = await storeScratchpadAsset(WS, PNG_BYTES, 'image/png')
@@ -290,6 +316,18 @@ describe('sweepOrphanAssets', () => {
     // ...and past the window the file is reclaimed despite the lingering record.
     await sweepOrphanAssets(WS, afterDelete, undefined, t0 + 7 * 60_000)
     expect(await readdir(dir)).not.toContain(name)
+  })
+
+  test('expires a staging directory after its last write, not its creation', async () => {
+    const dir = getScratchpadAssetsDir(WS)
+    const staging = join(dir, '.tmp-asset-123456')
+    await mkdir(staging, { recursive: true, mode: 0o700 })
+    await Bun.write(join(staging, 'asset'), 'partial bytes')
+    await utimes(staging, 1, 1)
+    await sweepOrphanAssets(WS, { store: {} })
+    expect(await readdir(staging)).toEqual(['asset'])
+    await sweepOrphanAssets(WS, { store: {} }, undefined, Date.now() + 10 * 60_000)
+    expect(await readdir(dir)).toEqual([])
   })
 
   test('reclaims stale .tmp-* files left by a crashed write', async () => {

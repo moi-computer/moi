@@ -37,7 +37,8 @@ async function writeDeclaration(
 }
 
 export async function syncAppletDeclarations(
-  workspacePath: string
+  workspacePath: string,
+  includeCollab = getAppConfig().environment === 'cloud'
 ): Promise<AppletDeclarationFile[]> {
   const moiDir = join(workspacePath, '.moi')
   if (!(await stat(moiDir).catch(() => null))?.isDirectory()) return []
@@ -47,7 +48,7 @@ export async function syncAppletDeclarations(
 
   // Keep existing applets typecheckable when a cloud workspace is opened locally.
   if (
-    getAppConfig().environment === 'cloud' ||
+    includeCollab ||
     (await Bun.file(appletDeclarationPath(workspacePath, 'collab.d.ts')).exists())
   ) {
     if (await writeDeclaration(workspacePath, 'collab.d.ts')) updated.push('collab.d.ts')

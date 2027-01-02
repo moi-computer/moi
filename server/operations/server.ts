@@ -2,8 +2,15 @@ import { recordGatewayActivity } from '../collab/agent-activity'
 import { chmod, rm } from 'node:fs/promises'
 import { z } from 'zod'
 import { getWorkspace } from '../workspaces/registry'
-import { applyUnifiedPatch, OperationError, workspaceFile, writeWorkspaceFile } from './files'
+import { OperationError } from './files'
+import { handleFileRequest } from './file-request'
+import { spawnFileWorker } from './managed'
+import { clearAllScratch, spawnShell } from './sandbox'
 import { spawnWorkspaceCommand } from './commands'
+import { expireUploads } from './staging'
+import { getAppConfig } from '../app-config'
+import { agentCommand } from '../agent-launcher'
+import { serverEntry } from '../package-paths'
 
 const executionId = z.string().uuid()
 const execSchema = z.union([
@@ -13,15 +20,7 @@ const execSchema = z.union([
 const commandSchema = z
   .object({ command: z.string(), args: z.array(z.string().max(100_000)).max(500).default([]) })
   .strict()
-const patchSchema = z
-  .object({
-    patch: z
-      .string()
-      .min(1)
-      .max(4 * 1024 * 1024)
-  })
-  .strict()
-const processes = new Set<Bun.Subprocess>()
+const processes = new Map<Bun.Subprocess, () => void>()
 function stopChild(child: Bun.Subprocess) {
   try {
     process.kill(-child.pid, 'SIGKILL')
@@ -43,9 +42,8 @@ async function readOutput(source: ReadableStream<Uint8Array>, child: Bun.Subproc
   return new TextDecoder().decode(Buffer.concat(chunks))
 }
 
-function track(child: Bun.Subprocess, signal: AbortSignal) {
-  processes.add(child)
-  const stop = () => stopChild(child)
+function track(child: Bun.Subprocess, signal: AbortSignal, stop = () => stopChild(child)) {
+  processes.set(child, stop)
   signal.addEventListener('abort', stop, { once: true })
   if (signal.aborted) stop()
   void child.exited.finally(() => {
@@ -53,8 +51,11 @@ function track(child: Bun.Subprocess, signal: AbortSignal) {
     signal.removeEventListener('abort', stop)
   })
 }
+let sweep: ReturnType<typeof setInterval> | undefined
 export function stopOperations() {
-  for (const child of processes) stopChild(child)
+  clearInterval(sweep)
+  for (const stop of processes.values()) stop()
+  clearAllScratch()
 }
 
 // Distinct listener: these handlers are never mounted on the browser API.
@@ -73,36 +74,23 @@ export function createOperationsHandler(resolveWorkspace = getWorkspace) {
         return Response.json({ error: 'Workspace unavailable' }, { status: 404 })
       recordGatewayActivity(workspace.id, request)
       const root = workspace.path
+      function file(path: string, input: Request) {
+        if (!getAppConfig().agentLauncher) return handleFileRequest(root, path, input)
+        const { child, response, cancel } = spawnFileWorker(root, path, input)
+        track(child, request.signal, cancel)
+        return response
+      }
       if (match[3]) {
-        const path = decodeURIComponent(match[3])
-        if (request.method === 'GET' || request.method === 'HEAD') {
-          const file = Bun.file(await workspaceFile(root, path))
-          return new Response(request.method === 'HEAD' ? null : file, {
-            headers: {
-              'content-type': file.type,
-              'content-length': String(file.size),
-              'cache-control': 'no-store'
-            }
-          })
-        }
-        if (request.method === 'PUT') {
-          return Response.json(
-            await writeWorkspaceFile(root, path, request.body ?? new Blob([]).stream())
-          )
-        }
-        if (request.method === 'PATCH') {
-          const { patch } = patchSchema.parse(await request.json())
-          return Response.json(
-            await writeWorkspaceFile(root, path, new ReadableStream(), source =>
-              applyUnifiedPatch(source, patch)
-            )
-          )
-        }
+        if (!['GET', 'HEAD', 'PUT', 'PATCH'].includes(request.method))
+          throw new OperationError('Method not allowed', 405)
+        return await file(decodeURIComponent(match[3]), request)
       }
       if (request.method !== 'POST')
         return Response.json({ error: 'Method not allowed' }, { status: 405 })
       if (match[2] === 'commands') {
         const { command, args } = commandSchema.parse(await request.json())
+        if (command === 'access' && args.length === 1)
+          return await file(args[0]!, new Request(request.url, { method: 'POST' }))
         const child = spawnWorkspaceCommand(root, command, args)
         track(child, request.signal)
         const [stdout, stderr, exitCode] = await Promise.all([
@@ -130,14 +118,7 @@ export function createOperationsHandler(resolveWorkspace = getWorkspace) {
         if (cancelled.has(key)) throw new OperationError('Execution was cancelled', 409)
         if (input.id && executions.has(key))
           throw new OperationError('Execution already exists', 409)
-        const { command } = input
-        const child = Bun.spawn(['/bin/sh', '-c', command], {
-          cwd: root,
-          stdin: 'ignore',
-          stdout: 'pipe',
-          stderr: 'pipe',
-          detached: true
-        })
+        const child = spawnShell(workspace.id, root, input.command)
         track(child, request.signal)
         if (input.id) {
           executions.set(key, child)
@@ -198,11 +179,33 @@ export function createOperationsHandler(resolveWorkspace = getWorkspace) {
 }
 export async function startOperations(socket: string) {
   await rm(socket, { force: true })
+  const handle = createOperationsHandler()
   const server = Bun.serve({
     ...({ unix: socket } as unknown as { port: number }),
     idleTimeout: 0,
-    fetch: createOperationsHandler()
+    fetch(request, server) {
+      if (request.method === 'PUT' || request.method === 'PATCH') server.timeout(request, 60)
+      return handle(request)
+    }
   })
   await chmod(socket, 0o660)
   return server
+}
+
+export function startUploadCleanup() {
+  clearInterval(sweep)
+  sweep = setInterval(() => {
+    void expireUploads().catch(error => console.error('[operations] Upload cleanup failed', error))
+    if (!getAppConfig().agentLauncher) return
+    try {
+      Bun.spawn(agentCommand([process.execPath, serverEntry('operations/expire-uploads.ts')]), {
+        stdin: 'ignore',
+        stdout: 'ignore',
+        stderr: 'inherit'
+      })
+    } catch (error) {
+      console.error('[operations] Could not start upload cleanup', error)
+    }
+  }, 60_000)
+  sweep.unref()
 }

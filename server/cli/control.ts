@@ -103,7 +103,7 @@ export async function sendControl(
     await onResult(res)
     // The stale-skill notice rides on stderr so it never corrupts a command's
     // structured stdout (read's JSON, view's PNG path) while the agent still sees it.
-    const notice = await staleSkillNotice(path)
+    const notice = payload.type === 'check' ? null : await staleSkillNotice(path)
     if (notice) console.error('\n' + pc.yellow(notice) + '\n')
     ws.close()
     process.exit(0)

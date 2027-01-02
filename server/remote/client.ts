@@ -39,6 +39,16 @@ export type RemoteBroker = {
 
 export { CloudSignInRequired }
 
+export class RemoteOperationError extends Error {
+  constructor(readonly status: number) {
+    super(
+      status === 401
+        ? 'Cloud login expired or revoked — run moi remote login'
+        : `Remote operation failed (${status})`
+    )
+  }
+}
+
 const humanCredentialsSchema = z.object({
   accessToken: z.string().min(1),
   refreshToken: z.string().min(1),
@@ -399,7 +409,10 @@ export function createRemoteClient(directory: string, broker?: RemoteBroker) {
     const url = new URL(path, config.url.replace(/\/+$/, '') + '/').href
     const method = options.method ?? 'GET'
     const limit = 16 * 1024 * 1024
-    const tooLarge = () => new Error('Agent uploads are limited to 16 MiB')
+    const tooLarge = () =>
+      new Error(
+        'Agent requests are limited to 16 MiB — use moi remote file-upload for files up to 100 MB'
+      )
     let body = options.body
     let authorization = isAgent(pair) ? '' : `Bearer ${pair.accessToken}`
     if (isAgent(pair)) {
@@ -685,11 +698,7 @@ export function createRemoteClient(directory: string, broker?: RemoteBroker) {
     const { response } = await send(path, options)
     if (!response.ok) {
       await response.body?.cancel()
-      throw new Error(
-        response.status === 401
-          ? 'Cloud login expired or revoked — run moi remote login'
-          : `Remote operation failed (${response.status})`
-      )
+      throw new RemoteOperationError(response.status)
     }
     return response
   }

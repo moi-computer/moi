@@ -1,4 +1,5 @@
 import { loadWorkspaceFileConfig } from './layout'
+import { clearScratch } from '../operations/sandbox'
 import { existsSync, realpathSync } from 'node:fs'
 import { lstat, mkdir, readdir, rename, rm, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
@@ -298,6 +299,7 @@ export async function unregisterWorkspace(id: string): Promise<boolean> {
     const next = entries.filter(e => e.id !== id || e.trashedAt)
     if (next.length === entries.length) return false
     await writeRegistry(next)
+    clearScratch(id)
     return true
   })
 }
@@ -468,6 +470,7 @@ export async function setWorkspaceTrashed(
     if (entry.deleting || trashExpired(entry, now)) return { status: 'expired' }
     if (trashed) {
       await clearAccess(id)
+      clearScratch(id)
       entry.trashedAt = now.toISOString()
     } else delete entry.trashedAt
     await writeRegistry(entries)

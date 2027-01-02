@@ -1,5 +1,8 @@
 import { basename } from 'node:path'
+import { MAX_ASSET_BYTES } from '@/lib/scratchpad'
 import type { ScratchOp, ViewInfo } from '@/lib/types'
+import { remoteRequest } from '../remote/client'
+import { uploadImage } from '../remote/upload'
 import { currentRemoteWorkspace } from '../remote/workspace'
 import { requestWorkspace } from '../workspaces/api'
 import { cloudRoutes } from '../remote/routes'
@@ -11,6 +14,32 @@ const { views, config, icon, scratchpadOps } = cloudRoutes
 const routes = { views, config, icon, scratchpadOps }
 
 type ScratchCliOp = ScratchOp | { kind: 'read' } | { kind: 'read-image'; name: string }
+
+export async function scratchpadImageBody(op: Extract<ScratchOp, { kind: 'add-image' }>) {
+  const file = Bun.file(op.path)
+  if (!(await file.exists())) throw new Error('Local image file not found')
+  if (file.size === 0) throw new Error('Image file is empty')
+  if (file.size > MAX_ASSET_BYTES) throw new Error('Image is too large (max 100 MB)')
+  const boundary = crypto.randomUUID()
+  const edit = JSON.stringify({ ...op, path: basename(op.path) })
+  const prefix = Buffer.from(
+    `--${boundary}\r\nContent-Disposition: form-data; name="op"\r\n\r\n${edit}\r\n` +
+      `--${boundary}\r\nContent-Disposition: form-data; name="image"; filename="image"\r\n` +
+      'Content-Type: application/octet-stream\r\n\r\n'
+  )
+  const suffix = Buffer.from(`\r\n--${boundary}--\r\n`)
+  const body = file.stream().pipeThrough(
+    new TransformStream<Uint8Array, Uint8Array>({
+      start: controller => controller.enqueue(prefix),
+      flush: controller => controller.enqueue(suffix)
+    })
+  )
+  return {
+    body,
+    contentType: `multipart/form-data; boundary=${boundary}`,
+    contentLength: String(prefix.length + file.size + suffix.length)
+  }
+}
 
 // These commands keep parsing, local file IO and output on the caller. Only
 // shared data crosses the owner API. Browser rendering stays on visitor control.
@@ -56,16 +85,23 @@ export async function remoteControl(
   if (!op) throw new Error('Missing scratch operation')
   if (op.kind === 'read') return { shapes: await readScratchpadShapes(workspace) }
   if (op.kind === 'read-image') return readScratchpadImage(workspace, op.name)
-  const body = new FormData()
   if (op.kind.startsWith('add-') && 'name' in op && !op.name)
     op.name = `s_${crypto.randomUUID().slice(0, 8)}`
   if (op.kind === 'add-image') {
-    const file = Bun.file(op.path)
-    if (!(await file.exists())) throw new Error('Local image file not found')
-    body.set('image', file)
-    // The owner receives bytes, never a caller's filesystem path.
-    body.set('op', JSON.stringify({ ...op, path: basename(op.path) }))
-  } else body.set('op', JSON.stringify(op))
+    if (Bun.file(op.path).size > 4_000_000) {
+      const result = await uploadImage(op.path, { ...op, path: basename(op.path) }, options =>
+        remoteRequest(scratchpadOps.path(remote), { ...options, method: 'POST' })
+      )
+      return { ok: true, result }
+    }
+    const response = await remoteRequest(scratchpadOps.path(remote), {
+      method: 'POST',
+      ...(await scratchpadImageBody(op))
+    })
+    return { ok: true, result: await response.json() }
+  }
+  const body = new FormData()
+  body.set('op', JSON.stringify(op))
   return {
     ok: true,
     result: await (await request('scratchpadOps', { method: 'POST', body })).json()
