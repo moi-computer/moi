@@ -7,6 +7,8 @@ import { createRoot } from 'react-dom/client'
 import { parseHTML } from 'linkedom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useSaveLayout, useWorkspaceLayout, workspaceInfoOptions } from './api'
+import { workspaceKeys } from '@/client/api/workspace-keys'
+import { DEFAULT_WORKSPACE_THEME } from '@/lib/themes'
 import type { WorkspaceLayoutPatch } from '@/lib/types'
 import { createDefaultWorkspaceLayout } from '@/lib/workspace-layout'
 
@@ -121,6 +123,30 @@ test.each([false, true])(
         })
       expect(document.body.textContent).toContain('Updated board')
       expect(reads).toContain(visitor.apiBase)
+
+      const key = workspaceKeys.layout('visitor')
+      const first = { ...DEFAULT_WORKSPACE_THEME, font: 'serif' as const }
+      const latest = { ...DEFAULT_WORKSPACE_THEME, font: 'mono' as const }
+      reads.length = 0
+      const put = Promise.withResolvers<Response>()
+      fetchSpy.mockReturnValueOnce(put.promise)
+      let saving: Promise<void>
+      await act(async () => {
+        client.setQueryData(key, { ...loaded, theme: first })
+        saving = save({ theme: first })
+      })
+      expect(fetchSpy).toHaveBeenLastCalledWith(
+        visitor.apiBase,
+        expect.objectContaining({ method: 'PUT' })
+      )
+      await act(async () => {
+        client.setQueryData(key, { ...loaded, theme: latest })
+        put.resolve(new Response(null, { status: 204 }))
+        await saving
+      })
+      expect(reads).toEqual([])
+      expect(client.getQueryData(key)).toMatchObject({ theme: latest })
+
       failSave = true
       owner.name = 'Changed by owner'
       await act(async () => {

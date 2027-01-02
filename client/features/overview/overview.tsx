@@ -41,7 +41,7 @@ function NoWidgetsCreated({ onCreateWidget }: NoWidgetsCreatedProps) {
   return (
     <div className="relative grid size-full grid-cols-2 grid-rows-1 gap-2 overflow-hidden">
       <div className="overflow-hidden rounded-2xl bg-muted texture-checker squircle">
-        <div className="flex size-full items-center justify-start bg-linear-to-r from-muted from-40% to-transparent p-12">
+        <div className="flex size-full items-center justify-start bg-linear-to-r from-muted from-40% to-transparent p-12 not-sm:p-4">
           <h2 className="text-2xl font-semibold text-foreground">Widgets</h2>
         </div>
       </div>
@@ -51,7 +51,7 @@ function NoWidgetsCreated({ onCreateWidget }: NoWidgetsCreatedProps) {
           type="button"
           variant="outline"
           className={cn(
-            'absolute inset-0 m-auto h-fit w-fit',
+            'absolute inset-0 m-auto h-fit w-fit not-sm:left-1/2',
             'flex-col gap-1 rounded-2xl border-0 py-4 pr-8 pl-8! text-xs shadow-sm transition-shadow duration-300 ease-out squircle hover:bg-background hover:shadow-lg [&_svg]:size-8'
           )}
           onClick={onCreateWidget}
@@ -89,7 +89,10 @@ function OverviewHeaderAction({
     <Button
       type="button"
       variant={active ? 'default' : 'secondary'}
-      className={cn('relative h-16 w-24 rounded-lg px-4 py-0 text-xs [&_svg]:size-5', className)}
+      className={cn(
+        'relative h-16 w-24 rounded-lg px-4 py-0 text-xs not-sm:size-10 not-sm:px-0 [&_svg]:size-5',
+        className
+      )}
       aria-pressed={active}
       {...props}
     >
@@ -107,7 +110,7 @@ function OverviewHeaderAction({
           transition={{ type: 'spring', duration: 0.2, bounce: 0 }}
         >
           {active ? <IconCheck stroke={1.5} /> : <Icon stroke={1.5} />}
-          <span>{active ? 'Done' : label}</span>
+          <span className="not-sm:sr-only">{active ? 'Done' : label}</span>
         </motion.span>
       </AnimatePresence>
     </Button>

@@ -71,7 +71,7 @@ function DrawerContent({
   const { hasSnapPoints, modal, swipeDirection } = useDrawer()
   const [container, setContainer] = React.useState<HTMLElement | null>(null)
   const markerRef = React.useCallback((node: HTMLElement | null) => {
-    if (node) setContainer(node.closest<HTMLElement>('[data-applet]'))
+    if (node) setContainer(node.closest<HTMLElement>('[data-applet]') ?? node.ownerDocument.body)
   }, [])
   const swipeAxis = swipeDirection === 'down' || swipeDirection === 'up' ? 'y' : 'x'
 
@@ -89,7 +89,7 @@ function DrawerContent({
         <DrawerPrimitive.Viewport
           data-slot="drawer-viewport"
           data-modal={modal}
-          className="pointer-events-none absolute inset-0 z-50 select-none data-[modal=true]:pointer-events-auto"
+          className="pointer-events-none absolute inset-0 z-50 overflow-clip select-none data-[modal=true]:pointer-events-auto"
         >
           <DrawerPrimitive.Popup
             data-slot="drawer-popup"

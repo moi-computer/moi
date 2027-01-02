@@ -112,13 +112,15 @@ async function setup(page: Page, state: WorkspaceState, options: BuildOptions = 
 }
 
 async function expectHiddenChat(page: Page) {
-  for (const name of ['Collapse chat', 'Agent', 'Add agent', 'Close chat']) {
+  for (const name of ['Collapse chat', 'Agent', 'Do anything', 'Add agent', 'Close chat']) {
     await expect(page.getByRole('button', { name, exact: true })).toHaveCount(0)
   }
 }
 
 async function expectDefaultChatLayout(page: Page) {
-  await expect(page.getByRole('button', { name: /^(Collapse chat|Agent)$/ })).toBeVisible()
+  await expect(
+    page.getByRole('button', { name: /^(Collapse chat|Agent|Do anything)$/ })
+  ).toBeVisible()
   await expect(page.getByRole('button', { name: 'Close chat', exact: true })).toHaveCount(0)
 }
 
@@ -186,9 +188,7 @@ test(
     try {
       await page.goto(workspace + '/overview')
       await expect(page.getByRole('heading', { name: 'Putting everything in place' })).toBeVisible()
-      await expect(
-        page.getByRole('button', { name: WORKSPACE + ' menu', exact: true })
-      ).toHaveCount(0)
+      await expect(page.getByRole('button', { name: 'Create tab', exact: true })).toHaveCount(0)
       await expectHiddenChat(page)
       await expect(notes).toHaveCount(0)
       await takeSnapshot('before the first view')
@@ -209,9 +209,7 @@ test(
       await page.getByRole('button', { name: 'Go to overview' }).click()
       await expectDefaultChatLayout(page)
       await expect(launcher).toBeVisible()
-      await expect(
-        page.getByRole('button', { name: WORKSPACE + ' menu', exact: true })
-      ).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Create tab', exact: true })).toBeVisible()
       expect(firstRun.build).toBe(true)
     } finally {
       save.resolve()

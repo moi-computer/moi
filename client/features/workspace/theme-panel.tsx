@@ -44,7 +44,10 @@ function ThemeOptionGroup({ children, className, gridClassName, label }: ThemeOp
       <div
         role="group"
         aria-label={label}
-        className={cn('grid grid-cols-4 gap-2 @4xl/workspace:grid-cols-2', gridClassName)}
+        className={cn(
+          'grid grid-cols-2 gap-2 @2xl/workspace:grid-cols-4 @4xl/workspace:grid-cols-2',
+          gridClassName
+        )}
       >
         {children}
       </div>

@@ -1,15 +1,17 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { AnimatePresence } from 'motion/react'
-import { IconBrowserPlus, IconLayout2, IconSketching } from '@tabler/icons-react'
+import { IconBrowserPlus, IconChevronLeft, IconLayout2, IconSketching } from '@tabler/icons-react'
+import { Link } from 'wouter'
 
-import { useAppConfig } from '@/client/api/app-config'
+import { homePath, useAppConfig } from '@/client/api/app-config'
 import { PanelHeader } from '@/client/components/shared/panel-header'
+import { buttonVariants } from '@/client/components/ui/button'
 import {
   useAppletChatMessage,
   useAppletChatAttachment
 } from '@/client/features/chat/applet-chat-intents'
 import { ChatPanel } from '@/client/features/chat/chat-panel'
-import { ChatPopup } from '@/client/features/chat/chat-popup'
+import { ChatDrawer, ChatPopup } from '@/client/features/chat/chat-popup'
 import {
   attachmentKey,
   liveStore,
@@ -38,6 +40,7 @@ import { getViewBuildStatus, type ViewBuildStatus } from '@/client/features/view
 import { useViewDrafts } from '@/client/features/views/use-view-drafts'
 import { ViewManager } from '@/client/features/views/view-manager'
 import { getViewIcon, getViewLabel } from '@/client/features/views/view-presentation'
+import { useMobile } from '@/client/lib/use-mobile'
 import { useWorkspaceEvent } from '@/client/runtime/use-client-events'
 import { isDefaultWidget } from '@/lib/default-widgets'
 import { draftSessionId } from '@/lib/session-drafts'
@@ -140,6 +143,7 @@ export function WorkspaceContent({
     harnessState,
     isEmpty
   })
+  const mobile = useMobile()
   const [widgetMode, setWidgetMode] = useState<WidgetMode>('idle')
   const [floatingChatOpen, setFloatingChatOpen] = useFloatingChatOpen()
   const [chatFocusRequest, setChatFocusRequest] = useState(0)
@@ -412,24 +416,39 @@ export function WorkspaceContent({
     viewDraft: viewChatDraft
   }
 
-  function showPopup(open: boolean) {
+  function showFloatingChat(open: boolean) {
     setFloatingChatOpen(open)
     setMode('fullscreen')
+  }
+
+  function dockChat() {
+    setFloatingChatOpen(false)
+    setMode('split')
   }
 
   const dockedChat = chatEnabled && (
     <ChatPanel
       {...chatPanelProps}
       active={mode === 'split'}
-      onToggleDock={() => showPopup(true)}
-      onClose={() => showPopup(false)}
+      onToggleDock={() => showFloatingChat(true)}
+      onClose={() => showFloatingChat(false)}
       annotation={dockedAnnotation}
       docked
     />
   )
 
+  const floatingChat = chatEnabled && mode === 'fullscreen' && (
+    <ChatPanel
+      {...chatPanelProps}
+      active={floatingChatOpen}
+      onToggleDock={canUseSplit ? dockChat : undefined}
+      onClose={() => setFloatingChatOpen(false)}
+      annotation={popupAnnotation}
+    />
+  )
+
   const workspacePanel = (
-    <WorkspacePane mode={mode}>
+    <WorkspacePane mode={mode} className={floatingChat ? 'not-sm:rounded-b-xl' : undefined}>
       <div className="relative flex min-h-0 flex-1">
         <div
           ref={annotationTargetRef}
@@ -527,12 +546,25 @@ export function WorkspaceContent({
       </div>
 
       <PanelHeader>
-        <div className="relative flex min-w-0 flex-1 items-center gap-4">
+        <div className="relative flex min-w-0 flex-1 items-center gap-4 not-sm:gap-1">
+          {mobile && (
+            <Link
+              href={homePath()}
+              aria-label="Home"
+              className={buttonVariants({
+                variant: 'ghost',
+                size: 'icon-sm',
+                className: 'text-muted-foreground'
+              })}
+            >
+              <IconChevronLeft stroke={1.75} />
+            </Link>
+          )}
           {build.focusedHeader ? (
             <WorkspaceBuildHeader tabs={tabItems} active={activeTab} onSelect={navigateToTab} />
           ) : (
             <>
-              <WorkspaceMenu onOpenTheme={() => setWidgetMode('theming')} />
+              {!mobile && <WorkspaceMenu onOpenTheme={() => setWidgetMode('theming')} />}
               <WorkspaceTabs
                 tabs={tabItems}
                 active={activeTab}
@@ -573,36 +605,24 @@ export function WorkspaceContent({
       onClick={onNavigationClick}
     >
       {setup && <WorkspaceHarnessSetup {...setup} />}
-      {chatEnabled && mode === 'fullscreen' && (
-        <ChatPopup
-          agent={theme.agent}
-          loading={hasRunningSession}
-          open={floatingChatOpen}
-          onOpenChange={setFloatingChatOpen}
-          onOpenChangeComplete={open => {
-            if (open) {
-              setChatFocusRequest(request => request + 1)
-            }
-          }}
-        >
-          {onClose => (
-            <ChatPanel
-              {...chatPanelProps}
-              active={floatingChatOpen}
-              onToggleDock={
-                canUseSplit
-                  ? () => {
-                      setFloatingChatOpen(false)
-                      setMode('split')
-                    }
-                  : undefined
-              }
-              onClose={onClose}
-              annotation={popupAnnotation}
-            />
-          )}
-        </ChatPopup>
-      )}
+      {floatingChat &&
+        (mobile ? (
+          <ChatDrawer open={floatingChatOpen} onOpenChange={setFloatingChatOpen}>
+            {floatingChat}
+          </ChatDrawer>
+        ) : (
+          <ChatPopup
+            agent={theme.agent}
+            loading={hasRunningSession}
+            open={floatingChatOpen}
+            onOpenChange={setFloatingChatOpen}
+            onOpenChangeComplete={open => {
+              if (open) setChatFocusRequest(request => request + 1)
+            }}
+          >
+            {floatingChat}
+          </ChatPopup>
+        ))}
     </WorkspaceFrame>
   )
 }

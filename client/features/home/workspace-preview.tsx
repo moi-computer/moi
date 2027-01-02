@@ -46,7 +46,7 @@ export function WorkspacePreview({ preview, theme }: WorkspacePreviewProps) {
         <span
           key={src}
           className={cn(
-            'absolute top-[12%] left-[14%] w-fit max-w-[72%] overflow-hidden rounded-[calc(var(--radius-2xl)*0.4)] bg-background shadow-xs squircle',
+            'absolute inset-x-0 top-[12%] mx-auto w-32 max-w-[72%] overflow-hidden rounded-[calc(var(--radius-2xl)*0.4)] bg-background shadow-xs squircle',
             'animate-in duration-300 ease-out fade-in',
             slots[index].frame
           )}
@@ -56,7 +56,7 @@ export function WorkspacePreview({ preview, theme }: WorkspacePreviewProps) {
             alt=""
             loading="lazy"
             className={cn(
-              'block h-auto max-h-32 w-auto max-w-full object-contain',
+              'block max-h-32 min-h-16 w-full object-cover object-top-left',
               slots[index].img
             )}
           />

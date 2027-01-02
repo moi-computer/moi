@@ -278,28 +278,34 @@ export function useUpdateWorkspaceSkills(workspaceId: string) {
 
 export function useSaveLayout(workspaceId: string) {
   const queryClient = useQueryClient()
-  return useMutation<void, Error, WorkspaceLayoutPatch>({
-    mutationFn: layout =>
+  const queryKey = workspaceKeys.layout(workspaceId)
+  const mutationKey = [...queryKey, 'save']
+  const currentLayout = () => queryClient.getQueryData<WorkspaceLayoutResponse>(queryKey)
+  return useMutation({
+    mutationKey,
+    scope: { id: `workspace-layout:${workspaceId}` },
+    onMutate: currentLayout,
+    mutationFn: (layout: WorkspaceLayoutPatch) =>
       requestVoid(
         getWorkspaceApiBase(workspaceId, queryClient),
         jsonRequest('PUT', { ...layout, origin: BROWSER_TAB_ID })
       ),
     onError: error => {
       toast.add({ title: 'Couldn’t save workspace', description: error.message, type: 'error' })
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: workspaceKeys.all, exact: true })
+    },
+    onSettled: (_result, error, _patch, snapshot) => {
+      if (queryClient.isMutating({ mutationKey }) > 1) return
+      const current = currentLayout()
+      if (current?.theme !== snapshot?.theme || current?.widgetGrid !== snapshot?.widgetGrid) return
       if (isRemoteWorkspace(workspaceId, queryClient))
         void queryClient.invalidateQueries({
           queryKey: workspaceInfoOptions(getWorkspaceApiBase(workspaceId, queryClient)).queryKey,
-          refetchType: 'none'
+          refetchType: error ? 'none' : 'active'
         })
-      void queryClient.invalidateQueries({ queryKey: workspaceKeys.layout(workspaceId) })
-    },
-    onSuccess: () => {
-      if (isRemoteWorkspace(workspaceId, queryClient))
-        void queryClient.invalidateQueries({
-          queryKey: workspaceInfoOptions(getWorkspaceApiBase(workspaceId, queryClient)).queryKey
-        })
-      void queryClient.invalidateQueries({ queryKey: workspaceKeys.layout(workspaceId) })
-      void queryClient.invalidateQueries({ queryKey: workspaceKeys.all, exact: true })
+      void queryClient.invalidateQueries({ queryKey })
     }
   })
 }

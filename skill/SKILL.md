@@ -461,15 +461,15 @@ several tabs. Pick the tool by the kind of data:
 - **Live store** (`moi/store`): saved data that people change together and that must update
   on every open tab at once, such as a task list, a board, or a vote. Works in every
   workspace. Read [Live store](references/STORE.md) first.
-- **Collab** (`moi/collab`): the people and agents in the workspace and what they are doing
-  right now, such as member profiles, cursors, focus, and selection. It saves nothing. Read
-  `references/COLLAB.md` first.
+- **Collab** (`moi/collab`): workspace member profiles and live activity, such as cursors,
+  focus, and selection. It saves nothing. Read `references/COLLAB.md` first.
 
 Collab needs Moi Cloud, so it is not in every workspace. When it is available, the newest
 `<moi-context>` has a `# Collab` section with the path to the guide. Without that section,
 do not import `moi/collab`.
 
-A shared applet often uses both: a live store for the content and preserving it, and collab for showing presence.
+A shared applet can use both. The live store keeps shared content in sync, while Collab
+shows what people are doing in real time.
 
 ### Files and assets
 
@@ -594,4 +594,4 @@ This skill is installed with Moi (via the CLI or the UI) and can fall behind whe
 - **Then** — if you updated, mention it.
 
 <!-- moi skill version marker — read by `moi skill` to detect drift; do not edit by hand -->
-<moi-skill version="0.22.0" />
+<moi-skill version="0.22.1" />
