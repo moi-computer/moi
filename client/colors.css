@@ -1,0 +1,157 @@
+@theme static {
+  --color-neutral-50: theme(palette.neutral.50);
+  --color-neutral-100: theme(palette.neutral.100);
+  --color-neutral-200: theme(palette.neutral.200);
+  --color-neutral-300: theme(palette.neutral.300);
+  --color-neutral-350: theme(palette.neutral.350);
+  --color-neutral-400: theme(palette.neutral.400);
+  --color-neutral-500: theme(palette.neutral.500);
+  --color-neutral-600: theme(palette.neutral.600);
+  --color-neutral-700: theme(palette.neutral.700);
+  --color-neutral-800: theme(palette.neutral.800);
+  --color-neutral-900: theme(palette.neutral.900);
+  --color-neutral-950: theme(palette.neutral.950);
+
+  --color-orange-50: theme(palette.orange.50);
+  --color-orange-100: theme(palette.orange.100);
+  --color-orange-200: theme(palette.orange.200);
+  --color-orange-300: theme(palette.orange.300);
+  --color-orange-400: theme(palette.orange.400);
+  --color-orange-500: theme(palette.orange.500);
+  --color-orange-600: theme(palette.orange.600);
+  --color-orange-700: theme(palette.orange.700);
+  --color-orange-800: theme(palette.orange.800);
+  --color-orange-900: theme(palette.orange.900);
+  --color-orange-950: theme(palette.orange.950);
+}
+
+:root,
+[data-themed='false'] {
+  --background: var(--color-white);
+  --foreground: var(--color-neutral-600);
+  --card: var(--color-white);
+  --card-foreground: var(--foreground);
+  --popover: var(--color-white);
+  --popover-foreground: var(--foreground);
+  /* Default workspace icons and vivid surfaces keep this pair in either color scheme. */
+  --default-primary: var(--color-neutral-600);
+  --default-primary-foreground: var(--color-white);
+  --vivid-background: var(--default-primary);
+  --vivid-foreground: var(--default-primary-foreground);
+  --primary: var(--default-primary);
+  --primary-foreground: var(--color-neutral-50);
+  --muted: var(--color-neutral-100);
+  --muted-foreground: var(--color-neutral-400);
+  --accent: oklch(0 0 0 / 0.06);
+  --accent-foreground: var(--foreground);
+  --success: var(--color-green-700);
+  --destructive: oklch(0.58 0.22 27);
+  --border: oklch(0 0 0 / 0.07);
+  --input: var(--color-neutral-200);
+  --ring: var(--color-neutral-350);
+
+  --chart-1: var(--color-orange-600);
+  --chart-2: var(--color-teal-600);
+  --chart-3: var(--color-cyan-900);
+  --chart-4: var(--color-amber-400);
+  --chart-5: var(--color-amber-500);
+}
+
+.dark,
+.dark [data-themed='false'] {
+  --background: var(--color-neutral-950);
+  --foreground: var(--color-neutral-50);
+  --card: var(--color-neutral-900);
+  --card-foreground: var(--foreground);
+  --popover: var(--color-neutral-900);
+  --popover-foreground: var(--foreground);
+  --primary: var(--color-neutral-50);
+  --primary-foreground: var(--color-neutral-900);
+  --muted: var(--color-neutral-800);
+  --muted-foreground: var(--color-neutral-350);
+  --accent: oklch(1 0 0 / 0.1);
+  --accent-foreground: var(--foreground);
+  --success: var(--color-green-600);
+  --destructive: oklch(0.58 0.22 27);
+  --border: oklch(1 0 0 / 0.1);
+  --input: var(--color-neutral-700);
+  --ring: var(--color-neutral-500);
+
+  --chart-1: var(--color-blue-700);
+  --chart-2: var(--color-emerald-500);
+  --chart-3: var(--color-amber-500);
+  --chart-4: var(--color-purple-500);
+  --chart-5: var(--color-rose-500);
+}
+
+/* Workspace swatches supply --primary and --primary-foreground on this element. */
+[data-themed='true'] {
+  --vivid-background: var(--primary);
+  --vivid-foreground: var(--primary-foreground);
+  --background: color-mix(in srgb, var(--primary) 2%, var(--color-white) 98%);
+  --foreground: oklch(from color-mix(in srgb, var(--primary) 20%, var(--color-black)) 0.4 c h);
+  --border: color-mix(in srgb, var(--foreground) 7%, transparent);
+}
+
+[data-vivid] {
+  --background: var(--vivid-background);
+  --foreground: var(--vivid-foreground);
+  --primary: color-mix(in srgb, var(--background) 2%, var(--color-white) 98%);
+  --primary-foreground: color-mix(in srgb, var(--background) 20%, var(--color-black) 80%);
+  --border: color-mix(in srgb, var(--foreground) 15%, transparent);
+}
+
+[data-themed='true'],
+[data-vivid] {
+  --muted: color-mix(in srgb, var(--background) 95%, var(--foreground) 5%);
+  --muted-foreground: color-mix(in srgb, var(--background) 42%, var(--foreground) 58%);
+  --accent: color-mix(in srgb, var(--primary) 3%, var(--foreground) 4%);
+  --accent-foreground: var(--foreground);
+  --ring: color-mix(in srgb, var(--background) 50%, var(--primary) 50%);
+}
+
+/* Collaboration colors for cursors and presence indicators. */
+[data-collab-color] {
+  --collab: var(--muted-foreground);
+  --collab-foreground: var(--background);
+}
+
+[data-collab-color='pink'] {
+  --collab: var(--color-pink-500);
+  --collab-foreground: var(--color-white);
+}
+
+[data-collab-color='orange'] {
+  --collab: var(--color-orange-500);
+  --collab-foreground: var(--color-black);
+}
+
+[data-collab-color='amber'] {
+  --collab: var(--color-amber-500);
+  --collab-foreground: var(--color-black);
+}
+
+[data-collab-color='lime'] {
+  --collab: var(--color-lime-500);
+  --collab-foreground: var(--color-black);
+}
+
+[data-collab-color='emerald'] {
+  --collab: var(--color-emerald-500);
+  --collab-foreground: var(--color-black);
+}
+
+[data-collab-color='cyan'] {
+  --collab: var(--color-cyan-500);
+  --collab-foreground: var(--color-black);
+}
+
+[data-collab-color='blue'] {
+  --collab: var(--color-blue-500);
+  --collab-foreground: var(--color-white);
+}
+
+[data-collab-color='violet'] {
+  --collab: var(--color-violet-500);
+  --collab-foreground: var(--color-white);
+}

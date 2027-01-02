@@ -1,9 +1,12 @@
 import type { Config } from 'tailwindcss'
 
-// Compact headings shared by every prose-sm surface in the app.
+import { palette } from '../lib/palette'
+
 export default {
   theme: {
+    palette,
     extend: {
+      // Compact headings shared by every prose-sm surface in the app.
       typography: {
         sm: {
           css: {

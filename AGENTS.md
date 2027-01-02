@@ -4,6 +4,7 @@ Agent chat UI powered by Claude Agent SDK, Bun, React, and Tailwind.
 
 - `server/` — Bun server, agent backends, WebSocket, state persistence; see [server/README.md](server/README.md) for module ownership and storage paths
 - `client/` — React SPA, components, hooks, styles
+- `ui-components/` — Read the [component guide](docs/ui-components.md#adding-or-updating-components) before adding or updating shared components.
 - `lib/` — Shared types between server and client
 
 ## Agent context layout

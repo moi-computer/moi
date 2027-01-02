@@ -7,6 +7,7 @@ import { DevIndexPage } from './dev-index-page'
 import { WorkspaceOnboardingPage } from './workspace-onboarding-page'
 import { HarnessDebugPage } from './harness-debug-page'
 import { TextureLabPage } from './texture-lab-page'
+import { ColorLabPage } from './color-lab-page'
 import { ToolCallsPage } from './tool-calls-page'
 import { UiComponentsPage } from './ui-components/ui-components-page'
 import { OnboardingPreviewPage } from './onboarding-preview-page'
@@ -36,6 +37,7 @@ export default function DevRoutes() {
       <Route path="/dev/chat-states" component={ChatStatesPage} />
       <Route path="/dev/tool-calls" component={ToolCallsPage} />
       <Route path="/dev/textures" component={TextureLabPage} />
+      <Route path="/dev/colors" component={ColorLabPage} />
       <Route path="/dev/ui-components" component={UiComponentsPage} />
       <Route path="/dev" component={DevIndexPage} />
     </Switch>

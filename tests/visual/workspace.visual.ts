@@ -931,15 +931,15 @@ describe('Workspace', () => {
       await expect(page.getByRole('button', { name: 'Close panel' })).toBeVisible()
       await takeSnapshot()
 
-      const rounded = page.getByRole('button', { name: 'Rounded', exact: true })
-      await rounded.click()
-      await expect(rounded).toHaveAttribute('aria-pressed', 'true')
-      await takeSnapshot('rounded font')
-
-      const mono = page.getByRole('button', { name: 'Mono', exact: true })
-      await mono.click()
-      await expect(mono).toHaveAttribute('aria-pressed', 'true')
-      await takeSnapshot('mono font')
+      for (const name of ['Rounded', 'Mono']) {
+        const font = page.getByRole('button', { name, exact: true })
+        await font.click()
+        await expect(font).toHaveAttribute('aria-pressed', 'true')
+        // Keep the debounced save from refetching the original fixture during capture.
+        await page.pauseClock()
+        await takeSnapshot(`${name.toLowerCase()} font`)
+        await page.resumeClock()
+      }
       expect(externalRequests).toEqual([])
     },
     {
@@ -947,6 +947,35 @@ describe('Workspace', () => {
         '': DEFAULT_VIEWPORT,
         short: { width: 920, height: 420 },
         mobile: { width: 393, height: 852 }
+      }
+    }
+  )
+
+  test(
+    'theme previews Default and Soft in a Tangerine workspace with square corners',
+    async page => {
+      await page.goto(WORKSPACE_PAGE)
+      await page.getByRole('button', { name: 'Theme' }).click()
+      const colors = page.getByRole('group', { name: 'Colors' })
+      const defaultColor = colors.getByRole('button', { name: 'Default' })
+      await expect(colors.getByRole('button', { name: 'Tangerine', pressed: true })).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Square', pressed: true })).toBeVisible()
+      await expect(defaultColor).toHaveAttribute('data-themed', 'false')
+      await expect(page.getByRole('button', { name: 'Soft', exact: true })).toBeVisible()
+      await expect(page.locator('html')).toHaveAttribute('data-themed', 'true')
+      await takeSnapshot()
+
+      await defaultColor.click()
+      await expect(defaultColor).toHaveAttribute('aria-pressed', 'true')
+      await expect(page.locator('html')).toHaveAttribute('data-themed', 'false')
+      await expect(page.locator('html[style*="--primary"]')).toHaveCount(0)
+    },
+    {
+      api: {
+        [`/api/workspaces/${WORKSPACE}`]: {
+          ...(API[`/api/workspaces/${WORKSPACE}`] as WorkspaceLayoutResponse),
+          theme: { font: 'sans', radius: 'square', agent: 'boxy', color: 'tangerine' }
+        }
       }
     }
   )

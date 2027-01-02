@@ -3,7 +3,7 @@ import { IconDots } from '@tabler/icons-react'
 
 import { resolveIdentityIcon } from '@/client/lib/identity-icon-registry'
 import { cn } from '@/client/lib/cn'
-import { DEFAULT_PRIMARY_COLOR, deriveThemeColors, resolveThemeColorOverrides } from '@/lib/themes'
+import { resolveThemeColorOverrides } from '@/lib/themes'
 import type { WorkspaceIcon as WorkspaceIconValue, WorkspaceLayout } from '@/lib/types'
 
 type WorkspaceIconProps = {
@@ -14,6 +14,10 @@ type WorkspaceIconProps = {
 }
 
 const DEFAULT_ICON = { type: 'glyph', value: 'cube', background: 'theme' } as const
+const DEFAULT_ICON_COLORS = {
+  primary: 'var(--default-primary)',
+  primaryForeground: 'var(--default-primary-foreground)'
+}
 
 export function WorkspaceIcon({
   icon,
@@ -37,7 +41,7 @@ export function WorkspaceIcon({
   const { type, value, background } = icon ?? DEFAULT_ICON
   const colors =
     background === 'theme'
-      ? (resolveThemeColorOverrides(workspaceTheme) ?? deriveThemeColors(DEFAULT_PRIMARY_COLOR))
+      ? (resolveThemeColorOverrides(workspaceTheme?.color) ?? DEFAULT_ICON_COLORS)
       : undefined
   const Glyph = type === 'glyph' && (value === 'dots' ? IconDots : resolveIdentityIcon(value))
   const size = colors ? 17 : 23

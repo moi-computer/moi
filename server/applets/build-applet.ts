@@ -4,6 +4,7 @@ import tailwind from 'bun-plugin-tailwind'
 import { realpathSync } from 'node:fs'
 import { basename, dirname, join, relative, sep } from 'path'
 
+import { palette } from '@/lib/palette'
 import { storeName } from '@/lib/store'
 import type { AppletKind, ViewConfig, WidgetConfig } from '@/lib/types'
 
@@ -196,6 +197,14 @@ function appletRuntimePlugin(
 // provides the same texture utilities available to host components.
 const HOST_THEME_PATH = packagePath('client', 'theme.css')
 
+// Reference the host's shades so Tailwind generates utilities without
+// shadowing the inherited palette with its own defaults on the applet root.
+const PALETTE_REFERENCE = Object.entries(palette)
+  .flatMap(([name, shades]) =>
+    Object.entries(shades).map(([step, value]) => `--color-${name}-${step}: ${value};`)
+  )
+  .join('\n')
+
 // The shadcn styling vocabulary, text-inlined from Moi's OWN node_modules the
 // same way theme.css is. Tailwind v4 only emits utilities it can resolve:
 // installed ui components lean on `tw-animate-css` (animate-in/out, fade,
@@ -258,6 +267,7 @@ async function writeSyntheticTailwindCss(
   const vocabulary = await Promise.all(SHADCN_VOCABULARY_PATHS.map(path => Bun.file(path).text()))
   const contents = [
     `@import 'tailwindcss';`,
+    `@theme reference {\n${PALETTE_REFERENCE}\n}`,
     await Bun.file(HOST_THEME_PATH).text(),
     ...vocabulary,
     // Mirror the host's shadcn base-layer default (client/index.css): token

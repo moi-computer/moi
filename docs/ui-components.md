@@ -28,45 +28,39 @@ pinned shadcn registry loader to read it, then recursively collects local
 dependencies and deduplicates files and npm packages. The CLI accepts only
 names from the bundled catalog, so installs work offline.
 
-Files under `ui-components/` are already install-ready:
+The package ships `registry.json` and `ui-components/`. Keep shared implementations
+in `ui-components/` and re-export them from `client/components/ui/` for the host.
+Document why any host-only copy is needed.
 
-- imports use sibling paths such as `./button` and `./utils`;
-- icons come from `@tabler/icons-react` with explicit strokes from the [icon rules](../.agents/rules/icons.md);
-- portalled overlays use `ScopedPortal` so applet-scoped styles still match;
-- Drawer portals into its view container instead of the page.
+## Adding or updating components
 
-Docs live in `ui-components/docs/`. The standard docs are the matching 4.21
-snapshot with Tabler icons and Moi installation commands. Button and Drawer
-have concise local docs.
+Generate shadcn components with `bunx --bun shadcn@4.21.0` using the repo’s
+`components.json` and `client/index.css` (Base Nova, Base UI, Tabler).
+Keep the generated API, markup, and styles with these adjustments.
 
-Components shared with the host are re-exported from `client/components/ui/`.
-Keep their implementations in `ui-components/`; the re-export coverage test is
-the source of truth for the shared set. A host-only compatibility copy should
-explain why it cannot use the registry source yet.
+- Use sibling imports such as `./button` and `./utils`.
+- Use `@tabler/icons-react` with explicit strokes from the [icon rules](../.agents/rules/icons.md).
+- Replace `secondary` and `secondary-foreground` colors with `accent` and
+  `accent-foreground`, including hover states. Keep `variant="secondary"`.
+- Use [`ScopedPortal` for overlays](#portals). Drawer stays inside its view.
+
+Update `registry.json` and format the changed files. Use Moi installation
+commands and Tabler examples in `ui-components/docs/`. Add a [preview](../.agents/rules/visual-tests.md)
+for each new `registry:ui` component.
 
 ## Updating the snapshot
 
-Generate components with `bunx --bun shadcn@4.21.0` using Base Nova, Base UI,
-and Tabler. Keep generated APIs, markup, and styles. Only rewrite imports to
-sibling paths, apply applet portal scoping and project icon strokes, and run repository formatting.
-Then update `registry.json`, docs, and the pinned `shadcn` dependency together.
-Convert doc examples to Tabler too, including imports, icon names, and icon types.
-
-Compare CLI output using the repository's `components.json` and `client/index.css`.
-Generated output depends on project settings and theme tokens.
-
-The package whitelist includes `registry.json` and `ui-components/`, which makes
-the same files available from packed or published installs.
+Update the pinned `shadcn` dependency, registry, and matching docs together.
+Preserve the local Button and Drawer docs.
 
 ## Build integration
 
-Every applet build starts from a CSS entry Moi generates
-(`writeSyntheticTailwindCss` → `.moi/.build/<kind>-tailwind.css`):
-`@import 'tailwindcss'`, followed by the shared theme, `tw-animate-css`,
-`shadcn/tailwind.css`, the applet variants, and `@source`. Moi inlines these
-styles from its own dependencies. Workspaces gain no CSS dependencies, and
-Tailwind emits only utilities used by the applet and its imported `.moi/ui/`
-files.
+Widgets and views inherit Moi’s palette, including custom Tailwind shades like
+`orange-500` and `neutral-350`. Run `moi bundle --force` to refresh older bundles.
+
+Moi generates `.moi/.build/<kind>-tailwind.css` with the shared theme,
+`tw-animate-css`, and `shadcn/tailwind.css`. Workspaces need no extra CSS
+dependencies. Tailwind emits only utilities used by the applet and its imports.
 
 ## Portals
 

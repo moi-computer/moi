@@ -67,25 +67,28 @@ describe('buildApplet', () => {
     expect(result.js).toContain('widgets/hello')
   })
 
-  test('maps widget and view fonts to workspace-owned variables', async () => {
+  test('maps widget and view fonts and colors to host variables', async () => {
     const [widget, view] = await Promise.all([
       buildApplet(join(FIXTURES, 'hello.tsx')),
       buildApplet(join(FIXTURES, 'hello.tsx'), undefined, 'view')
     ])
 
     for (const result of [widget, view]) {
-      expect(result.js).toContain('font-family: var(--sans)')
-      expect(result.js).toContain('font-family: var(--mono)')
-      expect(result.js).not.toContain('--font-sans: ui-sans-serif')
-      expect(result.js).not.toContain('--font-mono: ui-monospace')
+      const css = injectedCss(result.js)
+      expect(css).toContain('font-family: var(--sans)')
+      expect(css).toContain('font-family: var(--mono)')
+      expect(css).not.toContain('--font-sans: ui-sans-serif')
+      expect(css).not.toContain('--font-mono: ui-monospace')
+      for (const token of [
+        '--success',
+        '--color-orange-500',
+        '--color-neutral-600',
+        '--color-neutral-350'
+      ]) {
+        expect(css).toContain(`var(${token}`)
+        expect(css).not.toContain(`${token}:`)
+      }
     }
-  })
-
-  test('maps semantic success colors to the host-owned variable', async () => {
-    const result = await buildApplet(join(FIXTURES, 'hello.tsx'))
-
-    expect(result.js).toContain('var(--success)')
-    expect(result.js).not.toContain('--success:')
   })
 
   test('bundles additive texture effects for widgets and views', async () => {

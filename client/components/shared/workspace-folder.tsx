@@ -1,6 +1,6 @@
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { cn } from '@/client/lib/cn'
-import { getWorkspaceThemeColorStyle } from '@/client/runtime/workspace-theme'
+import { getWorkspaceColorProps } from '@/client/runtime/workspace-theme'
 import type { WorkspaceTheme } from '@/lib/types'
 
 const FOLDER = {
@@ -93,7 +93,7 @@ export function WorkspaceFolder({ children, theme, size = 'default' }: Workspace
   return (
     <span
       ref={ref}
-      style={theme && getWorkspaceThemeColorStyle(theme)}
+      {...getWorkspaceColorProps(theme?.color)}
       className={cn('relative block w-full', size === 'xl' ? 'h-64' : 'h-45')}
     >
       <svg

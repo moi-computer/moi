@@ -18,7 +18,7 @@ import { Spinner } from '@/client/components/ui/spinner'
 import { Button } from '@/client/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/client/components/ui/tooltip'
 import { hasRunningWorkspaceActivity, useLive } from '@/client/features/chat/chat-store'
-import { getWorkspaceThemeStyle } from '@/client/runtime/workspace-theme'
+import { getWorkspaceThemeProps } from '@/client/runtime/workspace-theme'
 import { resolveWorkspaceTheme } from '@/lib/themes'
 import { resolveUrl } from '@/lib/navigation'
 
@@ -129,7 +129,7 @@ function WorkspaceCard({ workspace }: WorkspaceCardProps) {
                 <Link
                   href={resolveUrl('moi:/chat', { workspaceId: workspace.id })}
                   aria-label={`Chat in ${name}`}
-                  style={getWorkspaceThemeStyle(theme)}
+                  {...getWorkspaceThemeProps(theme)}
                   className="absolute right-3 bottom-3 rounded-lg outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
                 >
                   <AgentBlobatar
@@ -153,7 +153,7 @@ function WorkspaceCard({ workspace }: WorkspaceCardProps) {
       >
         <div
           className="flex min-w-0 items-center gap-1.5 font-sans"
-          style={getWorkspaceThemeStyle(theme)}
+          {...getWorkspaceThemeProps(theme)}
         >
           <WorkspaceIcon
             icon={workspace.icon}

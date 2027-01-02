@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode, Ref } from 'react'
+import type { ComponentProps, ReactNode, Ref } from 'react'
 
 import { IconCircleCheckFilled } from '@tabler/icons-react'
 
@@ -6,7 +6,7 @@ import { AgentBlobatar } from '@/client/components/shared/agent-blobatar'
 import { useWorkspaceLayoutCtx } from '@/client/features/workspace/workspace-layout-context'
 import { BottomPanel } from '@/client/components/shared/bottom-panel'
 import { cn } from '@/client/lib/cn'
-import { getWorkspaceThemeStyle } from '@/client/runtime/workspace-theme'
+import { getWorkspaceColorProps, getWorkspaceRadiusStyle } from '@/client/runtime/workspace-theme'
 import {
   AGENT_THEMES,
   type AgentThemeConfig,
@@ -55,27 +55,22 @@ function ThemeOptionGroup({ children, className, gridClassName, label }: ThemeOp
   )
 }
 
-type ThemeOptionProps = {
+type ThemeOptionProps = ComponentProps<'button'> & {
   active: boolean
-  children: ReactNode
-  className?: string
-  onSelect: () => void
-  style?: CSSProperties
 }
 
-function ThemeOption({ active, children, className, onSelect, style }: ThemeOptionProps) {
+function ThemeOption({ active, children, className, ...props }: ThemeOptionProps) {
   return (
     <button
+      {...props}
       type="button"
       aria-pressed={active}
-      onClick={onSelect}
       className={cn(
         THEME_OPTION_CLASS,
         'flex items-center gap-2 p-3',
         className,
         !active && 'cursor-pointer pr-9 opacity-70 hover:opacity-100'
       )}
-      style={style}
     >
       <div className="flex flex-1 flex-col justify-center">{children}</div>
       {active && <IconCircleCheckFilled size={20} stroke={1.5} aria-hidden="true" />}
@@ -107,7 +102,7 @@ export function ThemePanel({ onClose, ref }: ThemePanelProps) {
             <ThemeOption
               key={key}
               active={key === theme.font}
-              onSelect={() => setTheme({ font: key })}
+              onClick={() => setTheme({ font: key })}
               style={{ fontFamily: config.sans }}
             >
               <span className="text-sm font-medium">{config.label}</span>
@@ -123,19 +118,12 @@ export function ThemePanel({ onClose, ref }: ThemePanelProps) {
             <ThemeOption
               key={key}
               active={key === theme.color}
-              className={preset.primary && 'bg-background text-foreground'}
-              onSelect={() => setTheme({ color: key })}
-              style={getWorkspaceThemeStyle({ ...theme, color: key })}
+              className="bg-background text-foreground"
+              onClick={() => setTheme({ color: key })}
+              {...getWorkspaceColorProps(key)}
             >
               <div className="flex gap-2">
-                <span
-                  className={cn(
-                    'flex size-5 shrink-0 items-center justify-center rounded-sm text-[9px] leading-none font-bold',
-                    preset.primary
-                      ? 'bg-primary text-primary-foreground'
-                      : 'bg-foreground text-background'
-                  )}
-                >
+                <span className="flex size-5 shrink-0 items-center justify-center rounded-sm bg-primary text-[9px] leading-none font-bold text-primary-foreground">
                   Aa
                 </span>
                 <span className="text-sm font-medium">{preset.label}</span>
@@ -153,8 +141,8 @@ export function ThemePanel({ onClose, ref }: ThemePanelProps) {
             <ThemeOption
               key={key}
               active={key === theme.radius}
-              onSelect={() => setTheme({ radius: key })}
-              style={getWorkspaceThemeStyle({ ...theme, radius: key })}
+              onClick={() => setTheme({ radius: key })}
+              style={getWorkspaceRadiusStyle(key)}
             >
               <div className="flex items-center gap-2">
                 <span
@@ -176,7 +164,7 @@ export function ThemePanel({ onClose, ref }: ThemePanelProps) {
             <ThemeOption
               key={key}
               active={key === theme.agent}
-              onSelect={() => setTheme({ agent: key })}
+              onClick={() => setTheme({ agent: key })}
             >
               <div className="flex items-center gap-2">
                 <span className="flex size-5 shrink-0 items-center justify-center">

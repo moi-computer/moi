@@ -44,6 +44,12 @@ const DEV_ROUTES: DevRouteEntry[] = [
     description: 'Interactive previews for every component in the local Moi registry.'
   },
   {
+    path: '/dev/colors',
+    title: 'Color lab',
+    description:
+      'Compare workspace colors, contrast ratios, collaboration cursors and theme tokens.'
+  },
+  {
     path: '/dev/textures',
     title: 'Texture lab',
     description: 'Every texture across color presets, dark mode, widget tokens, and vivid surfaces.'

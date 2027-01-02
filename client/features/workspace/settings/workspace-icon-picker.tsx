@@ -273,7 +273,7 @@ export function WorkspaceIconPicker() {
           className={cn(
             'flex h-72 w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed transition-colors',
             dragOver
-              ? 'border-primary bg-primary/5 text-primary'
+              ? 'border-foreground bg-primary/5 text-foreground'
               : 'border-border text-muted-foreground hover:border-muted-foreground/30 hover:text-foreground'
           )}
         >

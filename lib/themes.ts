@@ -1,5 +1,8 @@
 import type { TraitOverrides } from 'blobatar'
 import { wcagLuminance } from 'culori'
+import colors from 'tailwindcss/colors'
+
+import { palette } from './palette'
 
 export type FontTheme =
   | 'sans'
@@ -93,47 +96,22 @@ export type ColorTheme =
   | 'paper'
   | 'rose'
   | 'tangerine'
-  | 'sand'
+  | 'lemon'
   | 'mint'
   | 'sky'
   | 'lavender'
 
-export const DEFAULT_PRIMARY_COLOR = 'oklch(0.205 0 0)'
-
-function foregroundForPrimary(primary: string): string {
-  return wcagLuminance(primary) > 0.3 ? 'oklch(0 0 0)' : 'oklch(1 0 0)'
+export function deriveThemeColors(primary: string) {
+  return {
+    primary,
+    primaryForeground: wcagLuminance(primary) > 0.3 ? colors.black : colors.white
+  }
 }
-
-const THEME_COLOR_DERIVATIONS = {
-  primary: primary => primary,
-  primaryForeground: primary => foregroundForPrimary(primary),
-  background: () => 'color-mix(in srgb, var(--primary) 2%, oklch(1 0 0) 98%)',
-  foreground: () => 'color-mix(in srgb, var(--primary) 20%, oklch(0 0 0) 80%)',
-  muted: () => 'color-mix(in srgb, var(--background) 95%, var(--foreground) 5%)',
-  mutedForeground: () => 'color-mix(in srgb, var(--background) 50%, var(--foreground) 50%)',
-  accent: () => 'color-mix(in srgb, var(--primary) 3%, var(--foreground) 4%)',
-  accentForeground: () => 'var(--foreground)',
-  border: () => 'color-mix(in srgb, var(--foreground) 7%, transparent)',
-  ring: () => 'color-mix(in srgb, var(--background) 50%, var(--primary) 50%)'
-} satisfies Record<string, (primary: string) => string>
-
-export type ThemeColorToken = keyof typeof THEME_COLOR_DERIVATIONS
-export type ThemeColors = Record<ThemeColorToken, string>
 
 export type ColorThemeConfig = {
   label: string
   // undefined primary = no override, reveals :root defaults
   primary?: string
-}
-
-export const THEME_COLOR_TOKENS = Object.keys(THEME_COLOR_DERIVATIONS) as ThemeColorToken[]
-
-export function deriveThemeColors(primary: string): ThemeColors {
-  const colors = {} as ThemeColors
-  for (const token of THEME_COLOR_TOKENS) {
-    colors[token] = THEME_COLOR_DERIVATIONS[token](primary)
-  }
-  return colors
 }
 
 export const COLOR_THEMES: Record<ColorTheme, ColorThemeConfig> = {
@@ -148,11 +126,11 @@ export const COLOR_THEMES: Record<ColorTheme, ColorThemeConfig> = {
   },
   tangerine: {
     label: 'Tangerine',
-    primary: 'oklch(0.6886 0.22 37.15)'
+    primary: palette.orange[500]
   },
-  sand: {
-    label: 'Sand',
-    primary: 'oklch(0.8334 0.1271 67.80)'
+  lemon: {
+    label: 'Lemon',
+    primary: 'oklch(0.9576 0.2022 111.77)'
   },
   mint: {
     label: 'Tropics',
@@ -199,10 +177,7 @@ export function resolveWorkspaceTheme(theme?: Partial<WorkspaceTheme>): Workspac
   }
 }
 
-export function resolveThemeColorOverrides(
-  theme?: Partial<WorkspaceTheme>
-): ThemeColors | undefined {
-  const resolved = resolveWorkspaceTheme(theme)
-  const { primary } = COLOR_THEMES[resolved.color]
+export function resolveThemeColorOverrides(color?: ColorTheme) {
+  const primary = color && COLOR_THEMES[color]?.primary
   return primary ? deriveThemeColors(primary) : undefined
 }

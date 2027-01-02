@@ -1,6 +1,6 @@
 import { WorkspaceFolder } from '@/client/components/shared/workspace-folder'
 import { cn } from '@/client/lib/cn'
-import { getWorkspaceThemeStyle } from '@/client/runtime/workspace-theme'
+import { getWorkspaceThemeProps } from '@/client/runtime/workspace-theme'
 import type { WorkspacePreview as Preview, WorkspaceTheme } from '@/lib/types'
 
 type WorkspacePreviewProps = {
@@ -38,7 +38,6 @@ export function WorkspacePreview({ preview, theme }: WorkspacePreviewProps) {
   const thumbnails = preview ? [...preview.thumbnails].reverse() : []
   const slots = THUMBNAIL_STYLES.slice(THUMBNAIL_STYLES.length - thumbnails.length)
   const firstUserMessage = preview?.firstUserMessage
-  const themeStyle = getWorkspaceThemeStyle(theme)
 
   return (
     <WorkspaceFolder theme={theme}>
@@ -67,7 +66,7 @@ export function WorkspacePreview({ preview, theme }: WorkspacePreviewProps) {
         <span className="absolute inset-x-[12%] top-[22%] flex justify-end">
           <span
             aria-hidden="true"
-            style={themeStyle}
+            {...getWorkspaceThemeProps(theme)}
             className={cn(
               'w-max max-w-40 origin-center rounded-lg bg-card px-3 py-2 font-sans shadow-xs',
               'animate-in transition-transform duration-300 ease-out fade-in',

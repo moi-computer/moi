@@ -3,10 +3,8 @@
  * and applet bundles (server/applets/build-applet.ts inlines this file into the
  * applet's synthetic CSS).
  *
- * The actual CSS variables (`--sans`, `--mono`, `--background`, etc.)
- * are owned by the host and declared on `:root` / `.dark` in
- * `client/index.css`. Collaboration colors are scoped to `[data-collab-color]`
- * elements. This file only maps Tailwind's `--font-*` /
+ * The host declares fonts and radius in client/index.css and colors in
+ * client/colors.css. This file maps Tailwind's `--font-*` /
  * `--color-*` / `--radius-*` tokens onto those host-owned variables via
  * `@theme inline`,
  * which:
@@ -46,9 +44,6 @@
   --color-collab: var(--collab);
   --color-collab-foreground: var(--collab-foreground);
 
-  /* shadcn compatibility: secondary surfaces and chart palettes. */
-  --color-secondary: var(--secondary);
-  --color-secondary-foreground: var(--secondary-foreground);
   --color-chart-1: var(--chart-1);
   --color-chart-2: var(--chart-2);
   --color-chart-3: var(--chart-3);

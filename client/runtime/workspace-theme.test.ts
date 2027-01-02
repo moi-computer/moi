@@ -1,103 +1,64 @@
 import { describe, expect, test } from 'bun:test'
+import colors from 'tailwindcss/colors'
 
 import {
   COLOR_THEMES,
   DEFAULT_WORKSPACE_THEME,
   FONT_THEMES,
   RADIUS_THEMES,
-  deriveThemeColors,
+  type ColorTheme,
   type FontTheme,
   type RadiusTheme
 } from '@/lib/themes'
 
-import {
-  getWorkspaceThemeColorStyle,
-  getWorkspaceThemeFontStyle,
-  getWorkspaceThemeRadiusStyle,
-  getWorkspaceThemeStyle
-} from './workspace-theme'
+import { getWorkspaceColorProps, getWorkspaceThemeProps } from './workspace-theme'
 
-describe('getWorkspaceThemeStyle', () => {
-  test('inherits stylesheet fonts for the default workspace theme', () => {
-    const style = getWorkspaceThemeStyle(undefined)
-
-    expect(style['--sans']).toBeUndefined()
-    expect(style['--mono']).toBeUndefined()
-    expect(style['--primary']).toBeUndefined()
-    expect(style['--radius']).toBeUndefined()
-    expect(style['--secondary']).toBeUndefined()
-    expect(style['--secondary-foreground']).toBeUndefined()
+describe('workspace theme props', () => {
+  test('inherits stylesheet defaults without activating a color scope', () => {
+    const props = getWorkspaceThemeProps(undefined)
+    expect(props['data-themed']).toBeUndefined()
+    expect(Object.values(props.style).every(value => value === undefined)).toBe(true)
   })
 
-  test('inherits stylesheet fonts for an invalid font preset', () => {
-    expect(
-      getWorkspaceThemeFontStyle({ ...DEFAULT_WORKSPACE_THEME, font: 'missing' as FontTheme })
-    ).toEqual({ '--sans': undefined, '--mono': undefined })
+  test('inherits omitted colors and resets explicit Default colors', () => {
+    expect(getWorkspaceColorProps()).toEqual({ style: {} })
+    expect(getWorkspaceColorProps('default')).toEqual({ 'data-themed': false, style: {} })
+    expect(getWorkspaceThemeProps(DEFAULT_WORKSPACE_THEME)['data-themed']).toBe(false)
   })
 
-  test('inherits the stylesheet radius for an invalid radius preset', () => {
-    expect(
-      getWorkspaceThemeRadiusStyle({
-        ...DEFAULT_WORKSPACE_THEME,
-        radius: 'missing' as RadiusTheme
-      })
-    ).toEqual({ '--radius': undefined })
-  })
-
-  test('combines selected font and color variables', () => {
-    const primary = COLOR_THEMES.paper.primary
-    if (!primary) throw new Error('expected paper primary')
-    const colors = deriveThemeColors(primary)
-    const style = getWorkspaceThemeStyle({
-      font: 'blobby',
-      color: 'paper',
-      radius: 'squishy',
-      agent: 'blob'
+  test('falls back to the default theme for invalid saved presets', () => {
+    const props = getWorkspaceThemeProps({
+      ...DEFAULT_WORKSPACE_THEME,
+      color: 'missing' as ColorTheme,
+      font: 'missing' as FontTheme,
+      radius: 'missing' as RadiusTheme
     })
-
-    expect(style).toMatchObject({
-      '--sans': FONT_THEMES.blobby.sans,
-      '--mono': FONT_THEMES.blobby.mono,
-      '--primary': colors.primary,
-      '--primary-foreground': colors.primaryForeground,
-      '--background': colors.background,
-      '--foreground': colors.foreground,
-      '--accent': colors.accent,
-      '--accent-foreground': colors.accentForeground,
-      '--vivid-background': 'var(--primary)',
-      '--vivid-foreground': 'var(--primary-foreground)',
-      '--secondary': 'var(--accent)',
-      '--secondary-foreground': 'var(--accent-foreground)',
-      '--border': colors.border,
-      '--ring': colors.ring,
-      '--radius': RADIUS_THEMES.squishy.radius
-    })
+    expect(props).toEqual(getWorkspaceThemeProps(DEFAULT_WORKSPACE_THEME))
   })
 
-  test('builds font, color, and radius styles independently', () => {
+  test('scopes the swatch without overriding values derived by CSS', () => {
     const theme = {
       font: 'blobby',
       color: 'paper',
       radius: 'squishy',
       agent: 'boxy'
     } as const
-    const primary = COLOR_THEMES.paper.primary
-    if (!primary) throw new Error('expected paper primary')
-    const colors = deriveThemeColors(primary)
-
-    expect(getWorkspaceThemeFontStyle(theme)).toEqual({
-      '--sans': FONT_THEMES.blobby.sans,
-      '--mono': FONT_THEMES.blobby.mono
+    const swatch = {
+      '--primary': COLOR_THEMES.paper.primary,
+      '--primary-foreground': colors.white
+    }
+    expect(getWorkspaceColorProps(theme.color)).toEqual({
+      'data-themed': true,
+      style: swatch
     })
-    expect(getWorkspaceThemeColorStyle(theme)).toMatchObject({
-      '--primary': colors.primary,
-      '--background': colors.background,
-      '--foreground': colors.foreground,
-      '--accent': colors.accent
-    })
-    expect(getWorkspaceThemeColorStyle(theme)['--radius']).toBeUndefined()
-    expect(getWorkspaceThemeRadiusStyle(theme)).toEqual({
-      '--radius': RADIUS_THEMES.squishy.radius
+    expect(getWorkspaceThemeProps(theme)).toEqual({
+      'data-themed': true,
+      style: {
+        ...swatch,
+        '--sans': FONT_THEMES.blobby.sans,
+        '--mono': FONT_THEMES.blobby.mono,
+        '--radius': RADIUS_THEMES.squishy.radius
+      }
     })
   })
 })

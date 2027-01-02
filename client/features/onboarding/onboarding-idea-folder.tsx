@@ -3,7 +3,7 @@ import { WorkspaceFolder } from '@/client/components/shared/workspace-folder'
 import { WorkspaceIcon } from '@/client/components/shared/workspace-icon'
 import { cn } from '@/client/lib/cn'
 import { resolveIdentityIcon } from '@/client/lib/identity-icon-registry'
-import { getWorkspaceThemeStyle } from '@/client/runtime/workspace-theme'
+import { getWorkspaceThemeProps } from '@/client/runtime/workspace-theme'
 import { resolveWorkspaceTheme } from '@/lib/themes'
 import type { OnboardingIdea } from '@/lib/onboarding'
 
@@ -31,7 +31,7 @@ export function OnboardingIdeaFolder({ idea, state, onSelect }: OnboardingIdeaFo
       aria-busy={state === 'building'}
       disabled={state !== 'available'}
       onClick={onSelect}
-      style={getWorkspaceThemeStyle(theme)}
+      {...getWorkspaceThemeProps(theme)}
       className={cn(
         'group mx-auto flex w-full max-w-sm min-w-0 flex-col rounded-2xl text-left font-sans text-foreground outline-none',
         (state === 'building' || state === 'failed') && [

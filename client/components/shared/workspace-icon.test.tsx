@@ -1,24 +1,25 @@
 import { expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
+import colors from 'tailwindcss/colors'
 
-import { COLOR_THEMES, DEFAULT_PRIMARY_COLOR, deriveThemeColors } from '@/lib/themes'
+import { COLOR_THEMES } from '@/lib/themes'
 
 import { WorkspaceIcon } from './workspace-icon'
 
-test('workspace icon paints themed glyphs with primary foreground', () => {
+test.each([
+  ['mint', colors.white],
+  ['lemon', colors.black]
+] as const)('workspace icon uses the expected glyph contrast for %s', (color, foreground) => {
   const html = renderToStaticMarkup(
     <WorkspaceIcon
       icon={{ type: 'glyph', value: 'rocket', background: 'theme' }}
       fallbackIconUrl="/agent.svg"
-      workspaceTheme={{ font: 'sans', color: 'rose', radius: 'soft', agent: 'boxy' }}
+      workspaceTheme={{ font: 'sans', color, radius: 'soft', agent: 'boxy' }}
     />
   )
 
-  expect(html).toContain(`fill="${COLOR_THEMES.rose.primary}"`)
-  expect(html).toContain(
-    `stroke="${deriveThemeColors(COLOR_THEMES.rose.primary ?? DEFAULT_PRIMARY_COLOR).primaryForeground}"`
-  )
-  expect(html).toContain('<svg')
+  expect(html).toContain(`fill="${COLOR_THEMES[color].primary}"`)
+  expect(html).toContain(`stroke="${foreground}"`)
 })
 
 test('workspace icon renders uploads and provider fallbacks as images', () => {
@@ -53,5 +54,6 @@ test('workspaces without an icon or harness use the cube with the default theme'
   const html = renderToStaticMarkup(<WorkspaceIcon />)
 
   expect(html).toContain('tabler-icon-cube')
-  expect(html).toContain(`fill="${DEFAULT_PRIMARY_COLOR}"`)
+  expect(html).toContain('fill="var(--default-primary)"')
+  expect(html).toContain('stroke="var(--default-primary-foreground)"')
 })

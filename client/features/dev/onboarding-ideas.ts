@@ -38,7 +38,7 @@ export const onboardingIdeas: OnboardingIdea[] = [
     id: 'berlin-plans',
     name: 'Berlin plans',
     icon: 'compass',
-    theme: { font: 'rounded', color: 'sand' },
+    theme: { font: 'rounded', color: 'lemon' },
     description:
       'Turn Berlin guides and cinema emails into a short list of places and plans. Keep booked outings handy and save interesting finds for later.',
     views: [

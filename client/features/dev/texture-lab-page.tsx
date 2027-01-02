@@ -2,9 +2,8 @@ import { Fragment } from 'react'
 import { Link } from 'wouter'
 
 import { cn } from '@/client/lib/cn'
-import { getWorkspaceThemeStyle } from '@/client/runtime/workspace-theme'
-import { COLOR_THEMES, DEFAULT_WORKSPACE_THEME } from '@/lib/themes'
-import type { ColorTheme, WorkspaceTheme } from '@/lib/themes'
+import { getWorkspaceColorProps } from '@/client/runtime/workspace-theme'
+import { COLOR_THEMES, type ColorTheme } from '@/lib/themes'
 
 const TEXTURES = [
   { label: 'Checker', className: 'texture-checker' },
@@ -38,11 +37,8 @@ type TexturePreviewProps = {
 }
 
 function TexturePreview({ color, mode, textureClassName, textureLabel }: TexturePreviewProps) {
-  const theme: WorkspaceTheme = { ...DEFAULT_WORKSPACE_THEME, color }
-  const style = getWorkspaceThemeStyle(theme)
-
   return (
-    <div className={cn('h-full', mode === 'dark' && 'dark')} style={style}>
+    <div className={cn('h-full', mode === 'dark' && 'dark')} {...getWorkspaceColorProps(color)}>
       <div
         data-vivid={mode === 'vivid' || undefined}
         aria-label={`${COLOR_THEMES[color].label}, ${textureLabel}, ${mode}`}
@@ -89,10 +85,7 @@ export function TextureLabPage() {
         {COLOR_THEME_KEYS.map(color => (
           <section key={color}>
             <div className="mb-3 flex items-center gap-2">
-              <span
-                style={getWorkspaceThemeStyle({ ...DEFAULT_WORKSPACE_THEME, color })}
-                className="size-3 rounded-full bg-primary"
-              />
+              <span {...getWorkspaceColorProps(color)} className="size-3 rounded-full bg-primary" />
               <h2 className="text-lg font-medium">{COLOR_THEMES[color].label}</h2>
               <span className="font-mono text-xs text-muted-foreground">{color}</span>
             </div>

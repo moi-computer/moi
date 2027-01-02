@@ -1,12 +1,13 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
-import { wcagContrast } from 'culori'
+import { converter, wcagContrast } from 'culori'
+import colors from 'tailwindcss/colors'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'path'
 
+import { palette } from '@/lib/palette'
 import {
   COLOR_THEMES,
-  DEFAULT_PRIMARY_COLOR,
   DEFAULT_WORKSPACE_THEME,
   deriveThemeColors,
   resolveWorkspaceTheme
@@ -17,10 +18,11 @@ import { loadLayout, saveLayout } from '../workspaces/layout'
 import { applyThemeUpdate } from '../workspaces/theme'
 
 describe('color themes', () => {
-  test('keeps the default primary source aligned with the root theme', async () => {
-    const css = await Bun.file(join(import.meta.dir, '../../client/index.css')).text()
-
-    expect(css).toContain(`--primary: ${DEFAULT_PRIMARY_COLOR};`)
+  test('keeps the default icon and vivid surface readable', async () => {
+    const css = await Bun.file(join(import.meta.dir, '../../client/colors.css')).text()
+    expect(css).toContain('--default-primary: var(--color-neutral-600);')
+    expect(css).toContain('--default-primary-foreground: var(--color-white);')
+    expect(wcagContrast(palette.neutral[600], colors.white)).toBeGreaterThanOrEqual(3)
   })
 
   // index.html carries a hardcoded first-paint background, because the
@@ -30,32 +32,34 @@ describe('color themes', () => {
   // which nothing else would catch.
   test('keeps the shell first-paint background aligned with --muted', async () => {
     const html = await Bun.file(join(import.meta.dir, '../../client/index.html')).text()
-    const indexCss = await Bun.file(join(import.meta.dir, '../../client/index.css')).text()
+    const colorCss = await Bun.file(join(import.meta.dir, '../../client/colors.css')).text()
 
     const shellBackground = html.match(/html \{\s*background:\s*([^;]+);/)?.[1]?.trim()
-    const root = indexCss.match(/:root \{([\s\S]*?)\n\}/)?.[1]
+    const root = colorCss.match(/:root\b[^{]*\{([\s\S]*?)\n\}/)?.[1]
     const muted = root?.match(/--muted:\s*([^;]+);/)?.[1]?.trim()
 
-    expect(shellBackground).toBeDefined()
-    expect(muted).toBeDefined()
-    expect(shellBackground).toBe(muted)
+    if (!shellBackground) throw new Error('Missing first-paint background')
+    expect(muted).toBe('var(--color-neutral-100)')
+    const rgb = converter('rgb')
+    expect(rgb(shellBackground)).toEqual(rgb(palette.neutral[100]))
     expect(html).toContain('<meta name="color-scheme" content="light" />')
   })
 
   test('keeps the selected primary and chooses readable text for light and dark inputs', () => {
     expect(deriveThemeColors('oklch(1 0 0)')).toMatchObject({
       primary: 'oklch(1 0 0)',
-      primaryForeground: 'oklch(0 0 0)'
+      primaryForeground: colors.black
     })
     expect(deriveThemeColors('oklch(0 0 0)')).toMatchObject({
       primary: 'oklch(0 0 0)',
-      primaryForeground: 'oklch(1 0 0)'
+      primaryForeground: colors.white
     })
   })
 
   test('preset primary and foreground colors meet the contrast floor', () => {
     for (const preset of Object.values(COLOR_THEMES)) {
-      const primary = preset.primary ?? DEFAULT_PRIMARY_COLOR
+      const { primary } = preset
+      if (!primary) continue
       const normal = deriveThemeColors(primary)
       expect(wcagContrast(primary, normal.primaryForeground)).toBeGreaterThanOrEqual(3)
     }
