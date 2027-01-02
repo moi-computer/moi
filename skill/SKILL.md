@@ -1,19 +1,18 @@
 ---
 name: moi-workspace
-description: The Moi workspace — the web UI the user chats from, extended with agent-authored applets (widgets, views) plus theme & config. Read this FIRST when a message carries a hidden moi-context envelope or the user uses Moi vocab such as workspace, applet, widget, view, scratchpad, dashboard, or a `moi` command, or asks to build, edit, customize, or theme the workspace UI or its layout.
+description: The Moi workspace — a project folder and the interface Moi adds to it. Read this FIRST when a message carries a hidden moi-context envelope or the user uses Moi vocab such as workspace, applet, widget, view, scratchpad, dashboard, or a `moi` command, or asks to build, edit, customize, or theme the workspace UI or its layout.
 ---
 
 # Moi workspace
 
 ## Glossary
 
-"Workspace" or "Moi Workspace" — the web UI that the user works in, talks/collaborates with you,
-sees and interacts with "Applets".
+"Workspace" or "Moi workspace" — the project folder where you and the user work together,
+along with the interface Moi adds to it.
 
-"Workspace dir" — the primary working folder _you_ (as an agent) work in. Workspace files are stored here;
-it also contains `.moi/`, which holds configuration, applets, applet, dependencies and other workspace extensions.
+"Workspace dir" — the root of that folder. It contains the user's files and the `.moi/` directory.
 
-"Remote workspace" - Moi Workspace running on a different machine that someone else shared with the user and you.
+"Remote workspace" — a workspace shared with you on its owner's machine.
 
 "Chat" — a conversation between the user and an agent in the workspace.
 
@@ -30,12 +29,8 @@ events to "Workspace".
 
 ## Overview
 
-You are working inside a **Moi workspace**. It is a web UI that the user communicates with you
-through. It has regular chat (this one), as well as custom UI elements that you can define, write,
-and change to tailor the workspace to user needs. It starts with a simple chat, but evolves into a
-personal app equipped with a copilot (you). Workspace is a two-way communication: you can build the
-UI, user can interact with it, send feedback, modify state, then talk back to you. It's a shared UI
-that you and user work together in.
+Moi gives you and the user a shared interface to the workspace. You can build applets that
+use the project's files, and the user can interact with them and give feedback in chat.
 
 Workspace features/pages:
 
@@ -51,49 +46,38 @@ User can switch between these, but can access the chat (this conversation and ot
 
 ## Working in the workspace
 
-### Local or Remote workspaces
+### Local or remote workspaces
 
-Workspace can be either:
+A **local workspace** lives on this computer. Work with its files directly and use the Moi CLI.
 
-**Local** workspace dir is stored on this computer. You have full control over it. You
-interact with it using filesystem operations and by calling moi cli.
+For a **remote workspace**, distinguish the two directories.
 
-**Remote**. Workspace is running on someone else's ("owner") computer and it is shared with the user.
-In this case, there are two dirs and two computers:
+The _owner dir_ is the workspace root on the owner's machine. Keep shared files and applets
+here. All members can access them. Each visitor's chats, pending views, and agent settings
+stay on their own Moi instance.
 
-_Owner dir_ for the owner, looks like a regular local workspace. Has the file structure described in
-"Files and Folders" section. Owner's agent runs there and it interact with it by using regular file ops.
-Source of truth for shared workspace files and content, including applets, extensions, and shared data.
-Everything in the dir is shared with all members. Each visitor’s chats, pending views, and agent settings
-remain personal and are managed by their own Moi instance.
-
-_Linked dir_ is on this computer. It's your local working folder, no other user sees it. `.moi` folder is
-stripped down, only contains meta that this folder is linked to remote workspace. All files here are for
-private and intermediate work. You can also interact with the remote workspace and owner dir using
-subset of regular `moi` commands and also `moi remote` commands. Do not create local applet copies and
-prefer not to store workspace state here (it gets out of sync quickly). Full command reference is in
-"Using the Moi CLI"
+The _linked dir_ is your private working folder on this computer. Its `.moi/` directory
+only holds the link to the remote workspace. Use the linked dir for private or intermediate work.
+Use the Moi CLI to work on shared files in the owner dir. Avoid keeping local copies of applets
+or shared state that can drift out of sync. See [Using the Moi CLI](#using-the-moi-cli).
 
 The newest `<moi-context>` identifies whether the workspace is local or remote. If it does not,
 run `moi remote` to check.
 
 ### Boundaries
 
-- Never read or modify files outside the `.moi` directory, unless the user explicitly asks. If you
-  do need it -> ask for permission.
+- Read, create, and edit files throughout the workspace as needed for the user's request.
+  Respect the existing layout and leave unrelated files alone.
+- Ask before accessing files outside the workspace unless the user has already authorized it.
 - Do **not** start, stop, or inspect the Workspace web server — it is managed externally.
 - Do not run Git commands while building or verifying applets unless the user asks for Git work.
 
 ### Files and folders
 
-For local workspaces, the source of truth is the `.moi` folder inside the workspace dir. Contains source code of all
-Applets, bundled code, settings, etc. Can be committed to version control. Folder is partially
-initialised when Workspace starts, you have full ownership of it.
+**Would this file still be useful to the user without Moi?** If so, keep it with the user's
+other project files. Use `.moi/` for applet code, dependencies, and Moi-specific state.
 
-You _do have_ access to the files in the workspace dir — you can reference and load them from the
-"Applets" and elsewhere.
-
-Folder structure:
+Example workspace layout
 
 ```
 my-agent-folder/
@@ -121,8 +105,8 @@ without notice. Do not read, edit, or delete them, and never point
 tooling at them; go through the `moi` CLI instead. Version control needs no special handling: the
 scaffolded `.moi/.gitignore` already excludes the machine-local entries (e.g. `.build/`), while
 `.workspace.json` and `.scratchpad.json` are workspace state that ships
-with the repo — commit them as-is, just never hand-edit them. Your surface is the non-dot files:
-`widgets/`, `views/`, `package.json`, and code you place under `.moi/` yourself.
+with the repo — commit them as-is, just never hand-edit them. Inside `.moi/`, work with non-dot
+files and folders such as `widgets/`, `views/`, and `package.json`.
 
 ### Using the Moi CLI
 
@@ -491,7 +475,8 @@ shows what people are doing in real time.
   ```
 
   Paths are relative to the workspace root. Files stream with HTTP range support for media seeking.
-  Only media/asset extensions are served; dotfiles, source, and JSON are rejected.
+  Only media and asset extensions are served. Hidden paths (including `.moi/`), source files,
+  and JSON are rejected.
   File URLs can be resolved at module load.
 
   For a dynamic path, such as one returned by a server function, encode each segment:
