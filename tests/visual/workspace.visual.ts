@@ -9,6 +9,7 @@ import type {
   WorkspaceLayoutResponse,
   WorkspaceState
 } from '@/lib/types'
+import { scopeAppletCss } from '@/server/applets/applet-css'
 
 import { API, HARNESSES, suite, WORKSPACE } from './fixtures'
 
@@ -367,6 +368,71 @@ test('new widget stages a removable instruction and the draft survives login exp
   await expect(composer).toHaveValue('A weekly reading list')
   await expect(chip).toBeVisible()
 })
+
+test(
+  'Overview shares widget utilities without sharing overrides',
+  async page => {
+    const path = `/api/workspaces/${WORKSPACE}`
+    let widgetGrid = [
+      { i: 'shipped', x: 0, y: 0 },
+      { i: 'planned', x: 2, y: 0 }
+    ]
+    await page.route(`**${path}`, route => {
+      if (route.request().method() === 'PUT') {
+        widgetGrid = widgetGrid.filter(item => item.i !== 'shipped')
+        return route.fulfill({ status: 204 })
+      }
+      return route.fulfill({ json: { ...(API[path] as WorkspaceLayoutResponse), widgetGrid } })
+    })
+    for (const [name, label, color] of [
+      ['shipped', 'Shipped', '#11634f'],
+      ['planned', 'Planned', '#584397']
+    ]) {
+      const css = scopeAppletCss(
+        `@layer base { :root { visibility: hidden } }
+         @layer utilities {
+           :root { display: grid }
+           :root { place-items: center }
+           :root { color: white }
+           :root { visibility: visible; font-weight: 600; background: black }
+           :root { background: ${color} }
+         }`,
+        `widgets/${name}`,
+        { shareUtilities: true }
+      )
+      await page.route(`**/widgets/${name}/module?*`, route =>
+        route.fulfill({
+          contentType: 'text/javascript',
+          body: `export const __moiWidgetScope = "${name}";
+            export const __moiAppletCss = ${JSON.stringify(css)};
+            export default () => "${label}"`
+        })
+      )
+    }
+    await page.goto(WORKSPACE_PAGE)
+    const shipped = page.getByText('Shipped', { exact: true })
+    const planned = page.getByText('Planned', { exact: true })
+    await expect(shipped).toBeVisible()
+    await expect(planned).toBeVisible()
+    await takeSnapshot('independent widget colors')
+    await page.getByRole('button', { name: 'Customize', exact: true }).click()
+    await page.addStyleTag({ content: '[class~="group/widget"] { transform: none !important }' })
+    const first = page.locator('[data-applet-thumbnail="widgets/shipped"]')
+    await first.hover()
+    await first.getByRole('button', { name: 'Hide widget' }).click()
+    await expect(first).toHaveCount(0)
+    await page.getByRole('button', { name: 'Done', exact: true }).click()
+    await expect(shipped).toHaveCount(0)
+    await expect(planned).toBeVisible()
+  },
+  {
+    api: {
+      [`/api/workspaces/${WORKSPACE}/widgets`]: {
+        widgets: ['shipped', 'planned'].map(id => ({ id, config: { colSpan: 2, rowSpan: 1 } }))
+      }
+    }
+  }
+)
 
 test(
   'edit a widget in the current chat draft',

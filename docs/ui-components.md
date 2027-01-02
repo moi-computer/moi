@@ -60,13 +60,68 @@ the same files available from packed or published installs.
 
 ## Build integration
 
-Every applet build starts from a CSS entry Moi generates
-(`writeSyntheticTailwindCss` → `.moi/.build/<kind>-tailwind.css`):
-`@import 'tailwindcss'`, followed by the shared theme, `tw-animate-css`,
-`shadcn/tailwind.css`, the applet variants, and `@source`. Moi inlines these
-styles from its own dependencies. Workspaces gain no CSS dependencies, and
-Tailwind emits only utilities used by the applet and its imported `.moi/ui/`
-files.
+Moi generates a shared entry and a vocabulary file in `.moi/.build/tailwind/`
+for each build batch. The host applies Tailwind preflight once. The entry
+imports the theme and utilities in their original layers, adds Moi's theme
+and scoped base defaults, and uses `@reference` for `tw-animate-css` and
+`shadcn/tailwind.css`. Applets get the variants, utilities and keyframes they
+use without repeating the host's unconditional animation registrations.
+
+`bun-plugin-tailwind` scans both the configured root and the bundle's module
+graph. The root contains only these CSS inputs, not sibling applets or previous
+bundles. The graph supplies the classes, including imports from `.moi/ui/` and
+lazy modules. `source(none)` would disable that graph scan too. Moi excludes
+`tailwind-merge` itself from the scanner: its dictionary lists utilities to
+resolve conflicts, not styles to emit. Calls to `twMerge` and `cn` are still
+scanned, and the workspace's own library is bundled unchanged.
+
+Imported CSS is scoped to the applet. For relational variants, the scoper
+narrows `.item:is(.group:has(input) *)` to
+`.item:is(.group:has(input) :where(.item))`. This lets the browser skip
+unrelated elements without changing specificity or ancestor order.
+Local images and fonts referenced by `url()` use the same hashed files as JS
+imports. Relative URLs in stylesheets resolve from that stylesheet. URLs in
+Tailwind utilities resolve from the applet entry's directory, not `.build/`.
+Each bundle records its stylesheet and asset inputs in a private
+`.css-inputs.json` so changes to nested imports trigger a rebuild. This
+includes local `@import` and `@reference` files that Tailwind inlines before
+Bun processes the CSS.
+
+The entry exports its CSS with the component. The host accepts styles from
+the current import only, so a late response from an older build cannot change
+the colors on the next mount. The legacy CSS registry still supports older
+hosts and bundles. Run `moi bundle` to rebuild applets that predate the
+stylesheet input manifest.
+
+### Sharing widget styles
+
+Overview can mount many widgets at once. A single union of their utilities
+would make a class from one widget work in another and could change which
+rule wins. Instead, [the compiler](../server/applets/applet-css.ts) marks
+groups of four top-level rules in the generated utilities layer. A form feed
+is valid CSS whitespace, so the full sheet still works on older hosts. Groups
+never split a media query. Layers containing keyframes or other unsupported
+at-rules stay local.
+
+[The host](../client/features/applets/widget-utilities.ts) shares groups only
+when their CSS is identical apart from the mount selector **and** they occupy
+the same position in the layer. Each position has an ordered stylesheet.
+Only participating roots get the group's class. `:where()` keeps the scope's
+specificity unchanged. Replacing a cached build releases its group references;
+the last mounted copy removes the live rules. Themes, base styles and authored
+overrides stay with the widget. Global names such as `@keyframes` still belong
+to the document.
+
+The host skips a marked Tailwind `@property` block only if its registrations
+match the loaded host CSS and its fallback resets are inactive. If the browser
+can't verify that, the block stays in place. Views, older bundles and browsers
+without CSS layer support use ordinary scoped sheets. Widgets that reference
+`data-applet`, `dataset` or `createPortal` in the entry or a lazy chunk also
+keep their attribute selectors: copied portal roots may lack the extra classes.
+
+Offscreen widget contents can skip rendering without losing React state.
+Home only needs the first three available custom widgets in grid order, so
+Overview captures those previews, waiting for a pause in input before each.
 
 ## Portals
 

@@ -17,6 +17,7 @@ export const SLOW_CAPTURE_MS = 1_000
 
 const THUMBNAIL_FORMAT_REVISION = '1000px-3x-webp-q80-v1'
 const SETTLE_MS = 5_000
+const INPUT_IDLE_MS = 1_500
 const ASSET_TIMEOUT_MS = 1_000
 const CAPTURE_TIMEOUT_MS = 10_000
 
@@ -35,7 +36,7 @@ type AppletThumbnailCaptureTarget = AppletThumbnailTarget & {
   element: HTMLElement | null
 }
 
-type UseAppletThumbnailsArgs = {
+type AppletThumbnailsProps = {
   kind: AppletKind
   enabled: boolean
   targets: readonly AppletThumbnailTarget[]
@@ -153,11 +154,13 @@ export async function collectAppletThumbnailUpdates(
   targets: readonly AppletThumbnailCaptureTarget[],
   isCancelled: () => boolean,
   capture: CaptureThumbnail = captureThumbnail,
-  now = Date.now()
+  now = Date.now(),
+  waitForIdle?: () => Promise<void>
 ): Promise<AppletThumbnailUpdate[] | null> {
   const updates: AppletThumbnailUpdate[] = []
 
   for (const target of targets) {
+    await waitForIdle?.()
     if (isCancelled()) return null
     const revision = appletThumbnailRevision(target.revision)
     const record = records.find(item => item.kind === kind && item.id === target.id)
@@ -185,9 +188,7 @@ export async function collectAppletThumbnailUpdates(
   return updates
 }
 
-// Widgets provide every visible grid cell; a view provides only its active
-// frame. The lifecycle and persistence stay identical for both kinds.
-export function useAppletThumbnails({ kind, enabled, targets }: UseAppletThumbnailsArgs): void {
+export function AppletThumbnails({ kind, enabled, targets }: AppletThumbnailsProps) {
   const workspaceId = useWorkspaceId()
   const records = useAppletThumbnailRecords(workspaceId).data
   const save = useSaveAppletThumbnails(workspaceId)
@@ -206,12 +207,23 @@ export function useAppletThumbnails({ kind, enabled, targets }: UseAppletThumbna
     let generation = 0
     let timer: ReturnType<typeof setTimeout> | undefined
 
+    let idleAt = 0
+    const onInput = () => {
+      idleAt = performance.now() + INPUT_IDLE_MS
+    }
     const schedule = () => {
       generation += 1
       const scheduledGeneration = generation
       if (timer !== undefined) clearTimeout(timer)
       if (document.visibilityState !== 'visible') return
 
+      const isCancelled = () =>
+        cancelled || generation !== scheduledGeneration || document.visibilityState !== 'visible'
+      const waitForIdle = async () => {
+        while (!isCancelled() && idleAt > performance.now()) {
+          await timeoutNull(idleAt - performance.now())
+        }
+      }
       timer = setTimeout(async () => {
         timer = undefined
         const thumbnails = await collectAppletThumbnailUpdates(
@@ -223,22 +235,29 @@ export function useAppletThumbnails({ kind, enabled, targets }: UseAppletThumbna
               `[data-applet-thumbnail="${CSS.escape(appletId(kind === 'view' ? 'views' : 'widgets', target.id))}"]`
             )
           })),
-          () =>
-            cancelled ||
-            generation !== scheduledGeneration ||
-            document.visibilityState !== 'visible'
+          isCancelled,
+          captureThumbnail,
+          Date.now(),
+          waitForIdle
         )
-        if (!thumbnails || cancelled || document.visibilityState !== 'visible') return
+        if (!thumbnails || isCancelled()) return
+        if (kind === 'widget' && thumbnails.every(update => update.image === undefined)) return
+        await waitForIdle()
+        if (isCancelled()) return
         saveRef.current({ kind, thumbnails })
       }, SETTLE_MS)
     }
 
+    document.addEventListener('input', onInput, true)
     document.addEventListener('visibilitychange', schedule)
     schedule()
     return () => {
       cancelled = true
       if (timer !== undefined) clearTimeout(timer)
+      document.removeEventListener('input', onInput, true)
       document.removeEventListener('visibilitychange', schedule)
     }
   }, [enabled, kind, ready, recordsRef, saveRef, targetKey, targetsRef])
+
+  return null
 }

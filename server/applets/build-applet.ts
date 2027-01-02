@@ -2,12 +2,14 @@ import { appletRuntime, isBundled, packagePath } from '../package-paths'
 import type { BunPlugin } from 'bun'
 import tailwind from 'bun-plugin-tailwind'
 import { realpathSync } from 'node:fs'
+import { rename } from 'node:fs/promises'
 import { basename, dirname, join, relative, sep } from 'path'
 
 import { storeName } from '@/lib/store'
+import { WIDGET_PROPERTY_BOUNDARY, WIDGET_UTILITY_BREAK } from '@/lib/applet-css'
 import type { AppletKind, ViewConfig, WidgetConfig } from '@/lib/types'
 
-import { scopeAppletCss } from './applet-css'
+import { collectCssInputs, scopeAppletCss } from './applet-css'
 import { extractViewConfig, extractWidgetConfig } from './config'
 import { scanRelativeImports } from './dependencies'
 import { parseServerExports } from './server-exports'
@@ -15,7 +17,7 @@ import { parseServerExports } from './server-exports'
 // An **applet** is any custom UI unit embedded in a workspace; `widget` and
 // `view` are its kinds (more may follow). All compile through this pipeline —
 // `kind` only diverges at the edges: which `config` schema is parsed, the
-// synthetic-CSS filename, and the CSS scope/registry namespace. The type is
+// CSS scope and registry namespace. The type is
 // canonical in lib/types; re-exported here for this pipeline's consumers.
 export type { AppletKind }
 
@@ -24,7 +26,10 @@ export type { AppletKind }
 // `import.meta.url`. Deliberately images + fonts only: large media (video/audio)
 // belongs in the workspace and should stream via `resolveUrl()`, not bloat the
 // bundle dir.
-const ASSET_EXTENSIONS = /\.(png|jpe?g|gif|svg|webp|avif|ico|woff2?|ttf|otf)$/i
+const ASSET_EXTENSION = /\.(png|jpe?g|gif|svg|webp|avif|ico|woff2?|ttf|otf)/
+const ASSET_FILE = new RegExp(`${ASSET_EXTENSION.source}$`, 'i')
+const CSS_ASSET_URL = new RegExp(`${ASSET_EXTENSION.source}(?:[?#].*)?$`, 'i')
+const CSS_ASSET_BASE = 'moi-applet-asset:/'
 
 const EXTERNAL_MODULES = [
   'react',
@@ -60,6 +65,7 @@ export type AppletArtifact = {
   // Everything to write into `.build/<kind>/<name>/`: the entry, any code
   // chunks, and bundled assets.
   files: AppletFile[]
+  cssInputs: string[]
   serverModules: ServerModule[]
   config: WidgetConfig | ViewConfig | null
 }
@@ -97,14 +103,28 @@ function serverModuleKey(serverPath: string, moiRoot: string): string {
 // and the asset files the caller must emit next to `index.js`.
 function appletRuntimePlugin(
   sourceDir: string,
-  moiRoot: string
+  moiRoot: string,
+  syntheticCssPath: string
 ): {
   plugin: BunPlugin
   serverModules: ServerModule[]
   assets: AppletFile[]
+  cssInputs: Set<string>
 } {
   const serverModules: ServerModule[] = []
   const assets: AppletFile[] = []
+  const cssInputs = new Set<string>()
+
+  async function emitAsset(path: string) {
+    const bytes = new Uint8Array(await Bun.file(path).arrayBuffer())
+    const hash = Bun.hash(bytes).toString(16).slice(0, 8)
+    const dot = path.lastIndexOf('.')
+    const ext = path.slice(dot + 1).toLowerCase()
+    const stem = basename(path.slice(0, dot)).replace(/[^a-zA-Z0-9_-]/g, '-')
+    const name = `${stem}-${hash}.${ext}`
+    if (!assets.some(a => a.name === name)) assets.push({ name, data: bytes, kind: 'asset' })
+    return name
+  }
 
   const plugin: BunPlugin = {
     name: 'applet-runtime',
@@ -129,18 +149,33 @@ function appletRuntimePlugin(
       // Asset imports (images/fonts): emit a content-hashed sibling and resolve
       // the import to its module-relative URL. Self-locating via import.meta.url,
       // so it needs no API base — the asset sits next to the served entry.
-      build.onLoad({ filter: ASSET_EXTENSIONS }, async args => {
-        const bytes = new Uint8Array(await Bun.file(args.path).arrayBuffer())
-        const hash = Bun.hash(bytes).toString(16).slice(0, 8)
-        const dot = args.path.lastIndexOf('.')
-        const ext = args.path.slice(dot + 1).toLowerCase()
-        const stem = basename(args.path.slice(0, dot)).replace(/[^a-zA-Z0-9_-]/g, '-')
-        const name = `${stem}-${hash}.${ext}`
-        if (!assets.some(a => a.name === name)) assets.push({ name, data: bytes, kind: 'asset' })
+      build.onLoad({ filter: ASSET_FILE }, async args => {
+        const name = await emitAsset(args.path)
         return {
           contents: `export default new URL(${JSON.stringify('./' + name)}, import.meta.url).href`,
           loader: 'js'
         }
+      })
+
+      build.onLoad({ filter: /\.css$/ }, ({ path }) => {
+        if (path !== syntheticCssPath) cssInputs.add(path)
+        return undefined
+      })
+
+      build.onResolve({ filter: CSS_ASSET_URL }, async args => {
+        if (!args.importer.endsWith('.css') || args.kind === 'import-rule') return
+        if (/^(?:[a-z][\w+.-]*:|[/\\#?])/i.test(args.path)) {
+          return { path: args.path, external: true }
+        }
+        const [url] = args.path.split(/[?#]/, 1)
+        if (!url || !ASSET_FILE.test(url)) return
+        const file = decodeURIComponent(url.replace(/%(?![\da-f]{2})/gi, '%25'))
+        const base = args.importer === syntheticCssPath ? sourceDir : args.resolveDir
+        const path = realpathSync(join(base, file))
+        if (!ASSET_FILE.test(path)) throw new Error(`Unsupported CSS asset: ${url}`)
+        cssInputs.add(path)
+        const name = await emitAsset(path)
+        return { path: CSS_ASSET_BASE + name + args.path.slice(url.length), external: true }
       })
 
       // Intercept .server imports (relative only). Resolved against the
@@ -189,22 +224,16 @@ function appletRuntimePlugin(
     }
   }
 
-  return { plugin, serverModules, assets }
+  return { plugin, serverModules, assets, cssInputs }
 }
 
 // Shared Tailwind input for applet bundles. It maps semantic tokens and
 // provides the same texture utilities available to host components.
 const HOST_THEME_PATH = packagePath('client', 'theme.css')
 
-// The shadcn styling vocabulary, text-inlined from Moi's OWN node_modules the
-// same way theme.css is. Tailwind v4 only emits utilities it can resolve:
-// installed ui components lean on `tw-animate-css` (animate-in/out, fade,
-// zoom, slide) and `shadcn/tailwind.css` (data-open/data-closed variants,
-// accordion keyframes, scroll-fade, cn-* helpers) — both imported by the host
-// stylesheet but invisible to an applet's synthetic entry, so those classes
-// were silently dropped and components rendered half-styled. Inlining keeps
-// the workspace dependency-free; emission stays usage-driven, so applets that
-// use none of the vocabulary pay nothing.
+// The applet entry references Moi's own shadcn vocabulary. Tailwind emits
+// the utilities, variants and keyframes used by installed UI components
+// without repeating the host's unconditional property registrations.
 // (`tw-animate-css` exposes its css only under the `style` export condition,
 // which Bun.resolveSync doesn't match — locate it via its package.json.)
 const SHADCN_VOCABULARY_PATHS = isBundled
@@ -221,57 +250,53 @@ const SHADCN_VOCABULARY_PATHS = isBundled
       Bun.resolveSync('shadcn/tailwind.css', import.meta.dir)
     ]
 
-// Three things matter for applet styling:
-//   1. The umbrella `@import 'tailwindcss'` brings in @layer theme + base +
-//      utilities — which is what spacing/color utilities like `left-2.5`,
-//      `gap-1.5`, `text-amber-500` need to resolve. The split
-//      `theme`/`utilities` imports skip the `@layer theme` wrapper and theme
-//      variables aren't in scope at compile time.
-//   2. The host's `@theme inline` block (inlined from theme.css) teaches
-//      Tailwind about host-owned tokens (`--color-background`,
-//      `--color-foreground`, etc.) so widgets compile classes like
-//      `bg-foreground/20`, `text-muted`, `rounded-xl`. The `inline` keyword
-//      means the widget's CSS does NOT redefine the underlying
-//      `--background`/`--foreground` variables — those stay host-owned and
-//      the widget picks them up from `:root` at runtime.
-//      The same shared file also defines texture utilities for both surfaces.
-//   3. Tailwind's auto-detection treats `.moi/` as a hidden directory
-//      and skips it. An explicit `@source` bypasses the dot-dir + gitignore
-//      filters.
-//
-// Important: the synthetic CSS must live on disk in the `file` namespace
-// because `bun-plugin-tailwind`'s `onLoad` only matches that namespace —
-// custom-namespace CSS is treated as raw text and our `@theme inline` block
-// is left unprocessed. We materialize it inside `<moiRoot>/.build/` and
-// have the entry import it by absolute path.
-async function writeSyntheticTailwindCss(
-  widgetPath: string,
-  moiRoot: string,
-  kind: AppletKind
-): Promise<string> {
-  const sourceDir = dirname(widgetPath)
-  const buildDir = join(moiRoot, '.build')
-  // Per-kind filename: widgets (`@source .moi/widgets`) and views
-  // (`@source .moi/views`) build concurrently in one `moi bundle`; a shared
-  // file would race and point Tailwind at the wrong source dir.
-  const cssPath = join(buildDir, `${kind}-tailwind.css`)
+const appletTailwind: BunPlugin = {
+  name: 'applet-tailwind',
+  setup(build) {
+    return tailwind.setup({
+      ...build,
+      onBeforeParse(options, callback) {
+        const skipDictionary = /^(?!.*[/\\]node_modules[/\\]tailwind-merge[/\\]).*?/
+        const filter = new RegExp(
+          `${skipDictionary.source}(?:${options.filter.source})`,
+          options.filter.flags
+        )
+        return build.onBeforeParse({ ...options, filter }, callback)
+      }
+    })
+  }
+}
+
+async function writeCssEntry(dir: string, name: string, contents: string) {
+  const temp = join(dir, `${crypto.randomUUID()}.css`)
+  await Bun.write(temp, contents)
+  await rename(temp, join(dir, name))
+}
+
+export async function writeSyntheticTailwindCss(moiRoot: string): Promise<string> {
+  const dir = join(moiRoot, '.build', 'tailwind')
   const vocabulary = await Promise.all(SHADCN_VOCABULARY_PATHS.map(path => Bun.file(path).text()))
   const contents = [
-    `@import 'tailwindcss';`,
+    `@layer theme, base, components, utilities;`,
+    `@import 'tailwindcss/theme.css' layer(theme);`,
+    `@import 'tailwindcss/utilities.css' layer(utilities);`,
     await Bun.file(HOST_THEME_PATH).text(),
-    ...vocabulary,
-    // Mirror the host's shadcn base-layer default (client/index.css): token
-    // border and outline colors on every element. Tailwind v4's preflight sets
-    // `border-color: currentColor`, so without this an applet's bare `border`
-    // (no explicit color — how installed ui components and shadcn idioms write
-    // it) renders black instead of the `border` token. The host applies it
-    // page-wide but the applet's scoped sheet must bring its own copy; it gets
-    // scoped to the applet subtree like every other rule (applet-css.ts).
-    `@layer base { * { @apply border-border outline-ring/50; } }`,
-    `@source "${sourceDir}";`
+    `@reference './vocabulary.css';`,
+    `@layer base {
+      :root {
+        --default-font-family: var(--sans);
+        --default-mono-font-family: var(--mono);
+        font-family: var(--default-font-family);
+        line-height: 1.5;
+      }
+      * { @apply border-border outline-ring/50; }
+    }`
   ].join('\n')
-  await Bun.write(cssPath, contents)
-  return cssPath
+  await Promise.all([
+    writeCssEntry(dir, 'vocabulary.css', vocabulary.join('\n')),
+    writeCssEntry(dir, 'entry.css', contents)
+  ])
+  return join(realpathSync(dir), 'entry.css')
 }
 
 function widgetEntryPlugin(widgetPath: string, syntheticCssPath: string): BunPlugin {
@@ -300,21 +325,27 @@ function widgetEntryPlugin(widgetPath: string, syntheticCssPath: string): BunPlu
   }
 }
 
-// Hand the bundle's (scoped) CSS to the host instead of mutating the DOM. The
-// module side effect only registers the text under a stable key — the path of
+// Export the scoped CSS with the module. For older hosts, also register
+// the text under a stable key — the path of
 // the bundle dir, derived from import.meta.url so it self-locates per workspace
 // (`/api/workspaces/<id>/<segment>/<name>`), matching `appletStyleKey` on the
 // client. The host mounts a <style> for that key only while the applet is on
 // screen and removes it on unmount (client/features/applets/applet-styles.ts) —
 // the old direct-append left every applet's rules in <head> forever, because a
 // cached ES module is never re-evaluated, let alone disposed.
-function injectCss(js: string, css: string): string {
+function injectCss(js: string, css: string, widgetScope?: string): string {
   if (!css.trim()) return js
 
   const injection = [
+    ...(widgetScope ? [`export const __moiWidgetScope = ${JSON.stringify(widgetScope)};`] : []),
+    `export const __moiAppletCss =`,
     `(css => {`,
     `  const key = new URL(".", import.meta.url).pathname.replace(/\\/$/, "");`,
+    ...(css.includes(CSS_ASSET_BASE)
+      ? [`  css = css.replaceAll(${JSON.stringify(CSS_ASSET_BASE)}, key + "/");`]
+      : []),
     `  (window.__moiAppletCss ||= new Map()).set(key, css);`,
+    `  return css;`,
     `})(${JSON.stringify(css)});`
   ].join('\n')
 
@@ -348,20 +379,26 @@ async function prevalidateServerFiles(entrypoint: string): Promise<void> {
 // `moiRoot` is the directory server-module keys are relative to (the
 // workspace's `.moi/`). Defaults to the entrypoint's own directory, which keeps
 // basename keys for callers that build a file directly (tests, fixtures).
-// `kind` selects the config schema, synthetic-CSS filename, and CSS scope
+// `kind` selects the config schema and CSS scope
 // namespace; it defaults to 'widget' so existing callers are unaffected.
 export async function buildApplet(
   entrypoint: string,
   moiRoot = dirname(entrypoint),
-  kind: AppletKind = 'widget'
+  kind: AppletKind = 'widget',
+  sharedCssPath?: string
 ): Promise<AppletArtifact> {
   const sourceDir = dirname(entrypoint)
   const widgetName = basename(entrypoint).replace(/\.tsx?$/, '')
 
   await prevalidateServerFiles(entrypoint)
 
-  const { plugin: runtime, serverModules, assets } = appletRuntimePlugin(sourceDir, moiRoot)
-  const syntheticCssPath = await writeSyntheticTailwindCss(entrypoint, moiRoot, kind)
+  const syntheticCssPath = sharedCssPath ?? (await writeSyntheticTailwindCss(moiRoot))
+  const {
+    plugin: runtime,
+    serverModules,
+    assets,
+    cssInputs
+  } = appletRuntimePlugin(sourceDir, moiRoot, syntheticCssPath)
 
   let result: Awaited<ReturnType<typeof Bun.build>>
   try {
@@ -393,12 +430,8 @@ export async function buildApplet(
       // a literal `index.js` would collide with the `.css`; we inject that CSS
       // into the JS and drop the file, keeping a clean `index.js`.
       naming: { entry: 'index.[ext]', chunk: 'chunk-[hash].[ext]' },
-      // bun-plugin-tailwind uses `build.config.root` as the auto-detect
-      // project root (`projectRoot = build.config?.root ?? process.cwd()`).
-      // Without this, oxide scans `none-computer/` (the parent server's
-      // cwd) instead of the workspace's `.moi/widgets/`.
-      root: sourceDir,
-      plugins: [widgetEntryPlugin(entrypoint, syntheticCssPath), runtime, tailwind]
+      root: dirname(syntheticCssPath),
+      plugins: [widgetEntryPlugin(entrypoint, syntheticCssPath), runtime, appletTailwind]
     })
   } catch (err) {
     // Bun.build throws AggregateError on failure (default throw: true).
@@ -425,6 +458,13 @@ export async function buildApplet(
     throw new Error(`Build produced no JS output for "${widgetName}"`)
   }
 
+  const chunks = await Promise.all(
+    chunkOutputs.map(async chunk => ({
+      name: basename(chunk.path),
+      data: await chunk.text(),
+      kind: 'code' as const
+    }))
+  )
   let js = await entryOutput.text()
 
   if (cssOutput) {
@@ -433,17 +473,33 @@ export async function buildApplet(
     // leaks into the host page. Kind-namespaced so a widget and a view sharing
     // a name scope independently.
     const segment = kind === 'widget' ? 'widgets' : 'views'
-    const css = scopeAppletCss(await cssOutput.text(), `${segment}/${widgetName}`)
-    js = injectCss(js, css)
+    const source = await cssOutput.text()
+    const copiesScope = /data-applet|\bdataset\b|createPortal/i
+    const widgetScope =
+      kind === 'widget' &&
+      /^[a-zA-Z0-9_-]+$/.test(widgetName) &&
+      !source.includes('data-applet') &&
+      !source.includes(WIDGET_UTILITY_BREAK) &&
+      !source.includes(WIDGET_PROPERTY_BOUNDARY) &&
+      !copiesScope.test(js) &&
+      !chunks.some(chunk => copiesScope.test(chunk.data))
+        ? widgetName
+        : undefined
+    const css = scopeAppletCss(source, `${segment}/${widgetName}`, {
+      shareUtilities: !!widgetScope
+    })
+    js = injectCss(js, css, widgetScope)
   }
 
-  const files: AppletFile[] = [{ name: 'index.js', data: js, kind: 'code' }]
-  for (const chunk of chunkOutputs) {
-    files.push({ name: basename(chunk.path), data: await chunk.text(), kind: 'code' })
-  }
-  files.push(...assets)
+  const files: AppletFile[] = [{ name: 'index.js', data: js, kind: 'code' }, ...chunks, ...assets]
 
   const config =
     kind === 'view' ? await extractViewConfig(entrypoint) : await extractWidgetConfig(entrypoint)
-  return { js, files, serverModules, config }
+  return {
+    js,
+    files,
+    serverModules,
+    config,
+    cssInputs: await collectCssInputs(cssInputs, sourceDir)
+  }
 }

@@ -8,7 +8,11 @@ import {
 import { join } from 'path'
 
 import type { WorkspaceLayout, WorkspaceLayoutPatch, WorkspacePreview } from '@/lib/types'
-import { createDefaultWorkspaceLayout } from '@/lib/workspace-layout'
+import {
+  createDefaultWorkspaceLayout,
+  HOME_THUMBNAIL_LIMIT,
+  homeWidgetThumbnails
+} from '@/lib/workspace-layout'
 import { isWorkspaceIcon } from '@/lib/workspace-icon'
 
 import { getAppletPaths, listBuilt } from '../applets'
@@ -97,9 +101,6 @@ export function mergeLayoutForSave(
   })
 }
 
-// Thumbnails for the home screen's workspace card. Widgets take the front
-// slots in grid order, then recent views fill what remains.
-export const HOME_THUMBNAIL_LIMIT = 3
 const PREVIEW_MESSAGE_LIMIT = 240
 
 function normalizePreviewMessage(message: string | undefined): string | undefined {
@@ -125,13 +126,12 @@ export async function homeThumbnailPaths(workspacePath: string, layout: Workspac
   const widgets = new Map(
     captured.filter(item => item.kind === 'widget').map(item => [item.id, item])
   )
-  const grid = [...layout.widgetGrid].sort((a, b) => a.y - b.y || a.x - b.x)
+  const slots = homeWidgetThumbnails(layout.widgetGrid, widgets)
   const visibleViews = new Set(await listBuilt(getAppletPaths(workspacePath, 'view').buildDir))
   const views = captured
     .filter(item => item.kind === 'view' && visibleViews.has(item.id))
     .sort((a, b) => Date.parse(b.viewedAt) - Date.parse(a.viewedAt))
-  const ordered = [...grid.flatMap(({ i }) => widgets.get(i) ?? []), ...views]
-  return [...new Set(ordered)]
+  return [...slots, ...views]
     .slice(0, HOME_THUMBNAIL_LIMIT)
     .map(({ kind, id, version }) => `${kind}/${id}:${version}`)
 }

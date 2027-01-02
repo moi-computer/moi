@@ -51,7 +51,7 @@ export function WorkspaceSplitLayout({
         'overflow-visible!',
         transitionsEnabled &&
           '[&>#chat]:transition-[flex-grow] [&>#chat]:duration-200 [&>#chat]:ease-in-out motion-reduce:[&>#chat]:transition-none!',
-        transitionsEnabled && 'has-[[data-separator=active]]:[&>#chat]:transition-none!'
+        transitionsEnabled && '[&>[data-separator=active]+#chat]:transition-none!'
       )}
       onLayoutChanged={(_layout, meta) => {
         if (!transitionsEnabled && transitionFrameRef.current === null) {

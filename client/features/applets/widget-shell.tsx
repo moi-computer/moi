@@ -1,3 +1,5 @@
+import { memo } from 'react'
+
 import { AnimatePresence, motion } from 'motion/react'
 
 import { AppletContainer } from '@/client/features/applets/applet-container'
@@ -12,7 +14,7 @@ type WidgetShellProps = {
   revision?: string
 }
 
-export function WidgetShell({ name, revision }: WidgetShellProps) {
+export const WidgetShell = memo(function WidgetShell({ name, revision }: WidgetShellProps) {
   const workspaceId = useWorkspaceId()
   const widget = useWidget(name, revision)
 
@@ -53,4 +55,4 @@ export function WidgetShell({ name, revision }: WidgetShellProps) {
       )}
     </AnimatePresence>
   )
-}
+})
