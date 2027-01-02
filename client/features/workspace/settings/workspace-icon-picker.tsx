@@ -1,6 +1,6 @@
 import { type ComponentProps, createContext, useContext, useEffect, useRef, useState } from 'react'
 
-import { IconArrowBack, IconLoader2, IconMoodSad, IconUpload } from '@tabler/icons-react'
+import { IconArrowBack, IconMoodSad, IconUpload } from '@tabler/icons-react'
 import {
   EmojiPicker,
   type EmojiPickerListCategoryHeaderProps,
@@ -8,6 +8,7 @@ import {
   type EmojiPickerListRowProps
 } from 'frimousse'
 
+import { Spinner } from '@/client/components/ui/spinner'
 import { Button } from '@/client/components/ui/button'
 import { Checkbox } from '@/client/components/ui/checkbox'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/client/components/ui/tabs'
@@ -197,7 +198,7 @@ export function WorkspaceIconPicker() {
               className="relative scrollbar-thin flex-1 overflow-y-auto outline-none"
             >
               <EmojiPicker.Loading className="absolute inset-0 flex items-center justify-center gap-2 text-xs text-muted-foreground">
-                <IconLoader2 size={16} stroke={1.75} className="animate-spin" />
+                <Spinner />
                 Loading emoji…
               </EmojiPicker.Loading>
               {/* Pinned workspace favorites — rendered inside the scroll area so

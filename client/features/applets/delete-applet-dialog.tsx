@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { IconLoader2 } from '@tabler/icons-react'
+import { Spinner } from '@/client/components/ui/spinner'
 import { useDeleteApplet } from './api'
 import type { AppletKind } from '@/lib/types'
 import {
@@ -50,9 +50,7 @@ export function DeleteAppletDialog({ kind, id, label, children }: DeleteAppletDi
             disabled={mutation.isPending}
             onClick={() => mutation.mutate(id, { onSuccess: () => setOpen(false) })}
           >
-            {mutation.isPending && (
-              <IconLoader2 data-icon="inline-start" stroke={1.75} className="animate-spin" />
-            )}
+            {mutation.isPending && <Spinner data-icon="inline-start" />}
             Delete {kind}
           </AlertDialogAction>
         </AlertDialogFooter>

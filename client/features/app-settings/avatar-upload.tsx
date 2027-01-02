@@ -1,6 +1,7 @@
 import { useRef, type ReactNode } from 'react'
 import { useMutation } from '@tanstack/react-query'
-import { IconCamera, IconLoader } from '@tabler/icons-react'
+import { IconCamera } from '@tabler/icons-react'
+import { Spinner } from '@/client/components/ui/spinner'
 import { Button } from '@/client/components/ui/button'
 import { cn } from '@/client/lib/cn'
 import { toast } from '@/client/components/ui/toast'
@@ -51,7 +52,7 @@ export function AvatarUpload({ children }: AvatarUploadProps) {
           )}
         >
           {upload.isPending ? (
-            <IconLoader size={20} className="animate-spin" stroke={1.5} />
+            <Spinner size={20} stroke={1.5} />
           ) : (
             <IconCamera size={20} stroke={1.5} />
           )}

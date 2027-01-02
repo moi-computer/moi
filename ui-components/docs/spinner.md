@@ -76,54 +76,10 @@ import { Spinner } from '@/components/ui/spinner'
 
 ## Customization
 
-You can replace the default spinner icon with any other icon by editing the `Spinner` component.
+Use `stroke` to adjust the square’s line width. The spinner inherits the current text color.
 
 ```tsx
-import { cn } from 'cn'
-import { IconLoader2 } from '@tabler/icons-react'
-
-type SpinnerProps = React.ComponentProps<typeof IconLoader2>
-
-function Spinner({ className, ...props }: SpinnerProps) {
-  return (
-    <IconLoader2
-      stroke={1.75}
-      role="status"
-      aria-label="Loading"
-      className={cn('size-4 animate-spin', className)}
-      {...props}
-    />
-  )
-}
-
-export function SpinnerCustom() {
-  return (
-    <div className="flex items-center gap-4">
-      <Spinner stroke={1.75} />
-    </div>
-  )
-}
-```
-
-```tsx showLineNumbers title="components/ui/spinner.tsx"
-import { cn } from 'cn'
-import { IconLoader2 } from '@tabler/icons-react'
-
-type SpinnerProps = React.ComponentProps<typeof IconLoader2>
-
-function Spinner({ className, ...props }: SpinnerProps) {
-  return (
-    <IconLoader2
-      stroke={1.75}
-      role="status"
-      aria-label="Loading"
-      className={cn('size-4 animate-spin', className)}
-      {...props}
-    />
-  )
-}
-
-export { Spinner }
+<Spinner size={20} stroke={1.5} className="text-muted-foreground" />
 ```
 
 ## Size

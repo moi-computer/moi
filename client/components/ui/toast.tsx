@@ -2,14 +2,14 @@ import * as React from 'react'
 import { Toast as ToastPrimitive } from '@base-ui/react/toast'
 
 import { cn } from '@/client/lib/cn'
+import { Spinner } from '@/client/components/ui/spinner'
 import { Button } from '@/client/components/ui/button'
 import {
   IconX,
   IconCircleCheck,
   IconInfoCircle,
   IconAlertTriangle,
-  IconAlertOctagon,
-  IconLoader
+  IconAlertOctagon
 } from '@tabler/icons-react'
 
 const toast = ToastPrimitive.createToastManager()
@@ -152,7 +152,7 @@ function ToastIcon({ type }: { type: string | undefined }) {
   }
 
   if (type === 'loading') {
-    icon = <IconLoader className="animate-spin" aria-hidden="true" stroke={1.75} />
+    icon = <Spinner aria-hidden="true" />
   }
 
   if (!icon) {

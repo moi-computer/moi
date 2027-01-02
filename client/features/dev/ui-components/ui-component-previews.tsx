@@ -893,7 +893,11 @@ function SliderPreview() {
 function SpinnerPreview() {
   return (
     <div className="flex items-center gap-2 text-sm text-muted-foreground">
-      <Spinner /> Processing order…
+      <Spinner size={12} />
+      <Spinner />
+      <Spinner size={20} stroke={1.5} />
+      <Spinner className="size-6 text-primary" stroke={1.5} />
+      <Spinner className="size-8" stroke={0.75} />
     </div>
   )
 }
