@@ -4,7 +4,33 @@ import { WorkspaceIcon } from '@/client/components/shared/workspace-icon'
 import { InlineInput } from '@/client/components/ui/inline-input'
 import { cn } from '@/client/lib/cn'
 
-export type WorkspaceIdentityProps = Omit<ComponentProps<typeof WorkspaceIcon>, 'className'> & {
+type IconProps = Omit<ComponentProps<typeof WorkspaceIcon>, 'className'>
+
+type WorkspaceHeaderIdentityProps = IconProps & {
+  name: string | null
+  // Swaps the icon for the menu glyph while the identity is a menu trigger in use.
+  menuHint?: boolean
+}
+
+export function WorkspaceHeaderIdentity({
+  name,
+  menuHint = false,
+  icon,
+  ...iconProps
+}: WorkspaceHeaderIdentityProps) {
+  return (
+    <span className="flex max-w-max min-w-5 flex-1 items-center gap-2">
+      <WorkspaceIcon
+        {...iconProps}
+        icon={menuHint ? { ...icon, type: 'glyph', value: 'dots' } : icon}
+        className="size-5 rounded-sm"
+      />
+      {name && <span className="truncate text-sm font-medium text-foreground">{name}</span>}
+    </span>
+  )
+}
+
+export type WorkspaceIdentityProps = IconProps & {
   name?: string
   onNameChange?: (name: string) => void
   onNameCommit?: (name: string) => void

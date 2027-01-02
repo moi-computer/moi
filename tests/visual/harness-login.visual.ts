@@ -5,8 +5,8 @@ import { suite } from './fixtures'
 
 const { test } = suite(import.meta.path)
 
-test('setup preview switches from cloud to a mock local installation', async page => {
-  await page.goto('/#workspace-setup')
+test('workspace onboarding preview switches from cloud to a mock local installation', async page => {
+  await page.goto('/#workspace-onboarding')
   await page.getByRole('tab', { name: 'Cloud' }).click()
   await expect(page.getByRole('button', { name: /Gemini CLI/ })).toHaveCount(0)
   await expect(page.getByRole('heading', { name: 'Choose your agent' })).toBeVisible()
@@ -22,7 +22,7 @@ test('setup preview switches from cloud to a mock local installation', async pag
 })
 
 test('cloud ChatGPT waits for sign-in after opening the connection link', async page => {
-  await page.goto('/?environment=cloud&harness=codex&scenario=login#workspace-setup')
+  await page.goto('/?environment=cloud&harness=codex&scenario=login#workspace-onboarding')
   const connect = page.getByRole('link', { name: 'Connect ChatGPT' })
   const waiting = page.getByRole('status', { name: 'Waiting for sign-in' })
   await expect(connect).toBeVisible()
@@ -33,20 +33,20 @@ test('cloud ChatGPT waits for sign-in after opening the connection link', async 
   await expect(connect).toBeVisible()
 })
 
-test('setup preview shows the unavailable agent message', async page => {
-  await page.goto('/?scenario=unavailable#workspace-setup')
+test('workspace onboarding preview shows the unavailable agent message', async page => {
+  await page.goto('/?scenario=unavailable#workspace-onboarding')
   await expect(page.getByRole('heading', { name: 'Your agent is unavailable' })).toBeVisible()
   await expect(page.getByText('Couldn’t reach the agent on this device')).toBeVisible()
 })
 
-test('setup preview shows the missing folder recovery action', async page => {
-  await page.goto('/?scenario=missing-folder#workspace-setup')
+test('workspace onboarding preview shows the missing folder recovery action', async page => {
+  await page.goto('/?scenario=missing-folder#workspace-onboarding')
   await expect(page.getByRole('heading', { name: 'The workspace folder is missing' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Delete workspace' })).toBeVisible()
 })
 
-test('setup preview lets you retry a login failure', async page => {
-  await page.goto('/?scenario=login-error#workspace-setup')
+test('workspace onboarding preview lets you retry a login failure', async page => {
+  await page.goto('/?scenario=login-error#workspace-onboarding')
   await expect(page.getByText('Sign-in failed or expired')).toBeVisible()
   await takeSnapshot('login error')
   await page.getByRole('button', { name: 'Try again' }).click()

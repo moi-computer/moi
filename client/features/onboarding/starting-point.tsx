@@ -11,16 +11,16 @@ import {
   SetupScreen,
   SetupSkipButton
 } from '@/client/components/shared/setup-screen'
-import { OnboardingIdeaDisk } from './onboarding-idea-disk'
+import { OnboardingIdeaFolder } from './onboarding-idea-folder'
 import { cancelDiscovery, useOnboardingJob, useStartFromScratch } from './api'
 
-type WorkspaceSetupProps = {
+type StartingPointProps = {
   harness: LoginHarnessType
   onFinish: (workspaceId?: string) => void
   finishing: boolean
   finishError?: string
 }
-export function WorkspaceSetup({ harness, onFinish, finishing, finishError }: WorkspaceSetupProps) {
+export function StartingPoint({ harness, onFinish, finishing, finishError }: StartingPointProps) {
   const [discovery, setDiscovery] = useState<IdeaDiscovery>()
   const [selection, setSelection] = useState<{ ideaId: string; operationId: string }>()
   const [retry, setRetry] = useState(false)
@@ -79,12 +79,10 @@ export function WorkspaceSetup({ harness, onFinish, finishing, finishError }: Wo
         ideas={ideas.data.ideas ?? []}
         selectedIdeaId={selection?.ideaId}
         onSelect={select}
-        feedback={
-          error && (
-            <SetupError onRetry={retryCreation} retrying={busy || build.isFetching}>
-              {error}
-            </SetupError>
-          )
+        failure={
+          error
+            ? { message: error, onRetry: retryCreation, retrying: busy || build.isFetching }
+            : undefined
         }
         footer={footer}
       />
@@ -139,17 +137,18 @@ type IdeaOptionsProps = {
   ideas: OnboardingIdea[]
   selectedIdeaId?: string
   onSelect: (id: string) => void
-  feedback: ReactNode
+  failure?: { message: string; onRetry: () => void; retrying: boolean }
   footer: ReactNode
 }
 export function IdeaOptions({
   ideas,
   selectedIdeaId,
   onSelect,
-  feedback,
+  failure,
   footer
 }: IdeaOptionsProps) {
   usePreloadWorkspaceFonts()
+  const selectedState = failure && !failure.retrying ? 'failed' : 'building'
   return (
     <SetupScreen className="max-w-6xl" footer={footer}>
       <SetupHeader title="Choose a starting point">
@@ -157,19 +156,23 @@ export function IdeaOptions({
           Pick an idea to build, you can change and add things as you go
         </p>
       </SetupHeader>
-      <div className="grid justify-items-stretch gap-10 px-3 pt-4 pb-8 lg:grid-cols-3 lg:gap-8">
+      <div className="grid grid-cols-1 items-start gap-10 px-3 pt-4 pb-8 lg:grid-cols-3 lg:gap-8">
         {ideas.map(idea => (
-          <OnboardingIdeaDisk
+          <OnboardingIdeaFolder
             key={idea.id}
             idea={idea}
             state={
-              !selectedIdeaId ? 'available' : selectedIdeaId === idea.id ? 'chosen' : 'not-chosen'
+              !selectedIdeaId ? 'available' : selectedIdeaId === idea.id ? selectedState : 'hidden'
             }
             onSelect={() => onSelect(idea.id)}
           />
         ))}
       </div>
-      {feedback}
+      {failure && (
+        <SetupError onRetry={failure.onRetry} retrying={failure.retrying}>
+          {failure.message}
+        </SetupError>
+      )}
     </SetupScreen>
   )
 }

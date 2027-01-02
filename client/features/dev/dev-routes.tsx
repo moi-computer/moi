@@ -4,7 +4,7 @@ import { Redirect, Route, Switch } from 'wouter'
 import { ChatStatesPage } from './chat-states-page'
 import { BlobatarShapesPage } from './blobatar-shapes-page'
 import { DevIndexPage } from './dev-index-page'
-import { WorkspaceSetupPage } from './workspace-setup-page'
+import { WorkspaceOnboardingPage } from './workspace-onboarding-page'
 import { HarnessDebugPage } from './harness-debug-page'
 import { TextureLabPage } from './texture-lab-page'
 import { ToolCallsPage } from './tool-calls-page'
@@ -30,7 +30,7 @@ export default function DevRoutes() {
           <CollabPage />
         </Suspense>
       </Route>
-      <Route path="/dev/workspace-setup" component={WorkspaceSetupPage} />
+      <Route path="/dev/workspace-onboarding" component={WorkspaceOnboardingPage} />
       <Route path="/dev/harness" component={HarnessDebugPage} />
       <Route path="/dev/blobatar-shapes" component={BlobatarShapesPage} />
       <Route path="/dev/chat-states" component={ChatStatesPage} />

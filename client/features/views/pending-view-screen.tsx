@@ -19,6 +19,9 @@ import { draftSessionId } from '@/lib/session-drafts'
 import { viewTabId } from '@/lib/workspace-tabs'
 import { IconScribble } from '@tabler/icons-react'
 
+import type { ViewBuildStatus } from './use-view-build'
+import { ViewBuildScreen } from './view-build-screen'
+
 export type PendingViewHandle = {
   prepareSketchForSend: () => Promise<void>
   resetSketch: () => Promise<void>
@@ -28,7 +31,10 @@ type PendingViewScreenProps = {
   ref?: Ref<PendingViewHandle>
   active: boolean
   pendingView: PendingView
-  running: boolean
+  buildStatus?: ViewBuildStatus
+  // The view builds in its own chat, so there is progress to show and no sketch.
+  buildingInFork?: boolean
+  discarding?: boolean
   sketchSessionId?: string
   chatDocked: boolean
   chatOpen?: boolean
@@ -42,7 +48,9 @@ export function PendingViewScreen({
   ref,
   active,
   pendingView,
-  running,
+  buildStatus,
+  buildingInFork = false,
+  discarding = false,
   sketchSessionId,
   chatDocked,
   chatOpen = false,
@@ -52,7 +60,11 @@ export function PendingViewScreen({
   onDiscard
 }: PendingViewScreenProps) {
   const displayStatus =
-    pendingView.status === 'submitted' ? (running ? 'building' : 'waiting') : pendingView.status
+    pendingView.status === 'submitted'
+      ? buildStatus === 'building'
+        ? 'building'
+        : 'waiting'
+      : pendingView.status
   const sketch = useViewSketch({
     active: active && pendingView.status === 'draft',
     viewId: pendingView.id,
@@ -72,17 +84,24 @@ export function PendingViewScreen({
     [sketch.prepareForSend, sketch.resetDocument]
   )
 
+  const showBuildScreen = active && buildingInFork
   return (
-    <PendingViewScreenSketchSurface
-      active={active}
-      chatDocked={chatDocked}
-      chatOpen={chatOpen}
-      error={pendingView.error}
-      sketch={sketch}
-      displayStatus={displayStatus}
-      onDiscard={onDiscard}
-      onOpenChat={onOpenChat}
-    />
+    <>
+      {showBuildScreen && (
+        <ViewBuildScreen view={pendingView} isDiscarding={discarding} onDiscard={onDiscard} />
+      )}
+      <PendingViewScreenSketchSurface
+        active={active && !showBuildScreen}
+        chatDocked={chatDocked}
+        chatOpen={chatOpen}
+        error={pendingView.error}
+        sketch={sketch}
+        displayStatus={displayStatus}
+        discarding={discarding}
+        onDiscard={onDiscard}
+        onOpenChat={onOpenChat}
+      />
+    </>
   )
 }
 
@@ -100,6 +119,7 @@ function PendingViewScreenStarting() {
 type PendingViewScreenFailedProps = {
   chatOpen?: boolean
   error?: string
+  discarding: boolean
   onOpenChat: () => void
   onDiscard: () => void
 }
@@ -107,6 +127,7 @@ type PendingViewScreenFailedProps = {
 function PendingViewScreenFailed({
   error,
   chatOpen,
+  discarding,
   onOpenChat,
   onDiscard
 }: PendingViewScreenFailedProps) {
@@ -117,7 +138,7 @@ function PendingViewScreenFailed({
         <Button variant={chatOpen ? 'secondary' : 'default'} onClick={onOpenChat}>
           {chatOpen ? 'Go to chat' : 'Open chat'}
         </Button>
-        <Button variant="secondary" onClick={onDiscard}>
+        <Button variant="secondary" disabled={discarding} onClick={onDiscard}>
           Discard view
         </Button>
       </div>
@@ -132,6 +153,7 @@ type PendingViewScreenSketchSurfaceProps = {
   error?: string
   sketch: ViewSketchController
   displayStatus: 'draft' | 'starting' | 'building' | 'waiting' | 'failed'
+  discarding: boolean
   onDiscard: () => void
   onOpenChat: () => boolean
 }
@@ -143,6 +165,7 @@ function PendingViewScreenSketchSurface({
   error,
   sketch,
   displayStatus,
+  discarding,
   onDiscard,
   onOpenChat
 }: PendingViewScreenSketchSurfaceProps) {
@@ -189,6 +212,7 @@ function PendingViewScreenSketchSurface({
         <PendingViewScreenWaitingState
           error={error}
           chatOpen={chatOpen}
+          discarding={discarding}
           onDiscard={onDiscard}
           onOpenChat={onOpenChat}
         />
@@ -197,6 +221,7 @@ function PendingViewScreenSketchSurface({
         <PendingViewScreenFailed
           chatOpen={chatOpen}
           error={error}
+          discarding={discarding}
           onOpenChat={onOpenChat}
           onDiscard={onDiscard}
         />
@@ -243,6 +268,7 @@ function PendingViewScreenSketchBackground({
 type PendingViewScreenWaitingStateProps = {
   chatOpen?: boolean
   error?: string
+  discarding: boolean
   onDiscard: () => void
   onOpenChat: () => void
 }
@@ -250,6 +276,7 @@ type PendingViewScreenWaitingStateProps = {
 function PendingViewScreenWaitingState({
   error,
   chatOpen,
+  discarding,
   onDiscard,
   onOpenChat
 }: PendingViewScreenWaitingStateProps) {
@@ -266,7 +293,7 @@ function PendingViewScreenWaitingState({
           <Button variant={chatOpen ? 'secondary' : 'default'} onClick={onOpenChat}>
             {chatOpen ? 'Go to chat' : 'Open chat'}
           </Button>
-          <Button variant="secondary" onClick={onDiscard}>
+          <Button variant="secondary" disabled={discarding} onClick={onDiscard}>
             Discard view
           </Button>
         </div>

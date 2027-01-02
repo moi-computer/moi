@@ -35,85 +35,67 @@ test('analyzes one module or all applets, including cycles, assets and companion
 
   const single = await analyzeDependencies([entry])
   expect(single.complete).toBe(true)
-  expect(new Set(single.modules.keys())).toEqual(new Set([entry, a, b, rows]))
-  expect(single.modules.get(a)?.imports).toEqual([b, rows])
+  expect(single.modules).toEqual(new Set([entry, a, b, rows]))
 
   const all = await analyzeAppletDependencies(workspace)
   expect(all.complete).toBe(true)
-  expect(all.entrypoints).toEqual(new Set([entry, server, widget]))
+  expect(all.modules).toEqual(new Set([entry, server, widget, a, b, rows]))
   expect(all.modules.has(orphan)).toBe(false)
-  expect(all.modules.size).toBe(6)
 })
 
 test('a changed entry stops the rebuild check before reading its dependencies', async () => {
   const entry = await seed('views/cards.tsx', "export * from '../lib/a'")
   await seed('lib/a.ts')
   await utimes(entry, 10, 10)
-  const graph = await analyzeDependencies([entry], 9_000)
-  expect(graph.complete).toBe(false)
-  expect(graph.modules.size).toBe(1)
+  const scan = await analyzeDependencies([entry], 9_000)
+  expect(scan.complete).toBe(false)
+  expect(scan.modules.size).toBe(1)
 })
 
-test('deletes only the view and its unused transitive code dependencies', async () => {
-  await seed('views/cards.tsx', "export * from './_utils'")
-  await seed('views/_utils.ts', "export * from '../lib/fetch.server'; import '../data/rows.json'")
-  await seed('lib/fetch.server.ts', "export * from './db'")
+test.each(['view', 'widget'] as const)('deleting a %s keeps all imported helpers', async kind => {
+  const dir = `${kind}s`
+  await seed(`${dir}/cards.tsx`, "export * from './_private'")
+  await seed(`${dir}/_private.ts`, "export * from '../lib/utils'")
+  await seed('lib/utils.ts')
+  await seed(`${dir}/cards.server.ts`, "export * from '../lib/db'")
   await seed('lib/db.ts')
-  await seed('views/cards.server.ts', "export * from './_server-utils'")
-  await seed('views/_server-utils.ts')
-  await seed('views/_unrelated.ts')
-  await seed('data/rows.json', '[]')
 
-  await deleteAppletSourceFiles(workspace, 'view', 'cards')
+  await deleteAppletSourceFiles(workspace, kind, 'cards')
 
-  for (const path of [
-    'views/cards.tsx',
-    'views/_utils.ts',
-    'lib/fetch.server.ts',
-    'lib/db.ts',
-    'views/cards.server.ts',
-    'views/_server-utils.ts'
-  ]) {
-    expect(await exists(path)).toBe(false)
-  }
-  expect(await exists('views/_unrelated.ts')).toBe(true)
-  expect(await exists('data/rows.json')).toBe(true)
+  expect(await exists(`${dir}/cards.tsx`)).toBe(false)
+  expect(await exists(`${dir}/cards.server.ts`)).toBe(false)
+  expect(await exists(`${dir}/_private.ts`)).toBe(true)
+  expect(await exists('lib/utils.ts')).toBe(true)
+  expect(await exists('lib/db.ts')).toBe(true)
 })
 
-for (const kind of ['views', 'widgets']) {
-  test(`preserves server functions and their helpers shared with other ${kind}`, async () => {
-    await seed('views/cards.tsx', "export * from './_private'")
-    await seed('views/_private.ts', "export * from './cards.server'")
-    await seed('views/cards.server.ts', "export * from '../lib/utils'")
-    await seed('lib/utils.ts')
-    await seed(`${kind}/other.tsx`, "export * from '../lib/bridge'")
-    await seed('lib/bridge.ts', "export * from '../views/cards.server'")
-
-    await deleteAppletSourceFiles(workspace, 'view', 'cards')
-
-    expect(await exists('views/cards.tsx')).toBe(false)
-    expect(await exists('views/_private.ts')).toBe(false)
-    expect(await exists('views/cards.server.ts')).toBe(true)
-    expect(await exists('lib/utils.ts')).toBe(true)
-  })
-}
-
-test('preserves helpers used only by a remaining applet’s companion server module', async () => {
-  await seed('views/cards.tsx', "export * from './_utils'")
-  await seed('views/_utils.ts')
-  await seed('views/other.tsx')
-  await seed('views/other.server.ts', "export * from './_utils'")
+test('keeps a companion imported by another applet’s server module', async () => {
+  await seed('views/cards.tsx')
+  await seed('views/cards.server.ts')
+  await seed('widgets/other.tsx')
+  await seed('widgets/other.server.ts', "export * from '../views/cards.server'")
 
   await deleteAppletSourceFiles(workspace, 'view', 'cards')
 
-  expect(await exists('views/_utils.ts')).toBe(true)
+  expect(await exists('views/cards.tsx')).toBe(false)
+  expect(await exists('views/cards.server.ts')).toBe(true)
+})
+
+test('keeps a companion imported through a symlink', async () => {
+  await seed('views/cards.tsx')
+  const server = await seed('views/cards.server.ts')
+  await symlink(server, join(workspace, '.moi', 'views', '_alias.ts'))
+  await seed('views/other.tsx', "export * from './_alias'")
+
+  await deleteAppletSourceFiles(workspace, 'view', 'cards')
+
+  expect(await exists('views/cards.server.ts')).toBe(true)
 })
 
 for (const source of ["export * from './missing'", 'import { from']) {
-  test(`leaves helpers behind when a remaining applet cannot be analyzed: ${source}`, async () => {
-    await seed('views/cards.tsx', "export * from './_utils'")
+  test(`keeps the companion when another applet cannot be analyzed: ${source}`, async () => {
+    await seed('views/cards.tsx')
     await seed('views/cards.server.ts')
-    await seed('views/_utils.ts')
     await seed('widgets/unfinished.tsx', source)
 
     expect((await analyzeAppletDependencies(workspace)).complete).toBe(false)
@@ -121,50 +103,26 @@ for (const source of ["export * from './missing'", 'import { from']) {
 
     expect(await exists('views/cards.tsx')).toBe(false)
     expect(await exists('views/cards.server.ts')).toBe(true)
-    expect(await exists('views/_utils.ts')).toBe(true)
   })
 }
 
-test('caps the scan and leaves helpers behind for oversized graphs', async () => {
-  await seed('views/cards.tsx', "export * from '../lib/helper0'")
+test('only rebuild checks stop at the scan limit, deletion still sees deep imports', async () => {
+  await seed('views/cards.tsx')
+  const widget = await seed('widgets/other.tsx', "export * from '../lib/helper0'")
   await Promise.all(
     Array.from({ length: 260 }, (_, i) =>
       seed(
         `lib/helper${i}.ts`,
-        i < 259 ? `export * from './helper${i + 1}'` : 'export const value = 1'
+        i < 259 ? `export * from './helper${i + 1}'` : "export * from '../views/cards'"
       )
     )
   )
 
-  const graph = await analyzeAppletDependencies(workspace)
-  expect(graph.complete).toBe(false)
-  expect(graph.modules.size).toBe(256)
-  await deleteAppletSourceFiles(workspace, 'view', 'cards')
-
-  expect(await exists('views/cards.tsx')).toBe(false)
-  expect(await exists('lib/helper0.ts')).toBe(true)
-  expect(await exists('lib/helper259.ts')).toBe(true)
-})
-
-test('keeps installed UI components and code they import', async () => {
-  await seed('views/cards.tsx', "export * from '../ui/card'")
-  await seed('ui/card.tsx', "export * from '../lib/style'")
-  await seed('lib/style.ts')
-
-  await deleteAppletSourceFiles(workspace, 'view', 'cards')
-
-  expect(await exists('ui/card.tsx')).toBe(true)
-  expect(await exists('lib/style.ts')).toBe(true)
-})
-
-test('leaves helpers alone when a symlink obscures their ownership', async () => {
-  await seed('views/cards.tsx', "export * from './_utils'")
-  const helper = await seed('views/_utils.ts')
-  await symlink(helper, join(workspace, '.moi', 'views', '_alias.ts'))
-  await seed('views/other.tsx', "export * from './_alias'")
-
-  await deleteAppletSourceFiles(workspace, 'view', 'cards')
-
-  expect(await exists('views/cards.tsx')).toBe(false)
-  expect(await exists('views/_utils.ts')).toBe(true)
+  const scan = await analyzeDependencies([widget], Number.MAX_SAFE_INTEGER)
+  expect(scan.complete).toBe(false)
+  expect(scan.modules.size).toBe(256)
+  await expect(deleteAppletSourceFiles(workspace, 'view', 'cards')).rejects.toThrow(
+    'Another applet imports'
+  )
+  expect(await exists('views/cards.tsx')).toBe(true)
 })

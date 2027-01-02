@@ -116,7 +116,7 @@ function WorkspaceCard({ workspace }: WorkspaceCardProps) {
   return (
     <div className="group flex min-w-0 flex-col gap-3">
       <div className="relative">
-        <WorkspacePreview workspaceId={workspace.id} preview={preview} theme={theme} />
+        <WorkspacePreview preview={preview} theme={theme} />
         <Link
           href={workspaceHref}
           aria-label={`Open ${name}`}

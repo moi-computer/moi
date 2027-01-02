@@ -2,7 +2,6 @@ import { useState } from 'react'
 
 import { IconLetterCase, IconSettings } from '@tabler/icons-react'
 
-import { WorkspaceIcon } from '@/client/components/shared/workspace-icon'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -15,6 +14,7 @@ import {
   WorkspaceSettingsDialog,
   WorkspaceSettingsDialogTrigger
 } from '@/client/features/workspace/settings/workspace-settings-dialog'
+import { WorkspaceHeaderIdentity } from './workspace-identity'
 import { useWorkspaceLayoutCtx } from './workspace-layout-context'
 
 type WorkspaceMenuProps = {
@@ -31,22 +31,18 @@ export function WorkspaceMenu({ onOpenTheme }: WorkspaceMenuProps) {
     <WorkspaceSettingsDialog>
       <DropdownMenu onOpenChange={setMenuOpen}>
         <DropdownMenuTrigger
-          className="flex max-w-max min-w-5 flex-1 cursor-pointer items-center gap-2 rounded-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+          className="flex max-w-max min-w-5 flex-1 cursor-pointer rounded-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
           aria-label={`${name ?? 'Workspace'} menu`}
           onPointerEnter={() => setIconHovered(true)}
           onPointerLeave={() => setIconHovered(false)}
         >
-          <WorkspaceIcon
-            icon={
-              iconHovered || menuOpen
-                ? { ...layout.icon, type: 'glyph', value: 'dots' }
-                : layout.icon
-            }
+          <WorkspaceHeaderIdentity
+            name={name}
+            icon={layout.icon}
             fallbackIconUrl={harnessIconUrl}
             workspaceTheme={layout.theme}
-            className="size-5 rounded-sm"
+            menuHint={iconHovered || menuOpen}
           />
-          {name && <span className="truncate text-sm font-medium text-foreground">{name}</span>}
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start" sideOffset={6} className="w-36">
           <DropdownMenuGroup>

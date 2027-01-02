@@ -6,8 +6,8 @@ import { actionProgressServerName, executeHarnessAction } from '../run-action'
 
 const actionModels: Record<ActionModel, { model: string; effort: 'medium' | 'xhigh' }> = {
   fast: { model: 'gpt-6.1-terra', effort: 'medium' },
-  normal: { model: 'gpt-6.1-sol', effort: 'medium' },
-  smart: { model: 'gpt-6.1-sol', effort: 'xhigh' }
+  normal: { model: 'gpt-6.2-sol', effort: 'medium' },
+  smart: { model: 'gpt-6.2-sol', effort: 'xhigh' }
 }
 
 export function codexActionCommand(

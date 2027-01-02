@@ -165,7 +165,7 @@ export const app = Bun.serve<WsData>({
     '/dev': shell,
     '/dev/*': shell,
     // Isolated sandboxes bypass app startup and share the client/dev entry point.
-    '/dev/workspace-setup/preview': prebuilt
+    '/dev/workspace-onboarding/preview': prebuilt
       ? new Response('Not found', { status: 404 })
       : devSandbox,
     '/workspace/*': shell,

@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
+import { useClaimFirstRunStep } from '../api'
 import { WorkspaceIdentity, type WorkspaceIdentityProps } from '../workspace-identity'
 import { IDENTITY_ICON_IDS } from '@/client/lib/identity-icon-registry'
 
@@ -11,37 +12,41 @@ const greetings = [
   'Good to see you in'
 ]
 
-type WorkspaceWelcomeStateProps = Omit<
+type WorkspaceWelcomeProps = Omit<
   WorkspaceIdentityProps,
   'onNameChange' | 'onNameCommit' | 'renderIcon'
 >
 
-// A one-time handoff from creation to the first visit. Never persisted.
-let newlyCreatedWorkspaceId: string | undefined
-
-export function welcomeNewWorkspace(workspaceId: string) {
-  newlyCreatedWorkspaceId = workspaceId
-}
-
-export function useWorkspaceWelcome(workspaceId: string, workspaceReady: boolean) {
-  const [welcoming, setWelcoming] = useState(() => newlyCreatedWorkspaceId === workspaceId)
+export function useWorkspaceWelcome(
+  workspaceId: string,
+  enabled: boolean
+): 'pending' | 'visible' | 'done' {
+  const started = useRef(false)
+  const [finished, setFinished] = useState(false)
+  const { mutate, data, isIdle, isPending } = useClaimFirstRunStep(workspaceId, 'welcome')
 
   useEffect(() => {
-    if (!workspaceReady) return
-    if (newlyCreatedWorkspaceId === workspaceId) newlyCreatedWorkspaceId = undefined
-    if (!welcoming) return
-    const timer = setTimeout(() => setWelcoming(false), 3000)
-    return () => clearTimeout(timer)
-  }, [workspaceId, welcoming, workspaceReady])
+    if (!enabled || started.current) return
+    started.current = true
+    mutate()
+  }, [enabled, mutate])
 
-  return welcoming
+  useEffect(() => {
+    if (!data?.claimed) return
+    const timer = setTimeout(() => setFinished(true), 3000)
+    return () => clearTimeout(timer)
+  }, [data])
+
+  if ((enabled && isIdle) || isPending) return 'pending'
+  if (data?.claimed && !finished) return 'visible'
+  return 'done'
 }
 
-export function WorkspaceWelcomeState({
+export function WorkspaceWelcome({
   name = 'Workspace',
   icon,
   ...iconProps
-}: WorkspaceWelcomeStateProps) {
+}: WorkspaceWelcomeProps) {
   const [greeting] = useState(() => greetings[Math.floor(Math.random() * greetings.length)])
   const [icons] = useState(() => {
     const choices = [...IDENTITY_ICON_IDS]

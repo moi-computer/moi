@@ -543,7 +543,20 @@ export type McpServer = {
   iconUrl?: string
 }
 
+// First-run steps still owed to this registration. The first window claims the
+// welcome, while the build screen stays on Overview until the user chooses Go to overview.
+export type WorkspaceFirstRun = {
+  welcome?: boolean
+  build?: boolean
+}
+
+export type FirstRunStep = keyof WorkspaceFirstRun
+
+// Who a request to a workspace comes from: the person it belongs to, or another member.
+export type WorkspaceRole = 'owner' | 'collaborator'
+
 export type WorkspaceEntry = {
+  firstRun?: WorkspaceFirstRun
   preview?: WorkspacePreview
   // Derived from .moi/.workspace.json; not persisted in workspaces.json.
   remote?: RemoteWorkspaceTarget
@@ -664,13 +677,15 @@ export type WorkspaceLayoutPatch = Partial<Pick<WorkspaceLayout, 'widgetGrid' | 
 
 // GET /api/workspaces/:id returns either a complete local layout or a remote reference.
 type WorkspaceRouting = { apiBase: string; cwd: string }
-type WorkspaceMetadata = { name: string; harness?: HarnessType; agentId?: string }
+// Belongs to the person opening the workspace, never to a shared workspace's owner.
+type WorkspacePersonal = { harness?: HarnessType; agentId?: string; firstRun?: WorkspaceFirstRun }
+type WorkspaceMetadata = { name: string } & WorkspacePersonal
 export type WorkspaceInfoResponse =
   | (WorkspaceLayout &
       WorkspaceRouting &
       WorkspaceMetadata & { isRemote: false; thumbnails?: string[] })
   | (WorkspaceRouting &
-      Pick<WorkspaceMetadata, 'harness' | 'agentId'> & {
+      WorkspacePersonal & {
         version: 2
         isRemote: true
         remote: RemoteWorkspaceTarget

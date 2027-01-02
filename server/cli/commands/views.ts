@@ -55,7 +55,7 @@ const viewsCreate = defineCommand({
     dir: { type: 'positional', default: '.', description: 'Workspace directory' },
     'from-session': {
       type: 'string',
-      description: 'Session id to fork into a new view chat'
+      description: 'Current session ID. Pinned chats build in place, others fork.'
     },
     requirements: { type: 'string', required: true, description: 'Complete view requirements' }
   },
@@ -73,7 +73,6 @@ const viewsCreate = defineCommand({
     ws.onmessage = event => {
       const result: Record<string, unknown> = JSON.parse(String(event.data))
       console.log(JSON.stringify(result, null, 2))
-      if (result.warning) console.error(result.warning)
       ws.close()
       process.exit(result.error ? 1 : 0)
     }

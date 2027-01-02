@@ -1,6 +1,7 @@
 import {
   DEFAULT_VIEWPORT,
   defineSuite,
+  type Page,
   type Route,
   serveBundle,
   type SuiteOptions
@@ -21,6 +22,7 @@ import type {
   StartupResponse,
   HarnessStatuses,
   McpServer,
+  WorkspaceFirstRun,
   SessionSummary,
   UpdateStatus,
   VersionResponse,
@@ -70,6 +72,38 @@ const layout: WorkspaceLayoutResponse = {
   name: WORKSPACE,
   cwd: DEV_CWD,
   harness: 'claude-code'
+}
+
+type FirstRunOptions = {
+  firstRun?: WorkspaceFirstRun
+  base?: string
+  info?: object
+  saveOverview?: Promise<void>
+}
+
+export function mockFirstRun(page: Page, options: FirstRunOptions = {}) {
+  const {
+    base = layout.apiBase,
+    info = layout,
+    saveOverview,
+    firstRun = { welcome: true }
+  } = options
+  let welcomeClaims = 0
+  page.route(`**${base}`, route => {
+    if (route.request().method() !== 'GET') return route.fallback()
+    route.fulfill({ json: { ...info, firstRun } })
+  })
+  for (const step of ['welcome', 'build'] as const) {
+    page.route(`**${base}/first-run/${step}`, async route => {
+      if (route.request().method() !== 'DELETE') return route.fallback()
+      if (step === 'welcome') welcomeClaims++
+      else await saveOverview
+      const claimed = !!firstRun[step]
+      delete firstRun[step]
+      route.fulfill({ json: { claimed } })
+    })
+  }
+  return { firstRun, welcomeClaims: () => welcomeClaims }
 }
 
 const harness: WorkspaceHarness = {

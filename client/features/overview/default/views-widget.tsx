@@ -1,6 +1,13 @@
 import { useState } from 'react'
 
-import { IconDots, IconEdit, IconPlus, IconTrash, type TablerIcon } from '@tabler/icons-react'
+import {
+  IconAlertCircle,
+  IconDots,
+  IconEdit,
+  IconPlus,
+  IconTrash,
+  type TablerIcon
+} from '@tabler/icons-react'
 
 import { AlertDialogTrigger } from '@/client/components/ui/alert-dialog'
 import { DeleteAppletDialog } from '@/client/features/applets/delete-applet-dialog'
@@ -12,8 +19,11 @@ import {
   DropdownMenuTrigger
 } from '@/client/components/ui/dropdown-menu'
 import { InlineInput } from '@/client/components/ui/inline-input'
+import { Spinner } from '@/client/components/ui/spinner'
 import { toast } from '@/client/components/ui/toast'
 import { useRenameView } from '@/client/features/views/api'
+import { useDiscardView } from '@/client/features/views/use-view-actions'
+import { canDiscardView, useViewBuild } from '@/client/features/views/use-view-build'
 import { getViewIcon, getViewLabel } from '@/client/features/views/view-presentation'
 import { useWorkspaceLayoutCtx } from '@/client/features/workspace/workspace-layout-context'
 import { cn } from '@/client/lib/cn'
@@ -67,6 +77,8 @@ function ViewItem({ view, Icon, onOpen }: ViewItemProps) {
   const { workspaceId } = useWorkspaceLayoutCtx()
   const renameView = useRenameView(workspaceId)
   const label = getViewLabel(view)
+  const build = useViewBuild(workspaceId, view)
+  const { discard, isDiscarding } = useDiscardView()
   const [editing, setEditing] = useState(false)
 
   function startRename() {
@@ -96,12 +108,25 @@ function ViewItem({ view, Icon, onOpen }: ViewItemProps) {
       <button
         type="button"
         aria-label={`Open ${label}`}
+        aria-description={
+          build.status === 'building'
+            ? 'Building view'
+            : build.status === 'attention'
+              ? 'Needs attention'
+              : undefined
+        }
         onClick={onOpen}
         className="group flex w-20 cursor-pointer flex-col items-center gap-2 text-sm text-foreground"
       >
         <div className="size-16 rounded-2xl transition-shadow duration-300 ease-out squircle group-hover:shadow-xl group-hover/item:shadow-xl">
           <div className="flex size-full items-center justify-center rounded-2xl bg-primary text-primary-foreground inset-shadow-[0_0_10px_color-mix(in_oklab,var(--color-white)_30%,transparent)] squircle">
-            <Icon size={32} stroke={1.25} />
+            {build.status === 'building' ? (
+              <Spinner aria-label={`Building ${label}`} className="size-6" stroke={1.5} />
+            ) : build.status === 'attention' ? (
+              <IconAlertCircle aria-label="Needs attention" size={24} stroke={1.5} />
+            ) : (
+              <Icon size={32} stroke={1.25} />
+            )}
           </div>
         </div>
         <span className="line-clamp-2 w-full text-xs leading-snug font-medium text-ellipsis">
@@ -124,6 +149,7 @@ function ViewItem({ view, Icon, onOpen }: ViewItemProps) {
       <DeleteAppletDialog kind="view" id={view.id} label={label}>
         <DropdownMenu>
           <DropdownMenuTrigger
+            disabled={isDiscarding(view.id)}
             render={
               <Button
                 type="button"
@@ -141,10 +167,22 @@ function ViewItem({ view, Icon, onOpen }: ViewItemProps) {
               <IconEdit stroke={1.75} />
               Rename
             </DropdownMenuItem>
-            <DropdownMenuItem nativeButton render={<AlertDialogTrigger />} className="w-full">
-              <IconTrash stroke={1.75} />
-              Delete
-            </DropdownMenuItem>
+            {build.isBuildingInFork ? (
+              <DropdownMenuItem disabled={!canDiscardView(view)} onClick={() => discard(view.id)}>
+                <IconTrash stroke={1.75} />
+                Discard
+              </DropdownMenuItem>
+            ) : (
+              <DropdownMenuItem
+                nativeButton
+                disabled={!canDiscardView(view)}
+                render={<AlertDialogTrigger />}
+                className="w-full"
+              >
+                <IconTrash stroke={1.75} />
+                Delete
+              </DropdownMenuItem>
+            )}
           </DropdownMenuContent>
         </DropdownMenu>
       </DeleteAppletDialog>

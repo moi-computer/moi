@@ -83,6 +83,12 @@ export const cloudRoutes = {
     (w: Workspace) => `${owner(w)}/views?includePending=true`
   ),
   compiledViews: route('GET', `${OWNER}/views`, (w: Workspace) => `${owner(w)}/views`),
+  deleteView: route(
+    'DELETE',
+    `${OWNER}/views/:viewId`,
+    (w: Workspace, viewId: string) => `${owner(w)}/views/${encodeURIComponent(viewId)}`,
+    'own login'
+  ),
   config: route('GET PUT', `${OWNER}/config`, (w: Workspace) => `${owner(w)}/config`),
   icon: route('PUT DELETE', `${OWNER}/icon`, (w: Workspace) => `${owner(w)}/icon`),
   scratchpad: route('GET', `${OWNER}/scratchpad`, (w: Workspace) => `${owner(w)}/scratchpad`),

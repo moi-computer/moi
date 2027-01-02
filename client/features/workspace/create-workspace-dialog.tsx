@@ -17,7 +17,6 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/client/components/ui/
 import { validateWorkspaceName } from '@/lib/workspace-name'
 
 import { DemoDialog } from '@/client/features/demo/demo-dialog'
-import { welcomeNewWorkspace } from './setup/workspace-welcome-state'
 
 type CreateWorkspaceDialogProps = {
   trigger: ReactElement
@@ -43,7 +42,6 @@ export function CreateWorkspaceDialog({ trigger }: CreateWorkspaceDialogProps) {
   }
 
   function finish(workspaceId: string) {
-    welcomeNewWorkspace(workspaceId)
     setOpen(false)
     navigate(`/workspace/${workspaceId}`)
   }

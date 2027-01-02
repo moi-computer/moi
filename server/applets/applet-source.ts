@@ -1,8 +1,8 @@
 import type { AppletKind } from '@/lib/types'
 import { realpath, rm } from 'node:fs/promises'
-import { join, relative, sep } from 'node:path'
+import { join } from 'node:path'
 
-import { analyzeAppletDependencies, collectDependencies, MODULE_FILE_RE } from './dependencies'
+import { checkAppletImports } from './dependencies'
 
 type ViewSource = {
   path: string
@@ -25,19 +25,11 @@ export async function readViewSource(
 export class AppletMutationError extends Error {
   constructor(
     message: string,
-    public status: 404 | 409 | 422
+    public status: 404 | 409 | 422 | 502
   ) {
     super(message)
     this.name = 'AppletMutationError'
   }
-}
-
-function isCleanupSource(moiRoot: string, path: string): boolean {
-  if (!path.startsWith(moiRoot + sep) || !MODULE_FILE_RE.test(path)) return false
-  // Keep data, installed UI components, packages, and generated/hidden files.
-  return !relative(moiRoot, path)
-    .split(sep)
-    .some(part => part.startsWith('.') || ['data', 'ui', 'node_modules'].includes(part))
 }
 
 export async function deleteAppletSourceFiles(
@@ -56,35 +48,18 @@ export async function deleteAppletSourceFiles(
     )
   }
   const sources = ['tsx', 'ts'].map(extension => join(directory, `${id}.${extension}`))
-  const roots = new Set([...sources, join(directory, `${id}.server.ts`)])
-  const remove = new Set(sources)
-  const graph = await analyzeAppletDependencies(workspaceRoot).catch(() => null)
-
-  if (graph?.complete) {
-    // A symlink can give one module several identities. Leave helpers behind
-    // in that case rather than guessing ownership or doing a more costly scan.
-    const canonical = await Promise.all(
-      [...graph.modules.keys()].map(async path => (await realpath(path).catch(() => null)) === path)
+  const server = join(directory, `${id}.server.ts`)
+  const imports = await checkAppletImports(workspaceRoot, sources, server).catch(() => {
+    throw new AppletMutationError(`Couldn’t check whether other applets import this ${kind}.`, 409)
+  })
+  if (imports.entryImported) {
+    throw new AppletMutationError(
+      `Another applet imports this ${kind}. Remove that import before deleting it.`,
+      409
     )
-    if (canonical.every(Boolean)) {
-      const candidates = collectDependencies(graph, roots)
-      const retained = collectDependencies(graph, [
-        ...[...graph.entrypoints].filter(path => !roots.has(path)),
-        ...[...candidates].filter(path => !isCleanupSource(moiRoot, path))
-      ])
-      if (sources.some(path => retained.has(path))) {
-        throw new AppletMutationError(
-          `Another applet imports this ${kind}. Remove that import before deleting it.`,
-          409
-        )
-      }
-      for (const path of candidates) {
-        if (!retained.has(path) && isCleanupSource(moiRoot, path)) remove.add(path)
-      }
-    }
   }
+  if (imports.complete && !imports.serverImported) sources.push(server)
 
-  // Validate shared imports before archiving chats, and archive before removing files.
   await beforeDelete?.()
-  await Promise.all([...remove].map(path => rm(path, { force: true })))
+  await Promise.all(sources.map(path => rm(path, { force: true })))
 }

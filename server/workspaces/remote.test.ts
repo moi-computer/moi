@@ -51,6 +51,7 @@ test('concurrent opens provision once and later opens leave the reference and sk
   ])
   expect(basename(first!.path)).toBe('board')
   expect(first!.id).toBe('board')
+  expect(first!.firstRun).toEqual({ welcome: true })
   expect(first!.id).toBe(second!.id)
   const file = Bun.file(join(first!.path, '.moi/.workspace.json'))
   expect(await file.json()).toEqual({ version: 2, remote: target })

@@ -1,4 +1,9 @@
-import { DEFAULT_WORKSPACE_STATE_ROOT, setWorkspaceStateRoot } from '../workspace-state'
+import {
+  DEFAULT_WORKSPACE_STATE_ROOT,
+  readWorkspaceState,
+  setWorkspaceStateRoot,
+  updateWorkspaceState
+} from '../workspace-state'
 import { afterEach, beforeEach, expect, spyOn, test } from 'bun:test'
 import * as appConfig from '../app-config'
 import { mkdtemp, mkdir, rm, symlink } from 'node:fs/promises'
@@ -14,9 +19,15 @@ import {
   DEFAULT_REGISTRY_PATH,
   getWorkspace,
   registerWorkspace,
-  setRegistryPath
+  setRegistryPath,
+  updateWorkspaceHarness
 } from '../workspaces/registry'
-import { completeRemoteViewBuilds } from '../sessions/pending-views'
+import {
+  completeRemoteViewBuilds,
+  addPendingView,
+  listPendingViews
+} from '../sessions/pending-views'
+import * as workspaceApi from '../workspaces/api'
 import { loadLayout, saveLayout } from '../workspaces/layout'
 import { buildAllViews } from '../applets/views'
 import { killAllWorkers } from '../applets/functions'
@@ -54,7 +65,8 @@ beforeEach(async () => {
   spies.push(
     spyOn(appConfig, 'getAppConfig').mockReturnValue({
       ...appConfig.getAppConfig(),
-      environment: 'cloud'
+      environment: 'cloud',
+      unixSocket: '/run/moi/web.sock'
     })
   )
 })
@@ -104,6 +116,22 @@ test('saving only Overview keeps an explicit empty list after a restart', async 
   })
   setWorkspaceStateRoot(join(root, 'state'))
   expect(await (await api.request(`${local}/state`)).json()).toMatchObject({ openTabs: [] })
+})
+
+test('only the first visit claims a welcome, independently for owner and visitor', async () => {
+  const info = async (path: string) => (await api.request(path)).json()
+  const claim = async (path: string) => {
+    const response = await api.request(`${path}/first-run/welcome`, { method: 'DELETE' })
+    expect(response.status).toBe(200)
+    return (await response.json()).claimed
+  }
+  expect((await info(local)).firstRun).toEqual({ welcome: true })
+  expect((await Promise.all([claim(local), claim(local)])).sort()).toEqual([false, true])
+  expect((await info(local)).firstRun).toBeUndefined()
+  expect((await info(base)).firstRun).toEqual({ welcome: true })
+  expect(await claim(base)).toBe(true)
+  await registerWorkspace(owner)
+  expect(await claim(base)).toBe(false)
 })
 
 test('visitor API returns the reference, folder and resolved routing', async () => {
@@ -303,9 +331,8 @@ test('a view being built stays with the visitor until the owner lists it as comp
   expect((await api.request(`${local}/views/${id}`, patch({ title: 'Launch plan' }))).status).toBe(
     200
   )
-  // Compiled views are the owner's: the reference neither renames nor deletes them.
+  // Renaming a compiled view still requires the owner's address.
   expect((await api.request(`${local}/views/compiled`, patch({ title: 'Mine' }))).status).toBe(404)
-  expect((await api.request(`${local}/views/compiled`, { method: 'DELETE' })).status).toBe(404)
   const reference = (await getWorkspace(visitorId))!
   const published = spyOn(events, 'publishEvent')
   spies.push(published)
@@ -324,6 +351,95 @@ test('a view being built stays with the visitor until the owner lists it as comp
     })
   )
   expect(await pendingIds()).toEqual([])
+})
+
+function discardView(id: string) {
+  return api.request(`${local}/views/${id}`, {
+    method: 'DELETE',
+    headers: { 'X-Moi-Workspace-Role': 'owner' }
+  })
+}
+
+test.each(['unfinished', 'compiled', 'reconciled'])(
+  'visitor discard removes the shared view when it is %s',
+  async stage => {
+    const ws = (await getWorkspace(visitorId))!
+    const { id } = await updateWorkspaceState(ws, state =>
+      addPendingView(state, { status: 'submitted' })
+    )
+    await symlink(join(import.meta.dir, '../../node_modules'), join(owner, '.moi/node_modules'))
+    const source = Bun.file(join(owner, '.moi/views', id + '.tsx'))
+    await Bun.write(source, 'export default () => null')
+    if (stage !== 'unfinished') await buildAllViews(owner)
+    if (stage === 'reconciled') {
+      await completeRemoteViewBuilds(ws, async () => api.request(`${base}/views`))
+      expect(await listPendingViews(ws)).toEqual([])
+    }
+    const request = spyOn(workspaceApi, 'requestWorkspace').mockImplementation(
+      async (path, init) => {
+        const response = await api.request(path.replace('alice:', ''), {
+          ...init,
+          headers: { 'X-Moi-Workspace-Role': 'collaborator' }
+        })
+        if (!response.ok) throw new Error(await response.text())
+        return response
+      }
+    )
+    spies.push(request)
+    expect((await discardView(id)).status).toBe(204)
+    expect(request).toHaveBeenCalledTimes(1)
+    expect(request).toHaveBeenCalledWith(`/api/workspaces/alice:${ownerId}/views/${id}`, {
+      method: 'DELETE'
+    })
+    expect(await source.exists()).toBe(false)
+    expect(await listPendingViews(ws)).toEqual([])
+  }
+)
+
+test('discarding a visitor draft stays local', async () => {
+  const ws = (await getWorkspace(visitorId))!
+  const request = spyOn(workspaceApi, 'requestWorkspace').mockRejectedValue(new Error('Offline'))
+  spies.push(request)
+  const draft = await updateWorkspaceState(ws, addPendingView)
+  expect((await discardView(draft.id)).status).toBe(204)
+  expect(request).not.toHaveBeenCalled()
+})
+
+test('visitor stops the build but keeps the selected chat until the owner confirms deletion', async () => {
+  const ws = await updateWorkspaceHarness(visitorId, 'codex')
+  const harness = harnessFor(ws)
+  const calls: string[] = []
+  let offline = true
+  spies.push(
+    spyOn(harness, 'interrupt').mockImplementation(async (_, id) => {
+      calls.push(`stop ${id}`)
+    }),
+    spyOn(workspaceApi, 'requestWorkspace').mockImplementation(async () => {
+      calls.push('delete')
+      if (offline) throw new Error('Offline')
+      return new Response(null, { status: 204 })
+    }),
+    spyOn(harness, 'archiveSession').mockImplementation(async (_, id) => {
+      calls.push(`archive ${id}`)
+    })
+  )
+  const view = await updateWorkspaceState(ws, state => {
+    const view = addPendingView(state, { status: 'submitted', buildSessionId: 'child' })
+    state.sessions.child = { tabId: `views/${view.id}`, fork: { fromSessionId: 'main' } }
+    state.selected[`views/${view.id}`] = 'child'
+    return view
+  })
+  expect((await discardView(view.id)).status).toBe(502)
+  expect(calls).toEqual(['stop child', 'delete'])
+  expect((await readWorkspaceState(ws)).selected[`views/${view.id}`]).toBe('child')
+  expect(await listPendingViews(ws)).toEqual([view])
+
+  offline = false
+  calls.length = 0
+  expect((await discardView(view.id)).status).toBe(204)
+  expect(calls).toEqual(['stop child', 'delete', 'archive child'])
+  expect((await readWorkspaceState(ws)).selected[`views/${view.id}`]).toBeUndefined()
+  expect(await listPendingViews(ws)).toEqual([])
 })
 
 test('a remote reference reports and changes the visitor’s own agent', async () => {

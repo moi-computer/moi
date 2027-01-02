@@ -10,7 +10,7 @@ import type {
   WorkspaceState
 } from '@/lib/types'
 
-import { API, HARNESSES, suite, WORKSPACE } from './fixtures'
+import { API, HARNESSES, mockFirstRun, suite, WORKSPACE } from './fixtures'
 
 const { describe, test } = suite(import.meta.path)
 const WORKSPACE_PAGE = `/#/workspace/${WORKSPACE}`
@@ -248,7 +248,7 @@ test(
   'a non-empty workspace offers installation for its missing agent on open',
   async page => {
     await page.goto(WORKSPACE_PAGE)
-    const setup = page.getByRole('region', { name: 'Workspace setup' })
+    const setup = page.getByRole('region', { name: 'Agent setup' })
     await expect(setup.getByRole('button', { name: 'Install Claude' })).toBeVisible()
     await takeSnapshot('install selected agent')
     await setup.getByRole('button', { name: 'Skip for now' }).click()
@@ -283,7 +283,7 @@ test(
       )
     })
     await page.goto(WORKSPACE_PAGE)
-    const setup = page.getByRole('region', { name: 'Workspace setup' })
+    const setup = page.getByRole('region', { name: 'Agent setup' })
     await setup.getByRole('button', { name: 'Skip for now' }).click()
     await page.getByLabel('Drawing area').click()
     await page.getByRole('button', { name: 'Complete', exact: true }).click()
@@ -919,16 +919,23 @@ describe('Workspace', () => {
     async page => {
       await page.goto(WORKSPACE_PAGE)
       const trigger = page.getByRole('button', { name: WORKSPACE + ' menu', exact: true })
+      const icon = trigger.locator('svg.tabler-icon-book')
+      const dots = trigger.locator('svg.tabler-icon-dots')
+      await expect(icon).toBeVisible()
+      await expect(dots).not.toBeVisible()
       await trigger.hover()
-      await expect(trigger.locator('svg.tabler-icon-dots')).toBeVisible()
+      await expect(dots).toBeVisible()
+      await expect(icon).not.toBeVisible()
       await takeSnapshot('workspace menu hovered')
       await trigger.click()
       const theme = page.getByRole('menuitem', { name: 'Theme' })
       await theme.hover()
-      await expect(trigger.locator('svg.tabler-icon-dots')).toBeVisible()
+      await expect(dots).toBeVisible()
+      await expect(icon).not.toBeVisible()
       await takeSnapshot('workspace menu open')
       await theme.click()
-      await expect(trigger.locator('svg.tabler-icon-book')).toBeVisible()
+      await expect(icon).toBeVisible()
+      await expect(dots).not.toBeVisible()
     },
     {
       api: {
@@ -958,7 +965,7 @@ describe('Workspace', () => {
       })
     })
     await page.goto(WORKSPACE_PAGE)
-    const setup = page.getByRole('region', { name: 'Workspace setup' })
+    const setup = page.getByRole('region', { name: 'Agent setup' })
     await expect(setup.getByText('Environment in workspace settings')).toBeVisible()
     await expect(setup.getByRole('button', { name: 'Skip for now' })).toBeVisible()
     await takeSnapshot('workspace credentials')
@@ -1090,6 +1097,35 @@ describe('Workspace', () => {
     }
   )
 
+  for (const source of ['app onboarding', 'the New dialog']) {
+    test(`creating a blank workspace from ${source} shows the welcome screen`, async page => {
+      mockFirstRun(page)
+      const onboarding = source === 'app onboarding'
+      const [entry] = API['/api/workspaces'] as WorkspaceEntry[]
+      if (onboarding) {
+        await page.route('**/api/settings', route =>
+          route.fulfill({ json: { showOnboarding: route.request().method() === 'GET' } })
+        )
+        await page.route('**/api/workspaces', route => route.fulfill({ json: [] }))
+      }
+      await page.route('**/api/workspaces/create', route => route.fulfill({ json: entry }))
+      await page.goto('/?history#/')
+      if (onboarding) {
+        await page.getByRole('button', { name: /Claude/ }).click()
+        await page.getByRole('button', { name: 'Skip for now' }).click()
+      } else {
+        await page.getByRole('button', { name: 'New', exact: true }).click()
+        await page.getByRole('textbox', { name: 'Workspace name' }).fill(WORKSPACE)
+        await page.getByRole('button', { name: 'Create workspace', exact: true }).click()
+      }
+      const welcome = page.getByLabel('Workspace welcome')
+      await expect(welcome).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Theme', exact: true })).toBeVisible()
+      await expect(welcome).toHaveCount(0)
+      await expect(page.getByRole('button', { name: 'Go to overview' })).toHaveCount(0)
+    })
+  }
+
   test('new workspace', async page => {
     await page.goto('/#/')
     await page.getByRole('button', { name: 'New', exact: true }).click()
@@ -1122,8 +1158,9 @@ describe('Workspace', () => {
   })
 
   test(
-    'import opens the workspace without an agent picker',
+    'import welcomes the user once and opens the workspace without an agent picker',
     async page => {
+      const { welcomeClaims } = mockFirstRun(page)
       await page.route('**/api/workspaces', route => {
         if (route.request().method() !== 'POST') return route.fallback()
         return route.fulfill({ json: { id: WORKSPACE, path: '/projects/notes', addedAt: '' } })
@@ -1134,9 +1171,15 @@ describe('Workspace', () => {
       await suggestions.click()
       await expect(page.getByLabel('ChatGPT', { exact: true }).locator('img')).toBeVisible()
       await page.getByRole('button', { name: 'Add', exact: true }).click()
+      const welcome = page.getByLabel('Workspace welcome')
+      await expect(welcome).toBeVisible()
+      // Reload during the splash. The second visit should skip the welcome entirely.
+      await page.goto(`/?reload=1#/workspace/${WORKSPACE}`)
       await expect(
         page.getByRole('button', { name: WORKSPACE + ' menu', exact: true })
       ).toBeVisible()
+      await expect(welcome).toHaveCount(0)
+      expect(welcomeClaims()).toBe(1)
     },
     { api: { '/api/workspaces/suggestions': [{ path: '/projects/notes', harnesses: ['codex'] }] } }
   )
@@ -1793,7 +1836,7 @@ test(
     }
     await addAgent.click()
     await expect(page.getByPlaceholder('Do anything').first()).toBeVisible()
-    await expect(page.getByRole('region', { name: 'Workspace setup' })).toHaveCount(0)
+    await expect(page.getByRole('region', { name: 'Agent setup' })).toHaveCount(0)
   },
   {
     ...remoteOptions,
@@ -1826,7 +1869,7 @@ test(
       })
     )
     await page.goto(remotePage)
-    const setup = page.getByRole('region', { name: 'Workspace setup' })
+    const setup = page.getByRole('region', { name: 'Agent setup' })
     await expect(setup.getByRole('link', { name: 'Connect ChatGPT' })).toBeVisible()
     await setup.getByRole('button', { name: 'Skip for now' }).click()
     await expect(setup).toHaveCount(0)
@@ -1848,7 +1891,7 @@ test(
   async page => {
     await mockUnassignedWorkspace(page, 'claude-code')
     await page.goto(remotePage)
-    const setup = page.getByRole('region', { name: 'Workspace setup' })
+    const setup = page.getByRole('region', { name: 'Agent setup' })
     await expect(setup.getByRole('heading', { name: 'Choose your agent' })).toBeVisible()
     await expect(setup.getByRole('button', { name: /My agent/ })).toHaveCount(0)
     await expect(setup.getByRole('button', { name: 'Close' })).toHaveCount(0)
@@ -1907,7 +1950,7 @@ test(
       route.fulfill({ json: { ...remoteAnswers[referenceBase], harness: 'codex' } })
     )
     await page.goto(remotePage)
-    const setup = page.getByRole('region', { name: 'Workspace setup' })
+    const setup = page.getByRole('region', { name: 'Agent setup' })
     await expect(setup.getByRole('link', { name: 'Connect ChatGPT' })).toBeVisible()
     await setup.getByRole('button', { name: 'Skip for now' }).click()
     await expect(page.getByRole('button', { name: 'Add agent' })).toBeVisible()
@@ -2068,6 +2111,10 @@ const invitationAnswers = {
 test(
   'joining from email completes onboarding and retries opening without accepting again',
   async page => {
+    mockFirstRun(page, {
+      base: referenceBase,
+      info: remoteAnswers[referenceBase]
+    })
     let accepted = 0
     let onboarding = true
     let saveFailed = false
@@ -2132,6 +2179,7 @@ test(
     expect(onboarding).toBe(false)
     unavailable = false
     await page.getByRole('button', { name: 'Try again' }).click()
+    await expect(page.getByLabel('Workspace welcome')).toBeVisible()
     await expect(page.getByRole('button', { name: 'Shared board menu', exact: true })).toBeVisible()
     expect(accepted).toBe(1)
   },

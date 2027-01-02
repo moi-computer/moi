@@ -3,19 +3,14 @@ import { resolveChatSettings } from '@/lib/chat-settings'
 import { IDENTITY_ICON_IDS } from '@/lib/identity-icons'
 import { viewBuildDirectives } from '@/lib/view-build-directives'
 import { viewTabId } from '@/lib/workspace-tabs'
-import type { PendingView, WorkspaceEntry, WorkspaceTabId } from '@/lib/types'
+import type { PendingView, WorkspaceEntry, WorkspaceState, WorkspaceTabId } from '@/lib/types'
 import { harnessFor } from '../harness/registry'
 import type { SendMessageInput } from '../harness/types'
 import { ForkUnsupportedError, inheritedHistoryBoundary } from '../harness/fork'
 import { readWorkspaceState, updateWorkspaceState } from '../workspace-state'
-import { saveSelectedSession, resolveRenamedSession, selectSessionForTab } from './selected'
+import { resolveRenamedSession, selectSessionForTab } from './selected'
 import { setSessionTab, updateSessionEntry } from './store'
-import {
-  createPendingView,
-  listPendingViews,
-  patchPendingView,
-  startViewBuild
-} from './pending-views'
+import { addPendingView, listPendingViews, patchPendingView, startViewBuild } from './pending-views'
 
 export class ViewStartupError extends Error {
   constructor(
@@ -32,15 +27,33 @@ type BuildSendOptions = Pick<
 >
 type SubmitViewInput = BuildSendOptions & { requirements: string; sessionId?: string }
 
-async function attachSession(
-  ws: WorkspaceEntry,
-  tabId: WorkspaceTabId,
+function attachViewSession(
+  state: WorkspaceState,
+  workspaceId: string,
   sessionId: string,
-  ifMatch?: string | null
+  tab: WorkspaceTabId
 ) {
-  await updateSessionEntry(ws, sessionId, { tabId: tabId === 'overview' ? undefined : tabId })
-  await saveSelectedSession(ws, sessionId, tabId, ifMatch)
+  setSessionTab(state, sessionId, tab)
+  selectSessionForTab(state, workspaceId, sessionId, tab)
 }
+
+// The caller continues its own turn and keeps its original tab.
+async function createInPlaceView(ws: WorkspaceEntry, requirements: string, sessionId?: string) {
+  const view = await updateWorkspaceState(ws, state =>
+    addPendingView(state, {
+      requirements,
+      status: 'submitted',
+      buildSessionId: sessionId,
+      openTab: true
+    })
+  )
+  return {
+    viewId: view.id,
+    mode: 'in-place' as const,
+    buildInstructions: viewBuildDirectives(view.id, IDENTITY_ICON_IDS)
+  }
+}
+
 async function sendBuild(
   ws: WorkspaceEntry,
   view: PendingView,
@@ -97,10 +110,7 @@ export async function submitView(ws: WorkspaceEntry, viewId: string, input: Subm
       sessionId,
       !!input.attachments?.length
     )
-    if (!pinned) {
-      setSessionTab(state, sessionId, tabId)
-      selectSessionForTab(state, ws.id, sessionId, tabId)
-    }
+    if (!pinned) attachViewSession(state, ws.id, sessionId, tabId)
     return { view, sessionId, pinned }
   })
   try {
@@ -115,33 +125,27 @@ export async function createViewFromSession(
   fromSessionId: string | undefined,
   requirements: string
 ) {
-  if (!requirements.trim()) throw new Error('View requirements are required')
-  if (fromSessionId === undefined) {
-    const view = await createPendingView(ws, {
-      requirements: requirements.trim(),
-      status: 'submitted'
-    })
-    return {
-      viewId: view.id,
-      mode: 'in-place' as const,
-      buildInstructions: viewBuildDirectives(view.id, IDENTITY_ICON_IDS)
-    }
-  }
+  requirements = requirements.trim()
+  if (!requirements) throw new Error('View requirements are required')
+  if (fromSessionId === undefined) return createInPlaceView(ws, requirements)
   if (!fromSessionId) throw new Error('Session id cannot be empty')
   if (!ws.harness) throw new Error('Source chat not found')
   fromSessionId = resolveRenamedSession(ws.id, fromSessionId)
   const harness = harnessFor(ws)
   if (
-    !(await harness.listSessions(ws)).some(session => session.sessionId === fromSessionId) &&
     !harness
       .activeSessions()
-      .some(session => session.workspaceId === ws.id && session.sessionId === fromSessionId)
+      .some(session => session.workspaceId === ws.id && session.sessionId === fromSessionId) &&
+    !(await harness.listSessions(ws)).some(session => session.sessionId === fromSessionId)
   )
     throw new Error('Source chat not found')
+
+  const { pinnedSessionId, chatSettings } = await readWorkspaceState(ws)
+  if (fromSessionId === pinnedSessionId) return createInPlaceView(ws, requirements, fromSessionId)
+
   let sessionId: string | undefined
   let view: PendingView | undefined
   try {
-    const { chatSettings } = await readWorkspaceState(ws)
     const models = await harness.listModels(ws).catch(() => [])
     const options = resolveChatSettings({ harness: harness.id, models }, chatSettings)
     try {
@@ -151,22 +155,27 @@ export async function createViewFromSession(
     }
     const isNew = !sessionId
     sessionId ??= crypto.randomUUID()
+    let boundary: ReturnType<typeof inheritedHistoryBoundary> | undefined
     if (!isNew) {
       await updateSessionEntry(ws, sessionId, { fork: { fromSessionId } })
       // The fork API returns only a child ID. A failed history read leaves the
       // child usable and its full transcript visible.
       const history = await harness.sessionEvents(ws, sessionId).catch(() => undefined)
-      if (history)
-        await updateSessionEntry(ws, sessionId, {
-          fork: { fromSessionId, ...inheritedHistoryBoundary(history) }
-        })
+      if (history) boundary = inheritedHistoryBoundary(history)
     }
-    view = await createPendingView(ws, {
-      status: 'starting',
-      requirements: requirements.trim(),
-      buildSessionId: sessionId
+    const childId = sessionId
+    view = await updateWorkspaceState(ws, state => {
+      const fork = state.sessions[childId]?.fork
+      if (fork && boundary) Object.assign(fork, boundary)
+      const pending = addPendingView(state, {
+        requirements,
+        status: 'starting',
+        buildSessionId: childId,
+        openTab: true
+      })
+      attachViewSession(state, ws.id, childId, viewTabId(pending.id))
+      return pending
     })
-    await attachSession(ws, viewTabId(view.id), sessionId)
     await sendBuild(ws, view, sessionId, isNew, options)
     return {
       viewId: view.id,

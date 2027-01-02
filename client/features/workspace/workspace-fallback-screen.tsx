@@ -17,7 +17,7 @@ export function WorkspaceFallbackScreen({
     <div className="relative flex h-full min-h-0 flex-1 flex-col font-sans text-foreground">
       {showPanel ? (
         <WorkspacePane mode="fullscreen">
-          <ScreenShell aria-label="Workspace setup">{children}</ScreenShell>
+          <ScreenShell aria-label="Workspace status">{children}</ScreenShell>
         </WorkspacePane>
       ) : (
         children

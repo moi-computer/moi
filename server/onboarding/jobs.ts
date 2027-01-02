@@ -209,7 +209,8 @@ export function createOnboardingJobs(overrides: Partial<typeof defaults> = {}) {
     const ws = await deps.registerWorkspace(path, {
       id: job.workspaceId ?? basename(path),
       harness: progress.harness,
-      name: idea.name
+      name: idea.name,
+      fromIdea: true
     })
     job.workspaceId = ws.id
     await write(key, job)

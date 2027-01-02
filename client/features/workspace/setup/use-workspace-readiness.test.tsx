@@ -20,17 +20,20 @@ import { WorkspaceScreen } from '../workspace-screen'
 import * as workspaceContent from '../workspace-content'
 import { WorkspaceLayoutContext } from '../workspace-layout-context'
 import { createDefaultWorkspaceLayout } from '@/lib/workspace-layout'
-import { welcomeNewWorkspace } from './workspace-welcome-state'
 import { holdTimers } from '@/lib/testing/held-timers'
 
 type ScreenFixtureProps = {
   workspaceId?: string
+  welcomePending?: boolean
+  openFailed?: boolean
   unassigned?: boolean
   contentPending?: boolean
 }
 
 function ScreenFixture({
   workspaceId = 'test',
+  welcomePending,
+  openFailed,
   contentPending = false,
   unassigned
 }: ScreenFixtureProps) {
@@ -38,6 +41,7 @@ function ScreenFixture({
     <WorkspaceLayoutContext
       value={{
         workspaceId,
+        firstRun: welcomePending ? { welcome: true } : undefined,
         layout: createDefaultWorkspaceLayout(),
         setLayout: () => {},
         name: 'Test workspace',
@@ -49,6 +53,7 @@ function ScreenFixture({
       }}
     >
       <WorkspaceScreen
+        problem={openFailed ? <div>Open failed</div> : undefined}
         contentPending={contentPending}
         widgets={{ data: [], hasData: true, isError: false, isFetching: false, refetch: () => {} }}
         views={[]}
@@ -65,6 +70,8 @@ afterEach(async () => {
 })
 
 type MountOptions = {
+  welcomeClaimed?: boolean
+  openFailed?: boolean
   unassignedDefault?: string
   demo?: boolean
   globalConnected?: boolean
@@ -76,6 +83,8 @@ type MountOptions = {
 async function mount(
   status: HarnessAvailability = { status: 'login-required', reason: 'Sign in' },
   {
+    welcomeClaimed,
+    openFailed,
     demo = false,
     unassignedDefault,
     globalConnected,
@@ -84,6 +93,7 @@ async function mount(
     environment = 'cloud'
   }: MountOptions = {}
 ) {
+  if (welcomeClaimed) timers = holdTimers()
   const { window, document } = parseHTML('<html><body><div id="root"></div></body></html>')
   const globals = {
     window,
@@ -137,6 +147,8 @@ async function mount(
       async (input: RequestInfo | URL, init?: RequestInit) => {
         const path = String(input)
         requests.push(path)
+        if (path === '/api/workspaces/test/first-run/welcome' && init?.method === 'DELETE')
+          return Response.json({ claimed: welcomeClaimed })
         if (path === '/api/workspaces/test' && init?.method === 'DELETE') {
           return new Response(null, { status: 204 })
         }
@@ -189,7 +201,12 @@ async function mount(
   const render = () => {
     root.render(
       <QueryClientProvider client={client}>
-        <ScreenFixture contentPending={contentPending} unassigned={!!unassignedDefault} />
+        <ScreenFixture
+          welcomePending={welcomeClaimed !== undefined}
+          openFailed={openFailed}
+          contentPending={contentPending}
+          unassigned={!!unassignedDefault}
+        />
       </QueryClientProvider>
     )
   }
@@ -478,11 +495,6 @@ test('a stale sign-out response cannot hide chat after login', async () => {
 // clock by hand so these tests do not wait three real seconds each.
 let timers: ReturnType<typeof holdTimers> | undefined
 
-function startWelcome() {
-  timers = holdTimers()
-  welcomeNewWorkspace('test')
-}
-
 async function advanceWelcome(elapsed: number) {
   await act(async () => {
     await timers!.advance(elapsed)
@@ -492,9 +504,8 @@ async function advanceWelcome(elapsed: number) {
 
 const finishWelcome = () => advanceWelcome(3000)
 
-test('creation shows welcome for three seconds before revealing a ready workspace and chat', async () => {
-  startWelcome()
-  const { document } = await mount({ status: 'available' })
+test('the first visit shows welcome for three seconds before revealing the workspace and chat', async () => {
+  const { document } = await mount({ status: 'available' }, { welcomeClaimed: true })
   expect(document.querySelector('[aria-label="Workspace welcome"]')).not.toBeNull()
   expect(document.querySelector('[data-content]')).toBeNull()
   expect(document.querySelector('[aria-label="Workspace welcome"] svg')).not.toBeNull()
@@ -507,10 +518,9 @@ test('creation shows welcome for three seconds before revealing a ready workspac
 })
 
 test('welcome opens the workspace with chat hidden until login is verified', async () => {
-  startWelcome()
-  const { document, update, requests } = await mount()
+  const { document, update, requests } = await mount(undefined, { welcomeClaimed: true })
   expect(document.querySelector('[aria-label="Workspace welcome"]')).not.toBeNull()
-  expect(requests).toEqual([])
+  expect(requests).toEqual(['/api/workspaces/test/first-run/welcome'])
   await finishWelcome()
   expect(document.querySelector('[data-harness-state="setup-required"]')).not.toBeNull()
   await update({ status: 'available' })
@@ -518,10 +528,9 @@ test('welcome opens the workspace with chat hidden until login is verified', asy
 })
 
 test('slow content keeps workspace content unmounted until ready', async () => {
-  startWelcome()
   const { document, setContentPending } = await mount(
     { status: 'available' },
-    { contentPending: true }
+    { contentPending: true, welcomeClaimed: true }
   )
   await finishWelcome()
   expect(document.querySelector('[aria-label="Workspace welcome"]')).toBeNull()
@@ -533,12 +542,20 @@ test('slow content keeps workspace content unmounted until ready', async () => {
   expect(document.querySelector('[data-content]')).toBeNull()
 })
 
-test('leaving during welcome consumes the handoff and cancels its timer', async () => {
-  startWelcome()
-  const first = await mount({ status: 'available' })
+test('a failed open leaves the welcome unclaimed', async () => {
+  const { document, requests } = await mount(
+    { status: 'available' },
+    { welcomeClaimed: true, openFailed: true }
+  )
+  expect(document.body.textContent).toContain('Open failed')
+  expect(requests).not.toContain('/api/workspaces/test/first-run/welcome')
+})
+
+test('a second window with a stale welcome flag goes straight to the workspace', async () => {
+  const first = await mount({ status: 'available' }, { welcomeClaimed: true })
   expect(first.document.querySelector('[aria-label="Workspace welcome"]')).not.toBeNull()
   await cleanup()
-  const second = await mount({ status: 'available' })
+  const second = await mount({ status: 'available' }, { welcomeClaimed: false })
   expect(second.document.querySelector('[aria-label="Workspace welcome"]')).toBeNull()
   expect(second.document.querySelector('[data-harness-state="ready"]')).not.toBeNull()
   await finishWelcome()
@@ -546,9 +563,8 @@ test('leaving during welcome consumes the handoff and cancels its timer', async 
 })
 
 test('welcome finishes while readiness is pending without opening chat', async () => {
-  startWelcome()
   const check = Promise.withResolvers<HarnessAvailability>()
-  const { document } = await mount(undefined, { check: check.promise })
+  const { document } = await mount(undefined, { check: check.promise, welcomeClaimed: true })
   await finishWelcome()
   expect(document.querySelector('[role="status"]')).not.toBeNull()
   expect(document.querySelector('[data-content]')).toBeNull()
@@ -560,8 +576,10 @@ test('welcome finishes while readiness is pending without opening chat', async (
 })
 
 test('unavailable agent replaces welcome and keeps chat hidden', async () => {
-  startWelcome()
-  const { document } = await mount({ status: 'unavailable', reason: 'Agent is missing' })
+  const { document } = await mount(
+    { status: 'unavailable', reason: 'Agent is missing' },
+    { welcomeClaimed: true }
+  )
   expect(document.querySelector('[aria-label="Workspace welcome"]')).not.toBeNull()
   await finishWelcome()
   expect(document.body.textContent).toContain('Agent is missing')

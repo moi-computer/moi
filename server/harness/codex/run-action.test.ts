@@ -3,9 +3,9 @@ import { codexActionCommand } from './run-action'
 
 test.each([
   ['fast', 'gpt-6.1-terra', 'medium'],
-  ['normal', 'gpt-6.1-sol', 'medium'],
-  ['smart', 'gpt-6.1-sol', 'xhigh'],
-  [undefined, 'gpt-6.1-sol', 'medium']
+  ['normal', 'gpt-6.2-sol', 'medium'],
+  ['smart', 'gpt-6.2-sol', 'xhigh'],
+  [undefined, 'gpt-6.2-sol', 'medium']
 ] as const)('action model %s resolves to %s with %s effort', (model, expected, effort) => {
   const command = codexActionCommand(
     'codex',

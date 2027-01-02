@@ -1,10 +1,10 @@
 import { useState } from 'react'
 
-export function WorkspaceSetupPage() {
-  const [src] = useState(() => `/dev/workspace-setup/preview${location.search}`)
+export function WorkspaceOnboardingPage() {
+  const [src] = useState(() => `/dev/workspace-onboarding/preview${location.search}`)
   return (
     <iframe
-      title="Workspace setup sandbox"
+      title="Workspace onboarding sandbox"
       src={src}
       onLoad={event => {
         const search = event.currentTarget.contentWindow?.location.search

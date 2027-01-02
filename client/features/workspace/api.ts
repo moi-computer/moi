@@ -15,6 +15,7 @@ import type { HarnessType } from '@/lib/harnesses'
 import { workspaceApiBase, type RemoteWorkspaceTarget } from '@/lib/workspace-config'
 import type {
   WorkspaceEntry,
+  FirstRunStep,
   WorkspaceHarness,
   WorkspaceLayoutResponse,
   WorkspaceInfoResponse,
@@ -137,18 +138,43 @@ export function useWorkspaceLayout(workspaceId: string) {
       )
       if (context.signal.aborted) throw context.signal.reason
       if (owner.isRemote) throw new Error('The owner address points to another remote reference')
-      // Shared content comes from the owner; the folder and agent are this visitor's.
+      // The folder, onboarding screens and agent belong to this visitor.
       return {
         ...owner,
         apiBase: local.apiBase,
         isRemote: local.isRemote,
         cwd: local.cwd,
+        firstRun: local.firstRun,
         harness: local.harness,
         agentId: local.agentId
       }
     },
     ...WORKSPACE_RESOURCE_OPTIONS,
     retry: false
+  })
+}
+
+// Claims a first-run step for this window. `claimed` is false when another
+// window got there first. Either way the step is no longer owed.
+export function useClaimFirstRunStep(workspaceId: string, step: FirstRunStep) {
+  const client = useQueryClient()
+  const queryKey = workspaceKeys.layout(workspaceId)
+  return useMutation({
+    mutationFn: () =>
+      requestJson<{ claimed: boolean }>(`${workspaceApiBase(workspaceId)}/first-run/${step}`, {
+        method: 'DELETE'
+      }),
+    onSuccess: async () => {
+      // A read that started before the claim would bring the step back.
+      await client.cancelQueries({ queryKey })
+      client.setQueryData<WorkspaceLayoutResponse>(queryKey, current => {
+        if (!current?.firstRun?.[step]) return current
+        const firstRun = { ...current.firstRun }
+        delete firstRun[step]
+        return { ...current, firstRun }
+      })
+      void client.invalidateQueries({ queryKey })
+    }
   })
 }
 

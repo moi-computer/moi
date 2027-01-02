@@ -269,14 +269,7 @@ export const control = Bun.serve({
             if (data.fromSessionId !== undefined && typeof data.fromSessionId !== 'string')
               throw new Error('Invalid session id')
             const result = await createViewFromSession(match, data.fromSessionId, data.requirements)
-            let warning: string | undefined
-            try {
-              await navigationRelay.navigate(match.id, `moi:/views/${result.viewId}`)
-            } catch (error) {
-              const message = error instanceof Error ? error.message : 'Navigation failed'
-              warning = `View was created, but could not open it: ${message}. Open it with moi navigate 'moi:/views/${result.viewId}'.`
-            }
-            ws.send(JSON.stringify({ ok: true, ...result, ...(warning ? { warning } : {}) }))
+            ws.send(JSON.stringify({ ok: true, ...result }))
           } catch (error) {
             ws.send(
               JSON.stringify({

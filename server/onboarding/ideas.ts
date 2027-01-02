@@ -18,7 +18,7 @@ const idea = z
     theme: z
       .object({
         font: z.enum(Object.keys(FONT_THEMES) as FontTheme[]),
-        color: z.enum(Object.keys(COLOR_THEMES) as ColorTheme[])
+        color: z.enum(Object.keys(COLOR_THEMES) as ColorTheme[]).exclude(['default'])
       })
       .strict(),
     description: z.string().trim().min(1).max(200),

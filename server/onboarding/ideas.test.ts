@@ -206,6 +206,7 @@ test('requires distinct supported fonts and colors, with no extra customization'
   }
   for (const theme of [
     { font: 'invented', color: 'paper' },
+    { font: 'serif', color: 'default' },
     { font: 'serif', color: '#ff0000' },
     { font: 'serif', color: 'paper', radius: 'square' },
     { font: 'serif', color: 'paper', agent: 'blob' }

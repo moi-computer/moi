@@ -4,7 +4,7 @@ import { isSwitchableHarness } from '@/lib/harnesses'
 
 import { WorkspaceLoadingState } from '../workspace-fallback-screen'
 import { useWorkspaceHarnessAvailability } from '../api'
-import { useWorkspaceWelcome, WorkspaceWelcomeState } from './workspace-welcome-state'
+import { useWorkspaceWelcome, WorkspaceWelcome } from './workspace-welcome'
 import { useWorkspaceLayoutCtx } from '../workspace-layout-context'
 import {
   HarnessUnavailableState,
@@ -16,7 +16,7 @@ import {
 export type WorkspaceHarnessState = 'ready' | 'unassigned' | 'setup-required'
 
 export function useWorkspaceReadiness(contentPending = false, workspaceReady = true) {
-  const { workspaceId, name, layout, harness } = useWorkspaceLayoutCtx()
+  const { workspaceId, name, layout, harness, firstRun } = useWorkspaceLayoutCtx()
   const harnessIconUrl = useHarnessIconUrl(harness)
   const { demo } = useAppConfig()
   const { data, availability, isPending, isFetching, isError, refetch } =
@@ -65,22 +65,22 @@ export function useWorkspaceReadiness(contentPending = false, workspaceReady = t
     )
   }
 
-  const welcoming = useWorkspaceWelcome(workspaceId, workspaceReady)
-  const recovery = renderRecovery()
-  const ready = !recovery && !contentPending && !isPending
+  const welcome = useWorkspaceWelcome(workspaceId, workspaceReady && !!firstRun?.welcome)
+  const recovery = welcome === 'done' ? renderRecovery() : undefined
   return {
-    content: welcoming ? (
-      <WorkspaceWelcomeState
-        name={name ?? 'Workspace'}
-        icon={layout.icon}
-        fallbackIconUrl={harnessIconUrl}
-        workspaceTheme={layout.theme}
-      />
-    ) : (
-      (recovery ?? <WorkspaceLoadingState />)
-    ),
+    content:
+      welcome === 'visible' ? (
+        <WorkspaceWelcome
+          name={name ?? 'Workspace'}
+          icon={layout.icon}
+          fallbackIconUrl={harnessIconUrl}
+          workspaceTheme={layout.theme}
+        />
+      ) : (
+        (recovery ?? <WorkspaceLoadingState />)
+      ),
     harnessState,
-    ready: ready && !welcoming,
-    showPanel: welcoming || !!recovery
+    ready: welcome === 'done' && !recovery && !contentPending && !isPending,
+    showPanel: welcome === 'visible' || !!recovery
   }
 }

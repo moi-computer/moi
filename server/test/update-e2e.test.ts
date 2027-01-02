@@ -53,7 +53,11 @@ beforeAll(async () => {
   // flow; a stub dist/index.html so analyzeInstall sees a published install.
   await mkdir(fakeRoot, { recursive: true })
   for (const entry of ['server', 'lib', 'package.json', 'bunfig.toml', 'tsconfig.json']) {
-    await cp(join(REPO_ROOT, entry), join(fakeRoot, entry), { recursive: true })
+    await cp(join(REPO_ROOT, entry), join(fakeRoot, entry), {
+      recursive: true,
+      // Parallel tests create and remove temporary workspaces under server/test.
+      filter: source => source !== import.meta.dir
+    })
   }
   await mkdir(join(fakeRoot, 'dist'), { recursive: true })
   await writeFile(join(fakeRoot, 'dist', 'index.html'), '<html></html>')

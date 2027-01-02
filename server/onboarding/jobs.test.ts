@@ -151,7 +151,7 @@ test('duplicate workspace requests create one workspace and submit one brief', a
       registered++
       expect(path).toBe(join(dir, 'reading-list'))
       expect(input?.id).toBe('reading-list')
-      return { id: input!.id!, addedAt: new Date().toISOString(), path, harness: 'claude-code' }
+      return registerWorkspace(path, input)
     },
     harnessFor: () => ({
       ...harnessFor('claude-code'),
@@ -161,6 +161,10 @@ test('duplicate workspace requests create one workspace and submit one brief', a
     saveSelectedSession: async () => true,
     sendWorkspaceMessage: async (_ws, input) => {
       sends++
+      expect(input.model).toBeUndefined()
+      expect(input.effort).toBeUndefined()
+      expect(input.speedMode).toBeUndefined()
+      expect(_ws.firstRun).toEqual({ welcome: true, build: true })
       expect(input.content).toContain('Build the Moi workspace “Reading list”')
       expect(input.content).toContain('Font: serif')
       expect(input.content).toContain('Color: paper')

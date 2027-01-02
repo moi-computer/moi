@@ -116,7 +116,7 @@ test('rejects active sessions', async () => {
   }
 })
 
-test('switches to an uninstalled agent so workspace setup can offer installation', async () => {
+test('switches to an uninstalled agent so agent setup can offer installation', async () => {
   const ws = await registerWorkspace(root, { harness: 'claude-code' })
   const unavailable = spyOn(executable, 'findHarnessExecutable').mockReturnValue(null)
   try {

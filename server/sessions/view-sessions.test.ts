@@ -1,3 +1,4 @@
+import { strict as assert } from 'node:assert'
 import { sendWorkspaceMessage } from './send-message'
 import { harnessStore } from '../harness/auth'
 import { afterEach, beforeEach, expect, spyOn, test } from 'bun:test'
@@ -17,13 +18,11 @@ import type { SendMessageInput } from '../harness/types'
 import { ForkUnsupportedError } from '../harness/fork'
 import { createViewFromSession, submitView, failInterruptedViewStarts } from './view-sessions'
 import {
-  createPendingView,
+  addPendingView,
   getPendingView,
   listPendingViews,
   updatePendingView,
   completeViewBuild,
-  discardPendingView,
-  startViewBuild,
   patchPendingView
 } from './pending-views'
 import { getSessionEntry, updateSessionEntry } from './store'
@@ -36,7 +35,8 @@ import {
 } from './selected'
 import { renameSessionReferences } from './lifecycle'
 import { saveChatSettings } from '../workspace-state/chat-settings'
-import { setEventServer } from '../events'
+import { publishEvent } from '../events'
+import { deleteView } from '../applets/views'
 import { getClientFrameLog } from '../harness/debug'
 const harness = harnessFor('codex')
 const original = {
@@ -52,7 +52,6 @@ const original = {
 let dir: string
 let ws: WorkspaceEntry
 let sent: SendMessageInput[]
-let events: unknown[]
 let forks: number
 let archived: string[]
 let stopped: string[]
@@ -66,7 +65,6 @@ beforeEach(async () => {
   setWorkspaceStateRoot(join(dir, 'state'))
   forgetSessionRenames()
   sent = []
-  events = []
   forks = 0
   archived = []
   stopped = []
@@ -77,7 +75,6 @@ beforeEach(async () => {
     expect(stopped).toContain(sessionId)
     archived.push(sessionId)
   }
-  setEventServer({ publish: (_topic, text) => events.push(JSON.parse(text)) })
   harness.listModels = async () => []
   harness.listSessions = async () => [{ sessionId: 'source', summary: 'Source', lastModified: 1 }]
   harness.activeSessions = () => [{ workspaceId: ws.id, sessionId: 'source', activity: 'running' }]
@@ -105,7 +102,6 @@ afterEach(async () => {
   readiness.mockRestore()
   Object.assign(harness, original)
   setWorkspaceStateRoot(DEFAULT_WORKSPACE_STATE_ROOT)
-  setEventServer({ publish: () => {} })
   await rm(dir, { recursive: true, force: true })
 })
 test('a disconnected workspace rejects a chat before changing the selection or dispatching', async () => {
@@ -124,7 +120,7 @@ test('a disconnected workspace rejects a chat before changing the selection or d
 })
 
 test('manual creation has no session until submission, then attaches once', async () => {
-  const view = await createPendingView(ws)
+  const view = await updateWorkspaceState(ws, addPendingView)
   expect(view.buildSessionId).toBeUndefined()
   expect(await selectedIn(`views/${view.id}`)).toBeUndefined()
   const result = await submitView(ws, view.id, { requirements: 'Build cards', sessionId: 'fresh' })
@@ -132,7 +128,7 @@ test('manual creation has no session until submission, then attaches once', asyn
   expect(await getSessionEntry(ws, 'fresh')).toEqual({ tabId: `views/${view.id}` })
   expect(sent[0]).toMatchObject({ sessionId: 'fresh', isNew: true, content: 'Build cards' })
   expect(renderMoiContext(sent[0].context!)).toContain('Build a new view from this message.')
-  expect(renderMoiContext(sent[0].context!)).toContain('moi views create --requirements')
+  expect(renderMoiContext(sent[0].context!)).toContain(`.moi/views/${view.id}.tsx`)
   expect(sent[0].context?.activeTab).toBeUndefined()
   expect(sent[0].context?.session).toEqual({
     id: 'fresh',
@@ -172,8 +168,7 @@ test('CLI prepares a fork and boundary before creating a view while source stays
     pinned: false
   })
   expect(sent[0].context?.activeTab).toBeUndefined()
-  expect(renderMoiContext(sent[0].context!)).toContain('moi views create --requirements')
-  expect(renderMoiContext(sent[0].context!)).not.toContain('--from-session')
+  expect(renderMoiContext(sent[0].context!)).toContain(`.moi/views/${result.viewId}.tsx`)
   expect(renderMoiContext(sent[0].context!)).toContain('Inherited conversation is background.')
   await sendWorkspaceMessage(ws, {
     workspaceId: ws.id,
@@ -184,10 +179,69 @@ test('CLI prepares a fork and boundary before creating a view while source stays
     context: { activeTab: { id: `views/${result.viewId}` } }
   })
   expect(renderMoiContext(sent[1].context!)).not.toContain('Inherited conversation is background.')
-  expect(renderMoiContext(sent[1].context!)).not.toContain('moi views create')
+  expect(renderMoiContext(sent[1].context!)).not.toContain('Build a new view from this message.')
   expect(forks).toBe(1)
-  expect(events).not.toContainEqual(expect.objectContaining({ type: 'tab:focus' }))
 })
+test('drafts leave saved tabs unchanged and CLI views open in the background', async () => {
+  await updateWorkspaceState(ws, state => {
+    state.openTabs = []
+    state.selected.overview = 'source'
+    addPendingView(state)
+  })
+  const first = await createViewFromSession(ws, undefined, 'Cards')
+  const second = await createViewFromSession(ws, 'source', 'Notes')
+  const state = await readWorkspaceState(ws)
+  expect(state.openTabs).toEqual([`views/${first.viewId}`, `views/${second.viewId}`])
+  expect(state.selected.overview).toBe('source')
+})
+
+test('cancel stops the fork and removes its unfinished source without touching other builds', async () => {
+  await updateWorkspaceState(ws, state => {
+    state.openTabs = ['scratchpad']
+  })
+  const { viewId } = await createViewFromSession(ws, 'source', 'Cards')
+  const sibling = await updateWorkspaceState(ws, state =>
+    addPendingView(state, { status: 'submitted', buildSessionId: 'other' })
+  )
+  const file = Bun.file(join(ws.path, '.moi', 'views', viewId + '.tsx'))
+  // Another build plans to use this module but hasn't written its imports yet.
+  const helper = Bun.file(join(ws.path, '.moi', 'lib', 'store.ts'))
+  await Bun.write(helper, 'export const key = "shared"')
+  await Bun.write(file, "export * from '../lib/store'")
+  await deleteView(publishEvent, ws, viewId)
+  expect(await file.exists()).toBe(false)
+  expect(await helper.exists()).toBe(true)
+  expect(stopped).toEqual(['child'])
+  expect(archived).toEqual(['child'])
+  expect(await listPendingViews(ws)).toEqual([sibling])
+  expect(await selectedIn(`views/${viewId}`)).toBeUndefined()
+  expect((await readWorkspaceState(ws)).openTabs).toEqual(['scratchpad'])
+})
+
+test('cancel leaves the tab and source intact if the agent cannot stop', async () => {
+  const { viewId } = await createViewFromSession(ws, 'source', 'Cards')
+  const file = Bun.file(join(ws.path, '.moi', 'views', viewId + '.tsx'))
+  await Bun.write(file, 'export default () => null')
+  harness.interrupt = async () => {
+    throw new Error('Could not stop')
+  }
+  await expect(deleteView(publishEvent, ws, viewId)).rejects.toThrow('Could not stop')
+  expect(await file.exists()).toBe(true)
+  expect(await selectedIn(`views/${viewId}`)).toBe('child')
+  expect((await getPendingView(ws, viewId))?.buildSessionId).toBe('child')
+  expect(archived).toEqual([])
+})
+
+test('DELETE removes a finished bundle even before its pending record clears', async () => {
+  const { viewId } = await createViewFromSession(ws, 'source', 'Cards')
+  const bundle = Bun.file(join(ws.path, '.moi', '.build', 'views', viewId, 'index.js'))
+  await Bun.write(bundle, 'export default () => null')
+  await deleteView(publishEvent, ws, viewId)
+  expect(await bundle.exists()).toBe(false)
+  expect(await getPendingView(ws, viewId)).toBeUndefined()
+  expect(stopped).toEqual(['child'])
+})
+
 test('handoff waits for send acceptance', async () => {
   const gate = Promise.withResolvers<void>()
   harness.sendMessage = async input => {
@@ -211,22 +265,23 @@ test.each(['manual', 'cli'])(
     await updateSessionEntry(ws, 'source', { tabId: 'views/original' })
     await saveSelectedSession(ws, 'source', 'views/original')
     await pinSession(ws, 'source')
-    const result =
-      entry === 'cli'
-        ? await createViewFromSession(ws, undefined, 'Build cards')
-        : await submitView(ws, (await createPendingView(ws)).id, {
-            requirements: 'Build cards'
-          })
+    const draft = entry === 'manual' ? await updateWorkspaceState(ws, addPendingView) : undefined
+    const result = draft
+      ? await submitView(ws, draft.id, { requirements: 'Build cards' })
+      : await createViewFromSession(ws, 'source', 'Build cards')
     expect(forks).toBe(0)
     expect(sent).toHaveLength(entry === 'cli' ? 0 : 1)
+    expect(await getPendingView(ws, result.viewId)).toMatchObject({
+      status: 'submitted',
+      buildSessionId: 'source'
+    })
     expect(await getSessionEntry(ws, 'source')).toEqual({ tabId: 'views/original' })
     expect(await selectedIn(`views/${result.viewId}`)).toBeUndefined()
     if (entry === 'cli') {
       expect(result).toMatchObject({
         mode: 'in-place',
         buildInstructions: expect.arrayContaining([
-          expect.stringContaining(`.moi/views/${result.viewId}.tsx`),
-          expect.stringContaining('moi views create --requirements')
+          expect.stringContaining(`.moi/views/${result.viewId}.tsx`)
         ])
       })
     } else {
@@ -234,7 +289,7 @@ test.each(['manual', 'cli'])(
       expect(sent[0].context?.session?.tabId).toEqual('views/original')
       expect(sent[0].context?.activeTab).toBeUndefined()
       expect(renderMoiContext(sent[0].context!)).toContain('Build a new view from this message.')
-      expect(renderMoiContext(sent[0].context!)).toContain('moi views create --requirements')
+      expect(renderMoiContext(sent[0].context!)).toContain(`.moi/views/${result.viewId}.tsx`)
     }
     harness.activeSessions = () => []
     await unpinSession(ws, 'source')
@@ -264,10 +319,8 @@ test.each([false, true])(
       throw new Error('Should not look up chats')
     }
     const result = await createViewFromSession(ws, undefined, '  Build cards  ')
-    expect(result.mode).toBe('in-place')
-    const instructions = result.buildInstructions?.join('\n')
-    expect(instructions).toContain('moi views create --requirements')
-    expect(instructions).not.toContain('--from-session')
+    assert.equal(result.mode, 'in-place')
+    expect(result.buildInstructions.join('\n')).toContain(`.moi/views/${result.viewId}.tsx`)
     const view = await getPendingView(ws, result.viewId)
     expect(view).toMatchObject({ requirements: 'Build cards', status: 'submitted' })
     expect(view?.buildSessionId).toBeUndefined()
@@ -317,7 +370,7 @@ test('CLI creation rejects an unknown explicit source before creating a view', a
 })
 test('CLI creation still requires nonempty requirements in a pinned chat', async () => {
   await pinSession(ws, 'source')
-  await expect(createViewFromSession(ws, undefined, '  ')).rejects.toThrow(
+  await expect(createViewFromSession(ws, 'source', '  ')).rejects.toThrow(
     'View requirements are required'
   )
   expect(await listPendingViews(ws)).toEqual([])
@@ -330,7 +383,8 @@ test.each(['missing', 'unsupported'])('fresh fallback for %s fork support', asyn
           throw new ForkUnsupportedError()
         }
   const result = await createViewFromSession(ws, 'source', 'Build cards')
-  expect(await getSessionEntry(ws, result.sessionId!)).toEqual({
+  assert.equal(result.mode, 'handoff')
+  expect(await getSessionEntry(ws, result.sessionId)).toEqual({
     tabId: `views/${result.viewId}`
   })
   expect(sent[0].isNew).toBe(true)
@@ -405,7 +459,7 @@ test('native rename preserves the execution reference and attached selection', a
     await renameSessionReferences(ws, input.sessionId, 'native')
   }
   const result = await createViewFromSession(ws, 'source', 'Build cards')
-  expect(result.sessionId).toBe('native')
+  expect(result).toMatchObject({ mode: 'handoff', sessionId: 'native' })
   expect((await getPendingView(ws, result.viewId))?.buildSessionId).toBe('native')
   expect(await selectedIn(`views/${result.viewId}`)).toBe('native')
 })
@@ -458,7 +512,8 @@ test.each(allHarnesses().map(harness => harness.id))(
       : undefined
     try {
       const result = await createViewFromSession(workspace, 'source', 'Build cards')
-      expect(await getSessionEntry(ws, result.sessionId!)).not.toHaveProperty('config')
+      assert.equal(result.mode, 'handoff')
+      expect(await getSessionEntry(ws, result.sessionId)).not.toHaveProperty('config')
       expect((await readWorkspaceState(ws)).chatSettings?.model).toBe(
         original.forkSession ? 'other' : 'model'
       )
@@ -470,10 +525,12 @@ test.each(allHarnesses().map(harness => harness.id))(
   }
 )
 test('restart fails a starting view without forking or sending', async () => {
-  const view = await createPendingView(ws, {
-    status: 'starting',
-    buildSessionId: 'child'
-  })
+  const view = await updateWorkspaceState(ws, state =>
+    addPendingView(state, {
+      status: 'starting',
+      buildSessionId: 'child'
+    })
+  )
   await failInterruptedViewStarts(ws)
   expect((await getPendingView(ws, view.id))?.status).toBe('failed')
   expect(sent).toEqual([])
@@ -481,12 +538,12 @@ test('restart fails a starting view without forking or sending', async () => {
 })
 test('metadata updates neither create views nor change status', async () => {
   await expect(updatePendingView(ws, 'missing', { title: 'Cards' })).rejects.toThrow('not found')
-  const view = await createPendingView(ws)
+  const view = await updateWorkspaceState(ws, addPendingView)
   const updated = await updatePendingView(ws, view.id, { title: 'Cards', icon: 'book' })
   expect(updated).toMatchObject({ title: 'Cards', icon: 'book', status: 'draft' })
 })
 test('duplicate submissions are rejected', async () => {
-  const view = await createPendingView(ws)
+  const view = await updateWorkspaceState(ws, addPendingView)
   const results = await Promise.allSettled([
     submitView(ws, view.id, { requirements: 'Cards' }),
     submitView(ws, view.id, { requirements: 'Cards' })
@@ -494,31 +551,26 @@ test('duplicate submissions are rejected', async () => {
   expect(results.filter(result => result.status === 'fulfilled')).toHaveLength(1)
   expect(sent).toHaveLength(1)
 })
-test('discard blocks startup and active construction, then archives attributed chats', async () => {
-  const view = await createPendingView(ws)
-  await updateWorkspaceState(ws, state => startViewBuild(state, view.id, 'Cards', 'child', false))
-  await expect(discardPendingView(ws, view.id, new Set())).rejects.toThrow('only be closed')
-  await failInterruptedViewStarts(ws)
-  await updateSessionEntry(ws, 'child', {
-    tabId: `views/${view.id}`,
-    fork: { fromSessionId: 'source' }
-  })
-  await expect(discardPendingView(ws, view.id, new Set(['child']))).rejects.toThrow(
-    'only be closed'
+test('discard is blocked during startup', async () => {
+  const view = await updateWorkspaceState(ws, state =>
+    addPendingView(state, { status: 'starting', buildSessionId: 'child' })
   )
+  await expect(deleteView(publishEvent, ws, view.id)).rejects.toThrow('only be closed')
+  expect(stopped).toEqual([])
   expect(archived).toEqual([])
-  await updateSessionEntry(ws, 'follow-up', { tabId: `views/${view.id}` })
-  await saveSelectedSession(ws, 'child', `views/${view.id}`)
+})
+
+test('discard archives all chats attached to the view and clears their selections', async () => {
+  const { viewId } = await createViewFromSession(ws, 'source', 'Cards')
+  const metadata = await getSessionEntry(ws, 'child')
+  await updateSessionEntry(ws, 'follow-up', { tabId: `views/${viewId}` })
   await saveSelectedSession(ws, 'child')
   await pinSession(ws, 'follow-up')
-  await discardPendingView(ws, view.id, new Set())
+  await deleteView(publishEvent, ws, viewId)
   expect(archived).toEqual(['child', 'follow-up'])
-  expect(await getPendingView(ws, view.id)).toBeUndefined()
-  expect(await getSessionEntry(ws, 'child')).toEqual({
-    tabId: `views/${view.id}`,
-    fork: { fromSessionId: 'source' }
-  })
-  expect(await selectedIn(`views/${view.id}`)).toBeUndefined()
+  expect(await getPendingView(ws, viewId)).toBeUndefined()
+  expect(await getSessionEntry(ws, 'child')).toEqual(metadata)
+  expect(await selectedIn(`views/${viewId}`)).toBeUndefined()
   expect(await selectedIn()).toBeUndefined()
   expect(await getPinnedSession(ws)).toBeUndefined()
   expect(getClientFrameLog(ws.id).map(entry => entry.frame)).toEqual(
@@ -532,42 +584,41 @@ test('discard blocks startup and active construction, then archives attributed c
   )
 })
 
-test('discard archives view attribution rather than a pinned execution chat', async () => {
-  const view = await createPendingView(ws, {
-    status: 'submitted',
-    buildSessionId: 'source'
-  })
+test('discard stops a shared pinned chat and archives only the deleted view’s chats', async () => {
   await updateSessionEntry(ws, 'source', { tabId: 'scratchpad' })
-  await updateSessionEntry(ws, 'sibling', { tabId: 'views/sibling' })
-  await updateSessionEntry(ws, 'owned', { tabId: `views/${view.id}` })
   await pinSession(ws, 'source')
-  await saveSelectedSession(ws, 'source', `views/${view.id}`)
   await saveSelectedSession(ws, 'source', 'scratchpad')
-  await discardPendingView(ws, view.id, new Set())
+  const { viewId } = await createViewFromSession(ws, 'source', 'Cards')
+  const sibling = await createViewFromSession(ws, 'source', 'Notes')
+  await updateSessionEntry(ws, 'owned', { tabId: `views/${viewId}` })
+  await deleteView(publishEvent, ws, viewId)
+  expect(stopped).toEqual(['source', 'owned'])
   expect(archived).toEqual(['owned'])
+  expect((await listPendingViews(ws)).map(view => view.id)).toEqual([sibling.viewId])
   expect(await getPinnedSession(ws)).toBe('source')
   expect(await selectedIn('scratchpad')).toBe('source')
-  expect(await selectedIn(`views/${view.id}`)).toBeUndefined()
   expect(await getSessionEntry(ws, 'source')).toEqual({ tabId: 'scratchpad' })
 })
 
 test('archive failure leaves a pending view and its selection available to retry', async () => {
-  const view = await createPendingView(ws, {
-    status: 'failed',
-    buildSessionId: 'child'
-  })
+  const view = await updateWorkspaceState(ws, state =>
+    addPendingView(state, {
+      status: 'failed',
+      buildSessionId: 'child'
+    })
+  )
   await updateSessionEntry(ws, 'child', { tabId: `views/${view.id}` })
   await saveSelectedSession(ws, 'child', `views/${view.id}`)
   harness.archiveSession = async () => {
     throw new Error('Archive failed')
   }
-  await expect(discardPendingView(ws, view.id, new Set())).rejects.toThrow('Archive failed')
+  await expect(deleteView(publishEvent, ws, view.id)).rejects.toThrow('Archive failed')
   expect(await getPendingView(ws, view.id)).toEqual(view)
   expect(await selectedIn(`views/${view.id}`)).toBe('child')
   harness.archiveSession = async (_, sessionId) => {
     archived.push(sessionId)
   }
-  await discardPendingView(ws, view.id, new Set())
+  await deleteView(publishEvent, ws, view.id)
   expect(archived).toEqual(['child'])
   expect(await getPendingView(ws, view.id)).toBeUndefined()
 })
@@ -590,11 +641,13 @@ test('fresh handoff failure reports the provider ID after a native rename', asyn
 
 test('a fresh chat after unpinning receives the saved view requirements', async () => {
   harness.activeSessions = () => []
-  const view = await createPendingView(ws, {
-    requirements: 'Build a gardening board with watering reminders',
-    status: 'submitted',
-    buildSessionId: 'source'
-  })
+  const view = await updateWorkspaceState(ws, state =>
+    addPendingView(state, {
+      requirements: 'Build a gardening board with watering reminders',
+      status: 'submitted',
+      buildSessionId: 'source'
+    })
+  )
   await sendWorkspaceMessage(ws, {
     workspaceId: ws.id,
     workspacePath: ws.path,
@@ -610,7 +663,7 @@ test('a fresh chat after unpinning receives the saved view requirements', async 
 })
 
 test('follow-ups keep chat context without repeating the build request, including off the view tab', async () => {
-  const view = await createPendingView(ws)
+  const view = await updateWorkspaceState(ws, addPendingView)
   await submitView(ws, view.id, { requirements: 'Build cards', sessionId: 'fresh' })
   for (const activeTab of [`views/${view.id}`, 'overview'] as const) {
     await sendWorkspaceMessage(ws, {
@@ -626,18 +679,16 @@ test('follow-ups keep chat context without repeating the build request, includin
     expect(context.activeTab).toEqual({ id: activeTab })
     const rendered = renderMoiContext(context)
     expect(rendered).not.toContain('Build a new view from this message.')
-    expect(rendered).not.toContain('moi views set')
     expect(rendered).not.toContain('Available view icons')
     expect(rendered).toContain('# Session')
     expect(context).not.toHaveProperty('chat')
     expect(rendered).toContain('Pinned: no.')
-    expect(rendered).not.toContain('moi views create')
     expect(rendered).toContain('# This message only\nUse compact spacing.')
   }
 })
 
 test('an unrelated pinned chat cannot take ownership of a running view build', async () => {
-  const view = await createPendingView(ws)
+  const view = await updateWorkspaceState(ws, addPendingView)
   await submitView(ws, view.id, {
     requirements: 'Build a weather dashboard',
     sessionId: 'builder'
@@ -668,7 +719,7 @@ test('an unrelated pinned chat cannot take ownership of a running view build', a
 })
 
 test('an unrelated pinned chat cannot clear a failed view build or its error', async () => {
-  const view = await createPendingView(ws)
+  const view = await updateWorkspaceState(ws, addPendingView)
   await submitView(ws, view.id, {
     requirements: 'Build a weather dashboard',
     sessionId: 'builder'
@@ -699,7 +750,7 @@ test('an unrelated pinned chat cannot clear a failed view build or its error', a
 })
 
 test('a fresh chat cannot take over a view while its builder is running', async () => {
-  const view = await createPendingView(ws)
+  const view = await updateWorkspaceState(ws, addPendingView)
   await submitView(ws, view.id, { requirements: 'Build a weather dashboard', sessionId: 'builder' })
   harness.activeSessions = () => [{ workspaceId: ws.id, sessionId: 'builder', activity: 'running' }]
   const before = await getPendingView(ws, view.id)
@@ -722,15 +773,17 @@ test('a fresh chat cannot take over a view while its builder is running', async 
 })
 
 test('the builder can resume its failed view while an unrelated failed view is visible', async () => {
-  const view = await createPendingView(ws)
+  const view = await updateWorkspaceState(ws, addPendingView)
   await submitView(ws, view.id, { requirements: 'Build weather cards', sessionId: 'builder' })
   await patchPendingView(ws, view.id, { status: 'failed', error: 'Build failed' })
-  const other = await createPendingView(ws, {
-    status: 'failed',
-    requirements: 'Build a calendar',
-    buildSessionId: 'other-builder',
-    error: 'Other build failed'
-  })
+  const other = await updateWorkspaceState(ws, state =>
+    addPendingView(state, {
+      status: 'failed',
+      requirements: 'Build a calendar',
+      buildSessionId: 'other-builder',
+      error: 'Other build failed'
+    })
+  )
   const otherBefore = await getPendingView(ws, other.id)
   await pinSession(ws, 'builder')
 
@@ -837,7 +890,7 @@ test('a new browser chat groups the visible view title and params without attach
 })
 
 test('completion keeps the attached chat context without repeating build instructions', async () => {
-  const view = await createPendingView(ws)
+  const view = await updateWorkspaceState(ws, addPendingView)
   await submitView(ws, view.id, { requirements: 'Build cards', sessionId: 'fresh' })
   await completeViewBuild(ws, view.id)
   await sendWorkspaceMessage(ws, {
@@ -857,10 +910,9 @@ test('completion keeps the attached chat context without repeating build instruc
 test('a pinned chat receives one build request per view, with no repeats on follow-ups', async () => {
   await pinSession(ws, 'source')
   for (const requirements of ['Build cards', 'Build a calendar']) {
-    const view = await createPendingView(ws)
+    const view = await updateWorkspaceState(ws, addPendingView)
     await submitView(ws, view.id, { requirements })
     expect(renderMoiContext(sent.at(-1)!.context!)).toContain(`The view id is \`${view.id}\`.`)
-    expect(renderMoiContext(sent.at(-1)!.context!)).toContain('moi views create --requirements')
     await sendWorkspaceMessage(ws, {
       workspaceId: ws.id,
       workspacePath: ws.path,
@@ -871,7 +923,6 @@ test('a pinned chat receives one build request per view, with no repeats on foll
     })
     const rendered = renderMoiContext(sent.at(-1)!.context!)
     expect(rendered).not.toContain('Build a new view from this message.')
-    expect(rendered).not.toContain('moi views create')
     expect(rendered).toContain('Pinned: yes.')
     expect(sent.at(-1)?.context?.session?.tabId).toBeUndefined()
     expect(rendered).not.toContain('start it in its own chat')
@@ -879,7 +930,9 @@ test('a pinned chat receives one build request per view, with no repeats on foll
 })
 
 test('rejected ordinary sends do not mark a pending view submitted', async () => {
-  const view = await createPendingView(ws, { requirements: 'Cards' })
+  const view = await updateWorkspaceState(ws, state =>
+    addPendingView(state, { requirements: 'Cards' })
+  )
   harness.sendMessage = async () => {
     throw new Error('Unavailable')
   }

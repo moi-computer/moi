@@ -1,21 +1,15 @@
 // Local dependency analysis shared by rebuild checks and applet cleanup.
 // Each analysis reads files once, follows relative imports only, and is bounded.
-// Incomplete graphs mean rebuild for staleness checks and keep helpers for cleanup.
-import { readdir } from 'node:fs/promises'
+// An incomplete scan triggers a rebuild and protects companion server modules during deletion.
+import { readdir, realpath } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 
-export const MODULE_FILE_RE = /\.[mc]?[jt]sx?$/
+const MODULE_FILE_RE = /\.[mc]?[jt]sx?$/
 const TS_ONLY_FILE_RE = /\.[mc]?ts$/
-const MAX_GRAPH_FILES = 256
+const MAX_REBUILD_SCAN_FILES = 256
 
-export type ModuleDependencies = {
-  modifiedAt: number
-  imports: string[]
-}
-
-export type DependencyGraph = {
-  entrypoints: Set<string>
-  modules: Map<string, ModuleDependencies>
+type DependencyScan = {
+  modules: Set<string>
   complete: boolean
 }
 
@@ -43,7 +37,7 @@ export async function resolveSource(sourceDir: string, name: string): Promise<st
 }
 
 // Bun lexes static, re-export, side-effect, and literal dynamic imports.
-// Type-only imports are erased; bare package specifiers are outside this local graph.
+// Type-only imports are erased; bare package specifiers are outside this local scan.
 const IMPORT_SCANNERS = {
   ts: new Bun.Transpiler({ loader: 'ts' }),
   tsx: new Bun.Transpiler({ loader: 'tsx' })
@@ -59,35 +53,29 @@ export function scanRelativeImports(source: string, loader: 'ts' | 'tsx' = 'tsx'
 }
 
 // Stop as soon as a changed file is found when checking an existing bundle.
-// Without modifiedSince, return the whole graph for reachability/cleanup.
+// Only rebuild checks can bail out early. Deletion needs all reachable imports.
 export async function analyzeDependencies(
   entrypoints: Iterable<string>,
-  modifiedSince = Infinity
-): Promise<DependencyGraph> {
-  const graph: DependencyGraph = {
-    entrypoints: new Set([...entrypoints].map(path => resolve(path))),
-    modules: new Map(),
-    complete: true
-  }
-  const queue = [...graph.entrypoints]
+  modifiedSince?: number
+): Promise<DependencyScan> {
+  const scan: DependencyScan = { modules: new Set(), complete: true }
+  const queue = [...entrypoints].map(path => resolve(path))
   while (queue.length > 0) {
     const path = queue.pop()!
-    if (graph.modules.has(path)) continue
-    if (graph.modules.size >= MAX_GRAPH_FILES) {
-      graph.complete = false
+    if (scan.modules.has(path)) continue
+    if (modifiedSince !== undefined && scan.modules.size >= MAX_REBUILD_SCAN_FILES) {
+      scan.complete = false
       break
     }
-    const module: ModuleDependencies = { modifiedAt: 0, imports: [] }
-    graph.modules.set(path, module)
+    scan.modules.add(path)
     try {
       const file = Bun.file(path)
       if (!(await file.exists())) {
-        graph.complete = false
+        scan.complete = false
         continue
       }
-      module.modifiedAt = file.lastModified
-      if (module.modifiedAt >= modifiedSince) {
-        graph.complete = false
+      if (modifiedSince !== undefined && file.lastModified >= modifiedSince) {
+        scan.complete = false
         break
       }
       if (!MODULE_FILE_RE.test(path)) continue
@@ -96,55 +84,56 @@ export async function analyzeDependencies(
         TS_ONLY_FILE_RE.test(path) ? 'ts' : 'tsx'
       )
       if (!specifiers) {
-        graph.complete = false
+        scan.complete = false
         continue
       }
       for (const specifier of specifiers) {
         const dependency = await resolveModuleImport(dirname(path), specifier)
         if (!dependency) {
-          graph.complete = false
+          scan.complete = false
           continue
         }
-        module.imports.push(dependency)
         queue.push(dependency)
       }
     } catch {
-      graph.complete = false
+      scan.complete = false
     }
   }
-  return graph
+  return scan
 }
 
 // Include unfinished applets and each applet's companion server module: a
 // companion can serve RPC calls without an import in the client source.
-export async function analyzeAppletDependencies(workspacePath: string): Promise<DependencyGraph> {
+export async function analyzeAppletDependencies(
+  workspacePath: string,
+  exclude: string[] = []
+): Promise<DependencyScan> {
   const entrypoints: string[] = []
   for (const kind of ['views', 'widgets']) {
     const directory = join(workspacePath, '.moi', kind)
     for (const name of await scanSources(directory)) {
       for (const extension of ['.tsx', '.ts', '.server.ts']) {
         const path = join(directory, name + extension)
-        if (await Bun.file(path).exists()) entrypoints.push(path)
+        if (!exclude.includes(path) && (await Bun.file(path).exists())) entrypoints.push(path)
       }
     }
   }
   return analyzeDependencies(entrypoints)
 }
 
-// Reachability is an in-memory walk over an already analyzed graph.
-export function collectDependencies(
-  graph: DependencyGraph,
-  entrypoints: Iterable<string>
-): Set<string> {
-  const files = new Set<string>()
-  const queue = [...entrypoints]
-  while (queue.length > 0) {
-    const path = queue.pop()!
-    if (files.has(path)) continue
-    files.add(path)
-    queue.push(...(graph.modules.get(path)?.imports ?? []))
+// Start from other applets so the applet's own imports don't count against it.
+export async function checkAppletImports(workspacePath: string, sources: string[], server: string) {
+  const scan = await analyzeAppletDependencies(workspacePath, [...sources, server])
+  // A symlink can expose the same file under another name.
+  const resolved = await Promise.all(
+    [...scan.modules].map(path => realpath(path).catch(() => null))
+  )
+  const imported = (path: string) => scan.modules.has(path) || resolved.includes(path)
+  return {
+    entryImported: sources.some(imported),
+    serverImported: imported(server),
+    complete: scan.complete && !resolved.includes(null)
   }
-  return files
 }
 
 // Extensions Bun appends to an extensionless import, in its own preference

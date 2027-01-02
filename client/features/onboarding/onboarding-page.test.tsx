@@ -32,6 +32,10 @@ async function mount(
     window,
     document,
     HTMLElement: window.HTMLElement,
+    ResizeObserver: class {
+      observe() {}
+      disconnect() {}
+    },
     IS_REACT_ACT_ENVIRONMENT: true
   }
   const descriptors = new Map(
@@ -237,15 +241,8 @@ test('building with the selected agent opens the workspace automatically', async
   expect(card.textContent).toContain('A useful project')
   expect(card.textContent).not.toContain('Search and organize saved articles')
   expect(card.textContent).not.toContain('Show saved items')
-  expect([...card.querySelectorAll('[data-slot="badge"]')].map(item => item.textContent)).toEqual([
-    'Library',
-    'Notes',
-    'History'
-  ])
-  expect(card.querySelector('ul[aria-label="Widgets"]')).toBeNull()
-  expect(card.querySelectorAll('[data-slot="badge"] svg')).toHaveLength(3)
+  for (const name of ['Library', 'Notes', 'History']) expect(card.textContent).toContain(name)
   expect(card.textContent).not.toContain('Summary')
-  expect(page.document.querySelectorAll('[data-slot="badge"]')).toHaveLength(9)
   await page.click('Build Reading list')
   expect(page.location.history?.at(-1)).toBe('/workspace/created-workspace/overview')
   expect(page.calls.find(call => call.path === '/api/settings')?.body).toEqual({
@@ -375,6 +372,7 @@ test('creation failures keep the ideas and retry the same operation', async () =
   await page.click('Build Reading list')
   expect(page.document.querySelectorAll('button[aria-label^="Build "]')).toHaveLength(3)
   expect(page.document.querySelector('[role="alert"]')?.textContent).toBe('Connection failed')
+  expect(page.document.querySelectorAll('button[aria-busy="true"]')).toHaveLength(0)
   expect(page.calls.some(call => call.path === '/api/settings')).toBe(false)
   await page.click('Try again')
   expect(page.location.history?.at(-1)).toBe('/workspace/created-workspace/overview')

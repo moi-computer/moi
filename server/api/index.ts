@@ -14,7 +14,7 @@ import { onboarding } from './onboarding'
 import type { SpeedMode } from '@/lib/types'
 import { isSpeedMode } from '@/lib/speed-mode'
 import { isMessageAttachments } from '@/lib/message-attachments'
-import { Hono } from 'hono'
+import { Hono, type Context } from 'hono'
 import { workspaceThemeSchema } from '@/lib/workspace-theme-schema'
 import { listActivityPreview } from '../workspaces/list-activity-preview'
 import { z } from 'zod'
@@ -33,7 +33,8 @@ import type {
   VersionResponse,
   UploadInfo,
   WorkspaceHarness,
-  WorkspaceEntry
+  WorkspaceEntry,
+  WorkspaceRole
 } from '@/lib/types'
 import { isWorkspaceTabId } from '@/lib/workspace-tabs'
 
@@ -67,6 +68,7 @@ import { isSwitchableHarness, type HarnessType } from '@/lib/harnesses'
 import { allActiveSessions, harnessFor, isRegisteredHarness } from '../harness/registry'
 import {
   createWorkspaceDirectory,
+  claimFirstRunStep,
   listWorkspaceSuggestions,
   getWorkspace,
   listWorkspaces,
@@ -102,8 +104,7 @@ import {
   updateViewTitle
 } from '../applets/views'
 import {
-  createPendingView,
-  discardPendingView,
+  addPendingView,
   getPendingView,
   updatePendingView,
   PendingViewError
@@ -203,6 +204,14 @@ function workspaceAccess(
       release?.()
     }
   })
+}
+
+// The managed gateway verifies the caller and always sets their role, and
+// nothing else reaches the Unix socket. A standalone Moi only serves its owner.
+function workspaceRole(c: Context<ApiEnv>): WorkspaceRole | undefined {
+  if (!getAppConfig().unixSocket) return 'owner'
+  const role = c.req.header('X-Moi-Workspace-Role')
+  return role === 'owner' || role === 'collaborator' ? role : undefined
 }
 
 const personalWorkspace = workspaceAccess('personal')
@@ -308,16 +317,10 @@ one.patch('/views/:viewId', personalWorkspace, async c => {
 
 one.delete('/views/:viewId', personalWorkspace, async c => {
   const ws = c.get('ws')
+  const role = workspaceRole(c)
+  if (!role) return c.text('Invalid workspace role', 403)
   try {
-    const viewId = c.req.param('viewId')
-    if (await getPendingView(ws, viewId)) {
-      const sessions = ws.harness ? harnessFor(ws).activeSessions() : []
-      const active = new Set(
-        sessions.filter(session => session.workspaceId === ws.id).map(session => session.sessionId)
-      )
-      await discardPendingView(ws, viewId, active)
-    } else if (ws.remote) return c.text(OWNER_VIEW, 404)
-    else await deleteView(publishEvent, ws, viewId)
+    await deleteView(publishEvent, ws, c.req.param('viewId'), role)
     return c.body(null, 204)
   } catch (error) {
     if (error instanceof AppletMutationError || error instanceof PendingViewError)
@@ -342,7 +345,7 @@ one.get('/views/*', ownerWorkspace, c => {
 
 one.post('/views', personalWorkspace, async c => {
   const ws = c.get('ws')
-  return c.json(await createPendingView(ws), 201)
+  return c.json(await updateWorkspaceState(ws, addPendingView), 201)
 })
 
 one.post('/views/:viewId/submit', personalWorkspace, async c => {
@@ -792,7 +795,7 @@ one.get('/harness', personalWorkspace, async c => {
   if (refresh) await loginShellPath({ refresh: true })
   // A backend that can't answer (codex CLI missing, gateway down) degrades to
   // an empty catalog — the picker hides and chat surfaces the real problem via
-  // workspace setup, instead of this endpoint failing on page load.
+  // agent setup, instead of this endpoint failing on page load.
   const [availability, models] = await Promise.all([
     // Shared account status comes from /harnesses/status.
     // Gateway-backed harnesses still have workspace-specific readiness.
@@ -952,22 +955,31 @@ one.delete('/icon', ownerWorkspace, async c => {
   return c.body(null, 204)
 })
 
+one.delete('/first-run/:step', personalWorkspace, async c => {
+  const step = c.req.param('step')
+  if (step !== 'welcome' && step !== 'build') return c.notFound()
+  return c.json({ claimed: await claimFirstRunStep(c.get('ws').id, step) })
+})
+
 // All info about a single workspace: its persisted layout (widget grid, layout
 // mode, theme) plus server-resolved metadata. GET reads, PUT writes the layout,
 // DELETE unregisters.
 one.get('/', personalWorkspace, async c => {
   const ws = c.get('ws')
   const config = await loadWorkspaceFileConfig(ws.path)
+  const personal = {
+    cwd: ws.path,
+    harness: ws.harness,
+    agentId: ws.agentId,
+    firstRun: ws.firstRun
+  }
   if (config.remote) {
     return c.json({
       version: 2,
       remote: config.remote,
       apiBase: workspaceApiBase(config.remote.workspace_id, config.remote.user_id),
       isRemote: true,
-      cwd: ws.path,
-      // The agent belongs to this visitor, not to the owner's workspace.
-      harness: ws.harness,
-      agentId: ws.agentId
+      ...personal
     } satisfies WorkspaceInfoResponse)
   }
 
@@ -979,9 +991,7 @@ one.get('/', personalWorkspace, async c => {
     isRemote: false,
     // Resolved display name: the settings override, or the folder name.
     name: layout.name || basename(ws.path),
-    cwd: ws.path,
-    harness: ws.harness,
-    agentId: ws.agentId
+    ...personal
   } satisfies WorkspaceInfoResponse)
 })
 

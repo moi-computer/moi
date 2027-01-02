@@ -1,7 +1,10 @@
-import { afterEach, beforeEach, expect, test } from 'bun:test'
+import { afterEach, beforeEach, expect, spyOn, test } from 'bun:test'
+import * as appConfig from '../app-config'
 import {
   DEFAULT_WORKSPACE_STATE_ROOT,
+  readWorkspaceState,
   setWorkspaceStateRoot,
+  updateWorkspaceState,
   type WorkspaceRef
 } from '../workspace-state'
 import { unlinkSync, writeFileSync } from 'node:fs'
@@ -17,11 +20,11 @@ import { setEventServer } from '../events'
 import { codexHarness } from '../harness/codex'
 import { getClientFrameLog } from '../harness/debug'
 import { DEFAULT_REGISTRY_PATH, registerWorkspace, setRegistryPath } from '../workspaces/registry'
-import { listPendingViews, createPendingView } from '../sessions/pending-views'
+import { addPendingView, listPendingViews } from '../sessions/pending-views'
 import { buildAllViews, handleBundleViews, updateViewTitle } from '../applets/views'
+import { serializeWorkspaceBundle } from '../applets/bundle-queue'
 import { getSessionEntry, updateSessionEntry } from '../sessions/store'
 import { pinSession, saveSelectedSession } from '../sessions/selected'
-import { readWorkspaceState } from '../workspace-state'
 import { silenceConsole } from '../test/quiet'
 
 silenceConsole('log')
@@ -37,6 +40,7 @@ let sharedPath: string
 let dataPath: string
 let published: unknown[]
 let archived: string[]
+let interrupted: string[]
 const originalInterrupt = codexHarness.interrupt
 const originalArchive = codexHarness.archiveSession
 
@@ -69,7 +73,10 @@ beforeEach(async () => {
   setRegistryPath(join(tempDir, 'workspaces.json'))
   setWorkspaceStateRoot(join(tempDir, 'state'))
   archived = []
-  codexHarness.interrupt = async () => {}
+  interrupted = []
+  codexHarness.interrupt = async (_, sessionId) => {
+    interrupted.push(sessionId)
+  }
   codexHarness.archiveSession = async (_, sessionId) => {
     archived.push(sessionId)
   }
@@ -202,6 +209,107 @@ test('a failed rename does not recreate a source removed during the rebuild', as
   expect(await Bun.file(sourcePath).exists()).toBe(false)
 })
 
+test('DELETE stops a manually created view’s chat and removes its unfinished source', async () => {
+  const view = await updateWorkspaceState(ws, state =>
+    addPendingView(state, { status: 'submitted', buildSessionId: 'child' })
+  )
+  await updateSessionEntry(ws, 'child', { tabId: `views/${view.id}` })
+  const source = Bun.file(join(workspaceDir, '.moi', 'views', view.id + '.tsx'))
+  const helper = Bun.file(join(workspaceDir, '.moi', 'lib', 'helper.ts'))
+  await Bun.write(helper, 'export const value = 1')
+  await Bun.write(source, "export * from '../lib/helper'")
+  const url = `/api/workspaces/${workspaceId}/views/${view.id}`
+  expect((await api.request(url, { method: 'DELETE' })).status).toBe(204)
+  expect(interrupted).toEqual(['child'])
+  expect(archived).toEqual(['child'])
+  expect(await source.exists()).toBe(false)
+  expect(await helper.exists()).toBe(true)
+  expect(await listPendingViews(ws)).toEqual([])
+})
+
+function mockGateway() {
+  const config = appConfig.getAppConfig()
+  return spyOn(appConfig, 'getAppConfig').mockReturnValue({
+    ...config,
+    unixSocket: '/run/moi/web.sock'
+  })
+}
+
+test('managed DELETE requires a verified owner role to remove a personal draft', async () => {
+  const draft = await updateWorkspaceState(ws, addPendingView)
+  const source = Bun.file(join(workspaceDir, '.moi', 'views', draft.id + '.tsx'))
+  await Bun.write(source, 'export default () => null')
+  const url = `/api/workspaces/${workspaceId}/views/${draft.id}`
+  const gateway = mockGateway()
+  try {
+    const remove = (role?: string) =>
+      api.request(url, {
+        method: 'DELETE',
+        headers: role ? { 'X-Moi-Workspace-Role': role } : {}
+      })
+    expect((await remove()).status).toBe(403)
+    expect((await remove('unknown')).status).toBe(403)
+    expect((await remove('collaborator')).status).toBe(204)
+    expect(await listPendingViews(ws)).toEqual([draft])
+    expect(await source.exists()).toBe(true)
+    expect((await remove('owner')).status).toBe(204)
+    expect(await listPendingViews(ws)).toEqual([])
+  } finally {
+    gateway.mockRestore()
+  }
+})
+
+test.each(['owner', 'collaborator'])(
+  'DELETE queued behind a build removes the finished view for a %s',
+  async role => {
+    const { id } = await updateWorkspaceState(ws, state =>
+      addPendingView(state, { status: 'submitted', buildSessionId: 'child' })
+    )
+    await updateSessionEntry(ws, 'child', {
+      tabId: `views/${id}`,
+      fork: { fromSessionId: 'parent' }
+    })
+    const source = Bun.file(join(workspaceDir, '.moi', 'views', id + '.tsx'))
+    await Bun.write(source, 'export default () => null')
+    const bundle = serializeWorkspaceBundle(workspaceDir, () =>
+      handleBundleViews(() => {}, workspaceId, workspaceDir, true, id)
+    )
+    const gateway = mockGateway()
+    try {
+      const deletion = api.request(`/api/workspaces/${workspaceId}/views/${id}`, {
+        method: 'DELETE',
+        headers: { 'X-Moi-Workspace-Role': role }
+      })
+      expect(await bundle).toContainEqual(expect.objectContaining({ name: id, status: 'built' }))
+      expect((await deletion).status).toBe(204)
+    } finally {
+      gateway.mockRestore()
+    }
+    expect(await source.exists()).toBe(false)
+    expect(await listPendingViews(ws)).toEqual([])
+    expect(archived).toEqual(['child'])
+    expect(published).toContainEqual({ type: 'view:deleted', name: id })
+    expect(
+      await Bun.file(join(workspaceDir, '.moi', '.build', 'views', id, 'index.js')).exists()
+    ).toBe(false)
+  }
+)
+
+test('DELETE archives the finished view’s chat even when it is building another view', async () => {
+  await updateSessionEntry(ws, 'builder', { tabId: 'views/cards' })
+  const other = await updateWorkspaceState(ws, state =>
+    addPendingView(state, { status: 'submitted', buildSessionId: 'builder' })
+  )
+  const response = await api.request(`/api/workspaces/${workspaceId}/views/cards`, {
+    method: 'DELETE'
+  })
+  expect(response.status).toBe(204)
+  expect(interrupted).toEqual(['builder'])
+  expect(archived).toEqual(['builder'])
+  expect(await Bun.file(sourcePath).exists()).toBe(false)
+  expect(await listPendingViews(ws)).toEqual([other])
+})
+
 test('deletes a view and its owned state while preserving shared files and data', async () => {
   const metadata = {
     tabId: 'views/cards' as const,
@@ -278,7 +386,9 @@ test('deleting a view keeps a shared server module callable and the remaining vi
 })
 
 test('deleting a view does not build or complete an unfinished sibling', async () => {
-  const draft = await createPendingView(ws, { status: 'submitted' })
+  const draft = await updateWorkspaceState(ws, state =>
+    addPendingView(state, { status: 'submitted' })
+  )
   const draftPath = join(workspaceDir, '.moi', 'views', `${draft.id}.tsx`)
   await Bun.write(draftPath, 'export default function Draft() { return <div>Draft</div> }')
 
@@ -299,6 +409,21 @@ test('deleting a view does not build or complete an unfinished sibling', async (
   expect(published).not.toContainEqual(
     expect.objectContaining({ type: 'view:changed', name: draft.id })
   )
+})
+
+test('a failed import scan blocks deletion before archiving chats or removing files', async () => {
+  await updateSessionEntry(ws, 'child', { tabId: 'views/cards' })
+  // A file in place of the widgets directory makes the workspace scan fail.
+  await Bun.write(join(workspaceDir, '.moi', 'widgets'), 'unreadable directory')
+  const response = await api.request(`/api/workspaces/${workspaceId}/views/cards`, {
+    method: 'DELETE'
+  })
+  expect(response.status).toBe(409)
+  expect(await response.text()).toContain('Couldn’t check whether other applets import this view')
+  expect(archived).toEqual([])
+  expect(interrupted).toEqual([])
+  expect(await Bun.file(sourcePath).exists()).toBe(true)
+  expect(await Bun.file(serverPath).exists()).toBe(true)
 })
 
 test('rejects deleting a source imported by another applet before removing any files', async () => {
@@ -353,7 +478,7 @@ test('a rebuild announces the view with its revision before the list that names 
 })
 
 test('a bundled pending view moves from the state to the compiled list', async () => {
-  const view = await createPendingView(ws)
+  const view = await updateWorkspaceState(ws, addPendingView)
   const list = async () =>
     (await (await api.request(`/api/workspaces/${workspaceId}/views`)).json()) as {
       views: ViewInfo[]
