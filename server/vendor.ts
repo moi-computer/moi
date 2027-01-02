@@ -17,6 +17,7 @@ import { packagePath } from './package-paths'
 
 const VENDOR_DIR = packagePath('client', 'vendor', 'react')
 const EMOJIBASE_DIR = packagePath('client', 'vendor', 'emojibase')
+const TLDRAW_DIR = packagePath('client', 'vendor', 'tldraw')
 
 // `<version>/<mode>/<file>`: a version folder, the build mode, then a single
 // flat file (`react.js`) or one nested under `_impl/` — all `.js`, no
@@ -61,5 +62,19 @@ export async function serveVendorEmojibase(req: Request): Promise<Response> {
       'Content-Type': 'application/json; charset=utf-8',
       'Cache-Control': 'public, max-age=3600'
     }
+  })
+}
+
+// Only serve the versioned tldraw sprite, embed icons and locale catalogs.
+const TLDRAW_ALLOWED =
+  /^\d+\.\d+\.\d+\/(?:icons\/icon\/0_merged\.svg|embed-icons\/[a-z_]+\.png|translations\/[a-z-]+\.json)$/
+
+export async function serveVendorTldraw(req: Request): Promise<Response> {
+  const rel = new URL(req.url).pathname.replace(/^\/vendor\/tldraw\//, '')
+  if (!TLDRAW_ALLOWED.test(rel)) return new Response('Not found', { status: 404 })
+  const file = Bun.file(join(TLDRAW_DIR, rel))
+  if (!(await file.exists())) return new Response('Not found', { status: 404 })
+  return new Response(file, {
+    headers: { 'Cache-Control': 'public, max-age=31536000, immutable' }
   })
 }

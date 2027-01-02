@@ -4,6 +4,7 @@ import { DEFAULT_VIEWPORT, expect, type Page, takeSnapshot } from '@uiverify/bun
 import type { IdentityHostApi } from '@/client/features/identity/host-api'
 import type { Identity } from '@/client/features/identity/types'
 import type { WorkspaceMembersSnapshot } from '@/client/features/collab/members/types'
+import { serveVendorTldraw } from '@/server/vendor'
 import { SHAPE_DEFAULTS } from '@/server/scratchpad/shape-defaults'
 import type {
   StartupResponse,
@@ -951,14 +952,33 @@ describe('Workspace', () => {
   )
 
   test(
-    'scratchpad fonts load locally',
+    'scratchpad fonts, icons and translations load locally',
     async page => {
       const fonts = new Set<string>()
+      const assets = new Set<string>()
+      const cdnRequests: string[] = []
+      page.route('https://cdn.tldraw.com/**', route => {
+        cdnRequests.push(route.request().url())
+        route.fulfill({ status: 503 })
+      })
+      // The visual suite serves only the client bundle. Use Moi's real vendor
+      // handler for requests the app server normally answers.
+      page.route('**/vendor/tldraw/**', async route => {
+        const url = new URL(route.request().url())
+        const response = await serveVendorTldraw(new Request(url))
+        route.fulfill({
+          status: response.status,
+          body: await response.bytes(),
+          contentType: response.headers.get('content-type') ?? undefined
+        })
+        if (response.ok) assets.add(url.pathname)
+      })
       page.route(/\.woff2$/, route => {
         fonts.add(route.request().url())
         route.fallback()
       })
       page.addInitScript(() => {
+        Object.defineProperty(navigator, 'languages', { value: ['fr-FR'] })
         sessionStorage.setItem(
           'moi:workspace-session',
           JSON.stringify({
@@ -982,7 +1002,13 @@ describe('Workspace', () => {
             'shantell-sans'
           ].every(name => [...fonts].some(url => url.includes(name)))
       )
+      await page.waitUntil('Scratchpad loads the sprite, embed icons and French catalog', () =>
+        ['0_merged.svg', 'figma.png', 'fr.json'].every(file =>
+          [...assets].some(path => path.endsWith('/' + file))
+        )
+      )
       expect([...fonts].filter(url => url.startsWith('https:'))).toEqual([])
+      expect(cdnRequests).toEqual([])
     },
     {
       api: {

@@ -43,6 +43,13 @@ Run `moi scratch --help` and the relevant subcommand's `--help` for current flag
 Moi pins tldraw and its server-side subpackages to matching versions. Tests check
 that the headless store and browser store serialize the same schema.
 
+When upgrading tldraw, use the matching `@tldraw/assets` release. Copy its
+`LICENSE.md`, `icons/icon/0_merged.svg`, embed PNGs and locale JSON files into
+`client/vendor/tldraw/<version>/`, preserving their paths. The
+[asset map](../client/features/scratchpad/scratchpad-assets.ts) uses the editor’s
+icon and language lists. Update Shantell Sans from the same release. The other
+[Scratchpad fonts](../client/fonts/scratchpad-fonts.ts) come from Moi.
+
 A server unable to load a snapshot written with a newer schema reports the
 version mismatch and leaves the canvas intact. The shared comparison is in
 `lib/scratchpad-skew.ts`; `moi scratch read` can still inspect the raw shape list.

@@ -33,11 +33,10 @@ import {
   useScratchpadSnapshot
 } from './use-scratchpad-snapshot'
 import { ScratchStyleBar, ScratchToolbar } from './scratchpad-controls'
-import { scratchpadFonts } from '@/client/fonts/scratchpad-fonts'
+import { scratchpadAssets } from './scratchpad-assets'
 import { addScratchpadFonts, scratchpadShapeUtils, scratchpadThemes } from './scratchpad-typography'
 
 const AUTOSAVE_MS = 500
-const scratchpadAssets = { fonts: scratchpadFonts }
 
 // tldraw license key, inlined at build time from the PUBLIC_TLDRAW_LICENSE_KEY
 // env var (Bun's prefix-based env inlining — see bunfig.toml `[serve.static] env`

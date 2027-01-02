@@ -42,7 +42,7 @@ import {
 import { startServiceLogMaintenance } from './service'
 import { distShell, prebuilt } from './static'
 import { renderStatus } from './status'
-import { serveVendorEmojibase, serveVendorReact } from './vendor'
+import { serveVendorEmojibase, serveVendorReact, serveVendorTldraw } from './vendor'
 
 type WsData = {
   channel: 'chat' | 'events' | 'workspace'
@@ -157,6 +157,8 @@ export const app = Bun.serve<WsData>({
 
     // Vendored emojibase-data for the settings emoji picker (offline; no CDN).
     '/vendor/emojibase/*': (req: Request) => serveVendorEmojibase(req),
+
+    '/vendor/tldraw/*': (req: Request) => serveVendorTldraw(req),
 
     // Client-side routes — serve the SPA shell.
     '/': shell,
