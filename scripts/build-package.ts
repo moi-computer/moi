@@ -38,6 +38,16 @@ async function writeNotices(packages: Set<string>): Promise<void> {
       `${metadata.name}@${metadata.version} (${metadata.license ?? 'see upstream'})\n${notices.join('\n')}`
     )
   }
+  // Vendored fonts bypass node_modules. Require a license for every family.
+  const fonts = join(root, 'client', 'fonts')
+  const families = (await readdir(fonts, { withFileTypes: true }))
+    .filter(entry => entry.isDirectory())
+    .map(entry => entry.name)
+    .sort()
+  for (const family of families) {
+    const license = await readFile(join(fonts, family, 'LICENSE'), 'utf8')
+    entries.push(`Font: ${family}\n${license}`)
+  }
   await writeFile(
     join(outdir, 'third-party-notices.txt'),
     entries.join('\n\n--------------------\n\n')

@@ -18,14 +18,13 @@ import { Spinner } from '@/client/components/ui/spinner'
 import { Button } from '@/client/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/client/components/ui/tooltip'
 import { hasRunningWorkspaceActivity, useLive } from '@/client/features/chat/chat-store'
-import { getWorkspaceThemeStyle, usePreloadWorkspaceFonts } from '@/client/runtime/workspace-theme'
+import { getWorkspaceThemeStyle } from '@/client/runtime/workspace-theme'
 import { resolveWorkspaceTheme } from '@/lib/themes'
 import { resolveUrl } from '@/lib/navigation'
 
 import { WorkspacePreview } from './workspace-preview'
 
 export function HomePage() {
-  usePreloadWorkspaceFonts()
   const workspacesQuery = useWorkspaces()
   const { demo, environment } = useAppConfig()
 

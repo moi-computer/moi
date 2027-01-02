@@ -3,6 +3,7 @@
 @import 'shadcn/tailwind.css';
 
 @import 'highlight.js/styles/github.css';
+@import './fonts/fonts.css';
 
 /* Theme tokens and texture utilities shared with applet bundles. */
 @import './theme.css';
@@ -48,7 +49,7 @@
   --radius: 0.625rem;
   --default-sans: ui-sans-serif, system-ui, sans-serif;
   --sans: var(--default-sans);
-  --default-mono: 'Geist Mono', ui-monospace, monospace;
+  --default-mono: 'JetBrains Mono', ui-monospace, monospace;
   --mono: var(--default-mono);
 
   /* Workspace page layout — single source of truth for the widget/chat panel.

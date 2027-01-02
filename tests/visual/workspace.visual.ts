@@ -1,8 +1,10 @@
+import { createTLSchema, toRichText } from '@tldraw/tlschema'
 import { DEFAULT_VIEWPORT, expect, type Page, takeSnapshot } from '@uiverify/bun'
 
 import type { IdentityHostApi } from '@/client/features/identity/host-api'
 import type { Identity } from '@/client/features/identity/types'
 import type { WorkspaceMembersSnapshot } from '@/client/features/collab/members/types'
+import { SHAPE_DEFAULTS } from '@/server/scratchpad/shape-defaults'
 import type {
   StartupResponse,
   WorkspaceEntry,
@@ -14,6 +16,23 @@ import { API, HARNESSES, mockFirstRun, suite, WORKSPACE } from './fixtures'
 
 const { describe, test } = suite(import.meta.path)
 const WORKSPACE_PAGE = `/#/workspace/${WORKSPACE}`
+
+function scratchpadText(font: 'sans' | 'serif', label: string, y: number) {
+  return {
+    id: `shape:${font}`,
+    typeName: 'shape',
+    type: 'text',
+    parentId: 'page:page',
+    index: font === 'sans' ? 'a1' : 'a2',
+    x: 120,
+    y,
+    rotation: 0,
+    isLocked: false,
+    opacity: 1,
+    meta: {},
+    props: { ...SHAPE_DEFAULTS.text, font, richText: toRichText(label) }
+  }
+}
 
 const harnessesWithAcp = {
   ...HARNESSES,
@@ -901,15 +920,92 @@ describe('Workspace', () => {
   test(
     'theme',
     async page => {
+      const externalRequests: string[] = []
+      page.route('https://**', route => {
+        externalRequests.push(route.request().url())
+        route.fulfill({ status: 503 })
+      })
       await page.goto(WORKSPACE_PAGE)
       await page.getByRole('button', { name: 'Theme' }).click()
       await expect(page.getByRole('button', { name: 'Close panel' })).toBeVisible()
+      await takeSnapshot()
+
+      const rounded = page.getByRole('button', { name: 'Rounded', exact: true })
+      await rounded.click()
+      await expect(rounded).toHaveAttribute('aria-pressed', 'true')
+      await takeSnapshot('rounded font')
+
+      const mono = page.getByRole('button', { name: 'Mono', exact: true })
+      await mono.click()
+      await expect(mono).toHaveAttribute('aria-pressed', 'true')
+      await takeSnapshot('mono font')
+      expect(externalRequests).toEqual([])
     },
     {
       viewports: {
         '': DEFAULT_VIEWPORT,
         short: { width: 920, height: 420 },
         mobile: { width: 393, height: 852 }
+      }
+    }
+  )
+
+  test(
+    'scratchpad fonts load locally',
+    async page => {
+      const fonts = new Set<string>()
+      page.route(/\.woff2$/, route => {
+        fonts.add(route.request().url())
+        route.fallback()
+      })
+      page.addInitScript(() => {
+        sessionStorage.setItem(
+          'moi:workspace-session',
+          JSON.stringify({
+            state: { workspaces: { northwind: { activeTab: 'scratchpad', chatOpen: false } } },
+            version: 0
+          })
+        )
+      })
+      await page.goto(WORKSPACE_PAGE)
+      await expect(page.getByRole('button', { name: 'Pencil', exact: true })).toBeVisible()
+      await expect(page.getByText('System sans').first()).toBeVisible()
+      await expect(page.getByText('Literata serif').first()).toBeVisible()
+      await page.waitUntil(
+        'Scratchpad loads the shared Mono and Serif fonts and Shantell Sans',
+        () =>
+          [
+            'jetbrains-mono-variable',
+            'jetbrains-mono-italic-variable',
+            'literata-variable',
+            'literata-italic-variable',
+            'shantell-sans'
+          ].every(name => [...fonts].some(url => url.includes(name)))
+      )
+      expect([...fonts].filter(url => url.startsWith('https:'))).toEqual([])
+    },
+    {
+      api: {
+        [`/api/workspaces/${WORKSPACE}/state`]: {
+          ...(API[`/api/workspaces/${WORKSPACE}/state`] as WorkspaceState),
+          openTabs: ['scratchpad']
+        },
+        [`/api/workspaces/${WORKSPACE}/scratchpad`]: {
+          document: {
+            schema: createTLSchema().serialize(),
+            store: {
+              'page:page': {
+                typeName: 'page',
+                id: 'page:page',
+                name: 'Page 1',
+                index: 'a1',
+                meta: {}
+              },
+              'shape:sans': scratchpadText('sans', 'System sans', 100),
+              'shape:serif': scratchpadText('serif', 'Literata serif', 160)
+            }
+          }
+        }
       }
     }
   )

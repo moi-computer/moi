@@ -30,6 +30,17 @@ function swatch(bg?: string, fg?: string): string {
   return `\x1b[48;2;${br};${bgg};${bb}m\x1b[38;2;${fr};${fgg};${fb}m Aa \x1b[0m`
 }
 
+function cliFontName(family: string) {
+  if (family === 'var(--default-sans)') return 'App default'
+  if (family === 'var(--default-mono)') return 'Default mono'
+  return family
+}
+
+function cliFontTheme(key: FontTheme) {
+  const { label, sans, mono } = FONT_THEMES[key]
+  return { label, sans: cliFontName(sans), mono: cliFontName(mono) }
+}
+
 function themeSwatch(primary?: string): string {
   if (!primary) return swatch()
   const colors = deriveThemeColors(primary)
@@ -78,7 +89,7 @@ export const theme = defineCommand({
       if (res.ok) {
         console.log()
         if (res.font) {
-          const config = FONT_THEMES[res.font as FontTheme]
+          const config = cliFontTheme(res.font as FontTheme)
           console.log(
             pc.green('✓') +
               ' Font set to ' +
@@ -115,7 +126,7 @@ export const theme = defineCommand({
       )
 
       const fontRows = (Object.keys(FONT_THEMES) as FontTheme[]).map(key => {
-        const f = FONT_THEMES[key]
+        const f = cliFontTheme(key)
         const selected = key === currentFont
         return [
           selected ? pc.green('→') : ' ',

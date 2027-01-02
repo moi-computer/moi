@@ -6,7 +6,7 @@ import { AgentBlobatar } from '@/client/components/shared/agent-blobatar'
 import { useWorkspaceLayoutCtx } from '@/client/features/workspace/workspace-layout-context'
 import { BottomPanel } from '@/client/components/shared/bottom-panel'
 import { cn } from '@/client/lib/cn'
-import { getWorkspaceThemeStyle, usePreloadWorkspaceFonts } from '@/client/runtime/workspace-theme'
+import { getWorkspaceThemeStyle } from '@/client/runtime/workspace-theme'
 import {
   AGENT_THEMES,
   type AgentThemeConfig,
@@ -89,7 +89,6 @@ type ThemePanelProps = {
 }
 
 export function ThemePanel({ onClose, ref }: ThemePanelProps) {
-  usePreloadWorkspaceFonts()
   const { layout, setLayout } = useWorkspaceLayoutCtx()
   const theme = resolveWorkspaceTheme(layout.theme)
 

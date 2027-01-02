@@ -1,0 +1,109 @@
+/* allo-font 1.2.5 (https://allo.joshpuckett.me/) */
+@font-face {
+  font-family: 'Allo';
+  /* Use AlloVariable.woff2 for 100% roundness. Allo Friendly fixes ROND at 50. */
+  src: url('./allo/allo-variable.woff2') format('woff2');
+  font-weight: 100 900;
+  font-variation-settings: 'ROND' 100;
+  font-display: swap;
+}
+
+/* https://github.com/JetBrains/JetBrainsMono/releases/tag/v2.304 */
+@font-face {
+  font-family: 'JetBrains Mono';
+  src: url('./jetbrains-mono/jetbrains-mono-variable.woff2') format('woff2');
+  font-weight: 100 800;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'JetBrains Mono';
+  src: url('./jetbrains-mono/jetbrains-mono-italic-variable.woff2') format('woff2');
+  font-weight: 100 800;
+  font-style: italic;
+  font-display: swap;
+}
+
+/* Literata, Manrope, Sour Gummy, Azeret Mono and Averia Sans Libre
+   https://github.com/google/fonts/tree/d50d12f162efc7bde4ce60f64b03949c56c9f317/ofl */
+@font-face {
+  font-family: 'Literata';
+  src: url('./literata/literata-variable.woff2') format('woff2');
+  font-weight: 200 900;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Literata';
+  src: url('./literata/literata-italic-variable.woff2') format('woff2');
+  font-weight: 200 900;
+  font-style: italic;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Manrope';
+  src: url('./manrope/manrope-variable.woff2') format('woff2');
+  font-weight: 200 800;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Sour Gummy';
+  src: url('./sour-gummy/sour-gummy-variable.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Sour Gummy';
+  src: url('./sour-gummy/sour-gummy-italic-variable.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: italic;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Azeret Mono';
+  src: url('./azeret-mono/azeret-mono-variable.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Azeret Mono';
+  src: url('./azeret-mono/azeret-mono-italic-variable.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: italic;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Averia Sans Libre';
+  src: url('./averia-sans-libre/averia-sans-libre-regular.woff2') format('woff2');
+  font-weight: 400;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Averia Sans Libre';
+  src: url('./averia-sans-libre/averia-sans-libre-italic.woff2') format('woff2');
+  font-weight: 400;
+  font-style: italic;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Averia Sans Libre';
+  src: url('./averia-sans-libre/averia-sans-libre-bold.woff2') format('woff2');
+  font-weight: 700;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Averia Sans Libre';
+  src: url('./averia-sans-libre/averia-sans-libre-bold-italic.woff2') format('woff2');
+  font-weight: 700;
+  font-style: italic;
+  font-display: swap;
+}

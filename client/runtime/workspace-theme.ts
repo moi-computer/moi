@@ -16,12 +16,6 @@ import {
 import type { ThemeColorToken } from '@/lib/themes'
 import type { WorkspaceLayout } from '@/lib/types'
 
-const FONT_LINK_ID = 'moi-fonts'
-const FONT_PREVIEW_LINK_ID = 'moi-font-previews'
-const ALL_FONTS_QUERY = Object.values(FONT_THEMES)
-  .map(theme => theme.googleFontsQuery)
-  .filter(Boolean)
-  .join('&family=')
 const WORKSPACE_FONT_PROPERTIES = [
   ['sans', '--sans'],
   ['mono', '--mono']
@@ -98,27 +92,9 @@ export function getWorkspaceThemeStyle(theme: WorkspaceLayout['theme']): Workspa
   }
 }
 
-export function usePreloadWorkspaceFonts() {
-  useEffect(() => {
-    if (document.getElementById(FONT_PREVIEW_LINK_ID)) return
-
-    const link = document.createElement('link')
-    link.id = FONT_PREVIEW_LINK_ID
-    link.rel = 'stylesheet'
-    // CORS mode makes the sheet's cssRules readable, so thumbnail capture
-    // (modern-screenshot) can inline the @font-face rules into its SVG —
-    // an SVG rasterized in <img> can't use the page's webfonts otherwise.
-    link.crossOrigin = 'anonymous'
-    link.href = `https://fonts.googleapis.com/css2?family=${ALL_FONTS_QUERY}&display=swap`
-    document.head.appendChild(link)
-
-    return () => {
-      link.remove()
-    }
-  }, [])
-}
-
-function useDocumentWorkspaceThemeStyle(theme: WorkspaceLayout['theme']) {
+// Applies the active workspace theme to the document root so the workspace,
+// sidebar, and body-level portals all resolve the same tokens.
+export function useWorkspaceTheme(theme: WorkspaceLayout['theme']) {
   useEffect(() => {
     const element = document.documentElement
     const style = getWorkspaceThemeStyle(theme)
@@ -138,38 +114,4 @@ function useDocumentWorkspaceThemeStyle(theme: WorkspaceLayout['theme']) {
       }
     }
   }, [theme])
-}
-
-// Applies the active workspace theme to the document root so the workspace,
-// sidebar, and body-level portals all resolve the same tokens.
-export function useWorkspaceTheme(theme: WorkspaceLayout['theme']) {
-  const { font } = resolveWorkspaceTheme(theme)
-  useDocumentWorkspaceThemeStyle(theme)
-
-  useEffect(() => {
-    const config = FONT_THEMES[font] ?? FONT_THEMES[DEFAULT_WORKSPACE_THEME.font]
-
-    const existing = document.getElementById(FONT_LINK_ID) as HTMLLinkElement | null
-    if (!config.googleFontsQuery) {
-      existing?.remove()
-    } else {
-      const url = `https://fonts.googleapis.com/css2?family=${config.googleFontsQuery}&display=swap`
-      if (existing) {
-        existing.href = url
-      } else {
-        const link = document.createElement('link')
-        link.id = FONT_LINK_ID
-        link.rel = 'stylesheet'
-        // Same CORS requirement as the preview link above: thumbnail capture
-        // can only embed @font-face rules from origin-clean stylesheets.
-        link.crossOrigin = 'anonymous'
-        link.href = url
-        document.head.appendChild(link)
-      }
-    }
-
-    return () => {
-      document.getElementById(FONT_LINK_ID)?.remove()
-    }
-  }, [font])
 }

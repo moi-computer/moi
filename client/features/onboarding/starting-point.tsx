@@ -4,7 +4,6 @@ import { Button } from '@/client/components/ui/button'
 import { Spinner } from '@/client/components/ui/spinner'
 import type { LoginHarnessType } from '@/lib/harnesses'
 import type { IdeaDiscovery, OnboardingIdea } from '@/lib/onboarding'
-import { usePreloadWorkspaceFonts } from '@/client/runtime/workspace-theme'
 import {
   SetupError,
   SetupHeader,
@@ -147,7 +146,6 @@ export function IdeaOptions({
   failure,
   footer
 }: IdeaOptionsProps) {
-  usePreloadWorkspaceFonts()
   const selectedState = failure && !failure.retrying ? 'failed' : 'building'
   return (
     <SetupScreen className="max-w-6xl" footer={footer}>

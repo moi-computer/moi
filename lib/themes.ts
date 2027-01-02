@@ -15,57 +15,48 @@ export type FontThemeConfig = {
   label: string
   sans: string
   mono: string
-  googleFontsQuery?: string // passed as `family=` param to Google Fonts API
 }
 
 export const FONT_THEMES: Record<FontTheme, FontThemeConfig> = {
   sans: {
     label: 'Sans',
-    sans: 'system-ui',
-    mono: 'Geist Mono',
-    googleFontsQuery: 'Geist+Mono:wght@400;500'
+    sans: 'var(--default-sans)',
+    mono: 'var(--default-mono)'
   },
   serif: {
     label: 'Serif',
     sans: 'Literata',
-    mono: 'Geist Mono',
-    googleFontsQuery: 'Literata:wght@400;600;700&family=Geist+Mono:wght@400;500'
+    mono: 'var(--default-mono)'
   },
   mono: {
     label: 'Mono',
-    sans: 'Geist Mono',
-    mono: 'Geist Mono',
-    googleFontsQuery: 'Geist+Mono:wght@400;500;600'
+    sans: 'var(--default-mono)',
+    mono: 'var(--default-mono)'
   },
   geometric: {
     label: 'Geometric',
     sans: 'Manrope',
-    mono: 'Geist Mono',
-    googleFontsQuery: 'Manrope:wght@400;500;600&family=Geist+Mono:wght@400;500'
+    mono: 'var(--default-mono)'
   },
   rounded: {
     label: 'Rounded',
-    sans: 'SN Pro',
-    mono: 'Geist Mono',
-    googleFontsQuery: 'SN+Pro:wght@400;500;600&family=Geist+Mono:wght@400;500'
+    sans: 'Allo',
+    mono: 'var(--default-mono)'
   },
   blobby: {
     label: 'Blobby',
     sans: 'Sour Gummy',
-    mono: 'Azeret Mono',
-    googleFontsQuery: 'Sour+Gummy:wght@400;500;600&family=Azeret+Mono:wght@400;500'
+    mono: 'Azeret Mono'
   },
   awkward: {
     label: 'Awkward',
     sans: 'Averia Sans Libre',
-    mono: 'Azeret Mono',
-    googleFontsQuery: 'Averia+Sans+Libre:wght@400;500;600&family=Azeret+Mono:wght@400;500'
+    mono: 'Azeret Mono'
   },
   comic: {
     label: 'Comic',
     sans: 'Comic Sans MS, Comic Sans, cursive',
-    mono: 'Geist Mono',
-    googleFontsQuery: 'Geist+Mono:wght@400;500'
+    mono: 'var(--default-mono)'
   }
 }
 

@@ -7,7 +7,8 @@
 // plain compiled bundle (Tailwind already expanded) that production serves as
 // static files. Dev still uses the live Bun.serve bundler (see server/web.ts).
 import { readFile, rm, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { basename, join, resolve } from 'node:path'
+import type { BunPlugin } from 'bun'
 
 import externalizeReact from '../client/externalize-react'
 import tailwind from 'bun-plugin-tailwind'
@@ -16,6 +17,29 @@ const root = join(import.meta.dir, '..')
 const outdir = join(root, 'dist')
 
 await rm(outdir, { recursive: true, force: true })
+
+// Bun inlines small CSS assets. Give CSS and Scratchpad imports the same
+// cacheable URL so shared fonts are downloaded only once.
+async function emitFont(path: string) {
+  const bytes = await Bun.file(path).bytes()
+  const name = `${basename(path, '.woff2')}-${Bun.hash(bytes).toString(16)}.woff2`
+  await Bun.write(join(outdir, name), bytes)
+  return `/${name}`
+}
+
+const webfonts: BunPlugin = {
+  name: 'webfonts',
+  setup(build) {
+    build.onResolve({ filter: /\.woff2$/ }, async ({ importer, resolveDir, path }) => {
+      if (!importer.endsWith('.css')) return
+      return { path: await emitFont(resolve(resolveDir, path)), external: true }
+    })
+    build.onLoad({ filter: /\.woff2$/ }, async ({ path }) => ({
+      loader: 'js',
+      contents: `export default ${JSON.stringify(await emitFont(path))}`
+    }))
+  }
+}
 
 const result = await Bun.build({
   entrypoints: [join(root, 'client', 'index.html')],
@@ -26,7 +50,7 @@ const result = await Bun.build({
   splitting: true,
   minify: true,
   sourcemap: 'none',
-  plugins: [tailwind, externalizeReact],
+  plugins: [tailwind, externalizeReact, webfonts],
   define: {
     'process.env.NODE_ENV': '"production"',
     // Inline the public tldraw license key. `define` (not `env: 'PUBLIC_*'`)

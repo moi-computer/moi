@@ -33,8 +33,11 @@ import {
   useScratchpadSnapshot
 } from './use-scratchpad-snapshot'
 import { ScratchStyleBar, ScratchToolbar } from './scratchpad-controls'
+import { scratchpadFonts } from '@/client/fonts/scratchpad-fonts'
+import { addScratchpadFonts, scratchpadShapeUtils, scratchpadThemes } from './scratchpad-typography'
 
 const AUTOSAVE_MS = 500
+const scratchpadAssets = { fonts: scratchpadFonts }
 
 // tldraw license key, inlined at build time from the PUBLIC_TLDRAW_LICENSE_KEY
 // env var (Bun's prefix-based env inlining — see bunfig.toml `[serve.static] env`
@@ -166,7 +169,7 @@ const SCRATCH_OVERRIDES: TLUiOverrides = {
 }
 
 // One page only — disables the page selector and all multi-page UI.
-const SCRATCH_OPTIONS = { maxPages: 1 }
+const SCRATCH_OPTIONS = { maxPages: 1, text: { addFontsFromNode: addScratchpadFonts } }
 
 // Browser drag/drop/paste limits (tldraw defaults: reject >10MB, no rescale). We
 // accept larger drops and rescale big images to fit so a phone-sized photo lands
@@ -187,6 +190,7 @@ export function Scratchpad() {
 }
 
 function WorkspaceScratchpad({ workspaceId }: { workspaceId: string }) {
+  const [themes] = useState(scratchpadThemes)
   const { apiBase } = useWorkspaceLayoutCtx()
   const events = useAppContext()?.events
   const editorRef = useRef<Editor | null>(null)
@@ -335,7 +339,11 @@ function WorkspaceScratchpad({ workspaceId }: { workspaceId: string }) {
     <div ref={rootRef} className="relative min-h-0 flex-1 overflow-hidden">
       <div className="absolute inset-0">
         <Tldraw
+          className="[--tl-font-sans:var(--default-sans)]!"
+          themes={themes}
+          shapeUtils={scratchpadShapeUtils}
           snapshot={snapshot}
+          assetUrls={scratchpadAssets}
           assets={assetStore}
           licenseKey={LICENSE_KEY}
           onMount={onMount}
