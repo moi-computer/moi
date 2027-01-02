@@ -29,7 +29,8 @@ import { WIDGET_PROPERTY_BOUNDARY, WIDGET_UTILITY_BREAK } from '@/lib/applet-css
 
 // A selector's leading page-root token, if any. `(?![\w-])` keeps `body` from
 // matching an unrelated tag/class prefix like `bodycopy`.
-const PAGE_ROOT_RE = /^(?:(?:html(?::root)?|:root)(?:(?:\s*>\s*|\s+)body)?|:host|body)(?![\w-])/
+const PAGE_ROOT_RE = /^(?:html:root|html|:root|:host|body)(?![\w-])/
+const BODY_AFTER_ROOT_RE = /^(?:\s+|\s*>\s*)body(?![\w-])/
 
 export async function collectCssInputs(inputs: Set<string>, sourceDir: string): Promise<string[]> {
   for (const file of inputs) {
@@ -93,14 +94,20 @@ export function scopeAppletCss(
   const container = `[data-applet=${JSON.stringify(scope)}]`
   const root = postcss.parse(css)
 
+  function scopeSelector(selector: string) {
+    const target = narrowRelationalSubjects(selector.trim())
+    const pageRoot = PAGE_ROOT_RE.exec(target)?.[0]
+    if (!pageRoot) return `${container} ${target}`
+
+    const suffix = target.slice(pageRoot.length)
+    if (pageRoot === 'body' || pageRoot === ':host') return container + suffix
+    return container + suffix.replace(BODY_AFTER_ROOT_RE, '')
+  }
+
   root.walkRules(rule => {
     if (insideKeyframes(rule.parent)) return
-    rule.selectors = rule.selectors.map(selector => {
-      const s = narrowRelationalSubjects(selector.trim())
-      const rootToken = PAGE_ROOT_RE.exec(s)
-      if (rootToken) return container + s.slice(rootToken[0].length)
-      return `${container} ${s}`
-    })
+    if (rule.selector.includes(',')) rule.selectors = rule.selectors.map(scopeSelector)
+    else rule.selector = scopeSelector(rule.selector)
   })
 
   if (bundle) {

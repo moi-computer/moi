@@ -42,6 +42,13 @@ describe('scopeAppletCss', () => {
     )
   })
 
+  test('only collapses a complete body token directly after a document root', () => {
+    const css = ':host > body, body body, html body-copy, :root > bodyguard { color: red }'
+    expect(scopeAppletCss(css, SCOPE)).toBe(
+      `${ATTR} > body, ${ATTR} body, ${ATTR} body-copy, ${ATTR} > bodyguard { color: red }`
+    )
+  })
+
   test('limits relational wildcards to their subject without changing specificity or order', () => {
     const group = ':where(.group\\/items):has(> [data-size="lg"])'
     const peer = ':where(.peer):has(:checked)'
